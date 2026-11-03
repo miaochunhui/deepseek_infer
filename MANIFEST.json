@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-04 02:02:07 +0800",
+ "generated_at": "2026-11-04 02:02:31 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "b304882bccc200c21cdb5af3438c1ce94e841f6bdcc1e81d35bd3524c10e2690",
-   "bytes": 6940
+   "sha256": "68c0b8473a15a9ee55e210b349ed04bd1790de3b4f4fc0ed7d45f3ef08e012bd",
+   "bytes": 6915
   },
   {
    "path": "deploy/README.md",
@@ -421,8 +421,8 @@
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "83105239df67ba180ed57bbff2e821e3122b53853131b323087237126e688624",
-   "bytes": 3460
+   "sha256": "bae52cc79b1223ae563c654b15b040c086bd30a0bfa5cf6c7f01fb732b2be882",
+   "bytes": 3438
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
