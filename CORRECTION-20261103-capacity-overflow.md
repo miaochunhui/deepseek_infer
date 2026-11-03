@@ -1,5 +1,19 @@
 # CORRECTION 2026-11-03：v11 基准数字因容量溢出失效
 
+<!-- CORRECTION-STATUS-BEGIN -->
+---
+correction_id: 2026-11-03-capacity-overflow
+status: ACTIVE
+safe_to_cite: false
+v13_update_status: pending
+auto_update: deploy/scripts/update_v13_benchmarks.py --repo . --sweep <v13_sweep.json> --apply
+checklist: deploy/docs/V13_UPDATE_CHECKLIST.md
+---
+CORRECTION_STATUS: active
+<!-- CORRECTION-STATUS-END -->
+
+
+
 > 状态：**已确认（无 GPU 复核 + 运行时 loud 报错 + CAP_IMPACT 分析）**。本仓 v11 相关性能数字（含
 > `metrics_graph_sweep.json` / `RESULTS.md` / `RESULTS_SUMMARY.md` / README 中的 prefill、decode、TTFT 数字）
 > **不可引用**；对外以修复后重测（v12 更正页）为准。

@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 18:33:20 +0800",
+ "generated_at": "2026-11-03 19:55:07 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -261,8 +261,8 @@
   },
   {
    "path": "CORRECTION-20261103-capacity-overflow.md",
-   "sha256": "fe689721037b29a0cfcc974194245bf5bd45c75c44906eb3b50198c299aa66c8",
-   "bytes": 3689
+   "sha256": "0282468e25d52c0a16040cec40fcb6a436b196b6ae388468f05419ef9288c1a8",
+   "bytes": 4038
   },
   {
    "path": "LICENSE-NOTES.md",
@@ -375,6 +375,11 @@
    "bytes": 1646
   },
   {
+   "path": "deploy/scripts/update_v13_benchmarks.py",
+   "sha256": "718ab55a42fc24da701fb85b490cc0726fdc6744810f4fa2a9530cfe6a601333",
+   "bytes": 7067
+  },
+  {
    "path": "deploy/scripts/verify-env.py",
    "sha256": "c03fc3bc60de92c78963bc9b071f1fda66a015d13d75b9be79b79684683ce3e8",
    "bytes": 1561
@@ -400,6 +405,11 @@
    "bytes": 4415
   },
   {
+   "path": "deploy/docs/MEGAMOE_PCIE_STATUS.md",
+   "sha256": "060d77aff8751f7231799f1f04360c156a9a84235820e7f322086f8cfcb15925",
+   "bytes": 4611
+  },
+  {
    "path": "deploy/docs/RESULTS.md",
    "sha256": "dce5d9b343fe8f2efe9ffcd92c2e17725ec6d1ad2653deeeaaee2874b1283983",
    "bytes": 2742
@@ -413,6 +423,11 @@
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
    "sha256": "96405223afffbbd03c75af5ec03f2d31f4c6daa1023a09efe4869103db8470ef",
    "bytes": 9668
+  },
+  {
+   "path": "deploy/docs/V13_UPDATE_CHECKLIST.md",
+   "sha256": "9e0e60b4a123090e10274c41e8c9bcad8bf29574a624cec83fdda7bebbc6739c",
+   "bytes": 2788
   },
   {
    "path": "deploy/tools/download_model.py",
@@ -590,7 +605,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 69,
+ "file_count": 72,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -635,5 +650,15 @@
    "benchmarks/static-opt/AB_DECISION.json"
   ],
   "note": "v11 性能数字不可引用；数据文件仅作证据保留；以 v12 修复后重测为准。"
+ },
+ "v13_prep": {
+  "status": "PREPARED (waiting v13 data)",
+  "docs": [
+   "deploy/docs/MEGAMOE_PCIE_STATUS.md",
+   "deploy/docs/V13_UPDATE_CHECKLIST.md"
+  ],
+  "tool": "deploy/scripts/update_v13_benchmarks.py",
+  "correction_status": "ACTIVE",
+  "note": "v13 数据到件后按 V13_UPDATE_CHECKLIST 执行；本仓当前数字仍不可引用。"
  }
 }
