@@ -1,3 +1,6 @@
+> ⚠️ **更正（2026-11-03）：本仓 v11 基准数字在容量溢出态测得，不可引用；以修复后重测（v12）为准。**
+> 详见根目录 `CORRECTION-20261103-capacity-overflow.md`。
+
 # RESULTS SUMMARY（一页）
 
 - **平台**：7×Ascend 950PR，PCIe 互联无 UB；DeepInfer 上游 `BASE_COMMIT.txt` + 本仓 5 件补丁。
@@ -9,7 +12,7 @@
 - **复现**：`deploy/docs/RESULTS.md` + `deploy/scripts/`；原始日志/证据在内部 3FS（指针见 `benchmarks/NOTES.md`）。
 - **在线页面**：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
 
-## v11 sweep（17 点，与在线页同一份 JSON）
+## v11 sweep（17 点，与在线页同一份 JSON）——⚠️ 已作废，数字不可引用（容量溢出态）
 
 - 数据：\`benchmarks/metrics_graph_sweep.json\`（sha256 \`92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd\`；N=1..32 步进 2 共 17 点；N=12/26 已重测修正；repeats=3，out_tokens=16，eplb=0）。
 - **N=16 现算值**：prefill **1584.1 tok/s/rank**（agg7 11088.5）；decode **283.4 tok/s/GPU**（agg7 1983.7）、decode 吐字 **17.71 tok/s/user**；TTFT_est（推导）**1016 ms**；缓存命中率 N/A。

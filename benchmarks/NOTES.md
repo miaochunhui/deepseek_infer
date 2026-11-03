@@ -1,3 +1,11 @@
+
+## 数据有效性（2026-11-03 更正）
+
+> ⚠️ 本目录 v11 数据（`metrics_graph_sweep.json` 等）是在**容量溢出态**测得的证据，**不可对外宣称性能**；详见根目录 `CORRECTION-20261103-capacity-overflow.md`。
+
+- prefill：CAP_IMPACT 发现 99.8% dispatch 溢出（`tokens=512/topk=6, n=3072, C=572, cnt_max=747`），prefill 吞吐 / TTFT / 缓存率数字无效。
+- decode：1.2% dispatch 溢出，decode 数字需重测后发布。
+- 保留原因：作为缺陷证据与修复前基线；修复后（v12）将替换为重新测得的数据。
 # benchmarks/ —— 小而可复现的最终数据
 
 本目录只放最终版、体量小、可随 git 分发的 JSON/报告；大日志与完整 raw evidence **不进 git**。
