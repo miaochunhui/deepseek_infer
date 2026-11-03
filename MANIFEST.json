@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 19:59:26 +0800",
+ "generated_at": "2026-11-03 20:03:37 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -406,8 +406,8 @@
   },
   {
    "path": "deploy/docs/MEGAMOE_PCIE_STATUS.md",
-   "sha256": "c7fbef68b64dc89160102d921125ee2e1e7c1d7ec79ad09a699edac3b68eb8a2",
-   "bytes": 4888
+   "sha256": "d3cd208895e314b69204946256fad768e358f4095a59ee3a03473528c569dd0b",
+   "bytes": 6524
   },
   {
    "path": "deploy/docs/RESULTS.md",
@@ -428,6 +428,11 @@
    "path": "deploy/docs/V13_UPDATE_CHECKLIST.md",
    "sha256": "b08ddebacad127a4b746870cb2b27b3d86d27bec1a335769f6ad9c5e47910b0f",
    "bytes": 3224
+  },
+  {
+   "path": "deploy/tools/compile_check_28core.py",
+   "sha256": "2339d022a6946691d09ebe097392ecace7e10004159deea1afc841effc432107",
+   "bytes": 5312
   },
   {
    "path": "deploy/tools/download_model.py",
@@ -515,6 +520,26 @@
    "bytes": 21932
   },
   {
+   "path": "deploy/patches/vendorkernel/0001-28core-adaptation.patch",
+   "sha256": "9a0800a6110858607325c363749cf4b479aeede9d15deaef5d51e66f3434476d",
+   "bytes": 31802
+  },
+  {
+   "path": "deploy/patches/vendorkernel/0002-cann921-header-compat.patch",
+   "sha256": "5061a598a004942b99066cbc6ff27db36336384944f5b5d736d08076976b2a82",
+   "bytes": 907
+  },
+  {
+   "path": "deploy/patches/vendorkernel/0003-all-in-one.patch",
+   "sha256": "bf14cb060a639d103def60ff9abea981e24696625b8e86b0663cfa062bb85b72",
+   "bytes": 32709
+  },
+  {
+   "path": "deploy/patches/vendorkernel/SHA256SUMS",
+   "sha256": "28b5238eba0efbfb69c8618ae4cb2ce46f298e2702f08799a49f12df4b096fdc",
+   "bytes": 282
+  },
+  {
    "path": "deploy/patches/hccl-shim/libhccl_shim.c",
    "sha256": "2d3f086ea13efcb7010f033cc752f6de1df04ee6a7bfc37358b831f437082b14",
    "bytes": 12670
@@ -558,6 +583,26 @@
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
    "sha256": "db13f645b3ee86952b2b8a17c19c0592373f0a307d418bcec25031a12d2d3eee",
    "bytes": 1348
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P1_DELIVERY_PACKAGE.md",
+   "sha256": "23b62a3a587ea4c98e4e4d5e2961882a10fa6dd985c817f93e46982664e47fbf",
+   "bytes": 4716
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P1_VERIFY_SUMMARY.md",
+   "sha256": "770c5fd4ecdad54e7298f9d57657b6097502573e1f6f86ea6138c92fdc7d98b8",
+   "bytes": 2440
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P2_FINAL_NEGATIVE_RESULT_1A4.md",
+   "sha256": "e2c3e5678dee78a6baf9a79a362352f74c3e27697e95926b786de36119a96015",
+   "bytes": 2559
+  },
+  {
+   "path": "benchmarks/vendor-kernel/p1_delivery_20261103.json",
+   "sha256": "5c419bdba4a461921077f9138134675f88466c6ed26aa6425fd747fdf764129c",
+   "bytes": 4683
   },
   {
    "path": "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
@@ -605,7 +650,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 72,
+ "file_count": 81,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -669,5 +714,24 @@
   "tool": "deploy/scripts/update_v13_benchmarks.py",
   "correction_status": "ACTIVE",
   "note": "v13 口径 = 5 点典型工况（N=1,4,8,16,32），不再用 17 点；当前仓内数字仍不可引用。"
+ },
+ "vendor_kernel_p1_p2": {
+  "delivery_tarball_sha256": "ff5a3ad7b5924af7bfb836f354e7b2b0d4d3147b0e519e1a271382c247073c71",
+  "delivery_tarball_bytes": 51615,
+  "baseline_vendor_commit": "3a35326271b069b8b5bf1a754435acd6cc91575b",
+  "patches": {
+   "0001-28core-adaptation.patch": "9a0800a6110858607325c363749cf4b479aeede9d15deaef5d51e66f3434476d",
+   "0002-cann921-header-compat.patch": "5061a598a004942b99066cbc6ff27db36336384944f5b5d736d08076976b2a82",
+   "0003-all-in-one.patch": "bf14cb060a639d103def60ff9abea981e24696625b8e86b0663cfa062bb85b72"
+  },
+  "patches_verified_against_manifest": "3/3",
+  "evidence": [
+   "benchmarks/vendor-kernel/p1_delivery_20261103.json",
+   "benchmarks/vendor-kernel/P1_DELIVERY_PACKAGE.md",
+   "benchmarks/vendor-kernel/P2_FINAL_NEGATIVE_RESULT_1A4.md",
+   "benchmarks/vendor-kernel/P1_VERIFY_SUMMARY.md"
+  ],
+  "p2_final": "P2_A_DECISION=FAIL; P2_MATRIX=PARTIAL best=None cells=12 crashes=[]",
+  "note": "P1 已验证事实 + P2 最终负结果；不含未验证性能数字。"
  }
 }

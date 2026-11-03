@@ -57,3 +57,20 @@
 
 > 版本/数据口径：本页 `STATUS: PRE-V13`。v13 数据到件后由 `deploy/scripts/update_v13_benchmarks.py` 更新
 > 根目录数字与 `CORRECTION` 状态，并刷新本页状态行。
+
+## Vendor-kernel P1/P2 交付（2026-11-03，已验证事实 + 最终负结果）
+
+- **P1 交付包**：deterministic tarball \`p1_delivery_20261103.tar.gz\`（sha256 \`ff5a3ad7…\`，51615B/32 files）；
+  baseline \`vendor/DeepGEMM-Ascend\` @ \`3a353262…\`；patches 已收录至 \`deploy/patches/vendorkernel/\`
+  （0001 \`9a0800a6…\` / 0002 \`5061a598…\` / 0003 合并版 \`bf14cb06…\`），清单见 \`benchmarks/vendor-kernel/p1_delivery_20261103.json\`。
+- **cleanroom**：apply PASS、compile small=53432B / overlap=61624B PASS、host build PASS（需 vendor-ep nnopbase）、
+  rollback PASS + 回滚后编译 expected FAIL。
+- **P1 验收**：\`P1_28CORE_OVERALL verdict=PASS\`（t16 diff=0、t2048 maxabs=1.027e-9、invalid=0、overlap smoke PASS，
+  设备 num_sms=28 / vec=56 / dav-3510）。摘要：\`benchmarks/vendor-kernel/P1_VERIFY_SUMMARY.md\`；
+  编译检查工具：\`deploy/tools/compile_check_28core.py\`（CI 只做编译检查不需要 vendor-ep；host build 需要）。
+- **P2 最终负结果（原样收录）**：\`benchmarks/vendor-kernel/P2_FINAL_NEGATIVE_RESULT_1A4.md\`。
+  \`P2_MATRIX verdict=PARTIAL best=None cells=12 crashes=[]\`、\`P2_A_DECISION verdict=FAIL\`：native stage1 6/6 FAIL
+  （HcommAcquireComm rc=2 / HcommEndpointGetDescs rc=19）、hccl acquire 3/3 PASS（peer VA magic=0x0f0f0f0f）、
+  write 0/3（AICPU SIGSEGV、AIV rc=1 parameter error、AICPU_TS 仅 HcclBuffer）、receive_check 全 0。
+  结论：CANN 9.2.1 + 纯 PCIe 公开 API 无法完成单边写+notify 传输层，P2 不启动；P1 交付不受影响。
+  3 条 CANN/华为缺口见原文件。
