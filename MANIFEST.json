@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 22:34:08 +0800",
+ "generated_at": "2026-11-03 22:41:47 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -251,8 +251,8 @@
   },
   {
    "path": "ADOPTED_ENV.md",
-   "sha256": "38f0f76dc3d7425b463c1f2516b162cbcb911d5be10e271597b0cc966dcbcaa4",
-   "bytes": 2378
+   "sha256": "4b84f9ed0f0167123206221829b58ef80734049de3fe42e9c85cbc6a87004499",
+   "bytes": 3012
   },
   {
    "path": "BASE_COMMIT.txt",
@@ -271,8 +271,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "e286357aaa134cee8714cb9cf248bc6600d7914f305d69c1fd01ea8235858198",
-   "bytes": 6479
+   "sha256": "88c2c2be5cb391527982a753857a750bc3a4c0d9e4a6b51f94f68b56bdfe5547",
+   "bytes": 6731
   },
   {
    "path": "deploy/README.md",
@@ -425,6 +425,11 @@
    "bytes": 9668
   },
   {
+   "path": "deploy/docs/V13_STATIC_EP_SAFE.md",
+   "sha256": "600ab737bedf1952c55040737db340f2053367a1b63272c8326823ab19c456d1",
+   "bytes": 2538
+  },
+  {
    "path": "deploy/docs/V13_UPDATE_CHECKLIST.md",
    "sha256": "b08ddebacad127a4b746870cb2b27b3d86d27bec1a335769f6ad9c5e47910b0f",
    "bytes": 3224
@@ -508,6 +513,11 @@
    "path": "deploy/patches/pcie-fallback.patch",
    "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
    "bytes": 32112
+  },
+  {
+   "path": "deploy/patches/v13-static-ep-safe.patch",
+   "sha256": "615bf604f8771255e93f69dc17ffb4aa39ee4a1aa8343972e139dd1759ae53c8",
+   "bytes": 12014
   },
   {
    "path": "deploy/patches/weights.py.diff",
@@ -655,7 +665,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 82,
+ "file_count": 84,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -767,5 +777,24 @@
   "safe_capacity": "prefill 动态 per-peer + invalid 行均衡；decode stat 6σ+16；loud 安全网；环境档 refbench",
   "v11_evidence": "benchmarks/metrics_graph_sweep_v11_17pt_evidence.json",
   "note": "v13 安全容量正确数据可引用；v11 数字历史/不可引用。"
+ },
+ "v13_static_ep_safe": {
+  "deployed_md5": "33aa04d849295847c91aa52d10119302",
+  "deployed_sha256": "5c8154d86a35af0fcf7a70726cbb8bdadf26cbbfe7957472b88181ab543713bf",
+  "baseline_md5": "af6d57234fba4f72a3e3e06e29bf89e5",
+  "patch": "deploy/patches/v13-static-ep-safe.patch",
+  "patch_sha256": "615bf604f8771255e93f69dc17ffb4aa39ee4a1aa8343972e139dd1759ae53c8",
+  "patch_changes": "+156/-2, 6 hunks",
+  "apply_check": "PASS (baseline backup + patch -> md5 33aa04d8)",
+  "default_env": {
+   "DEEPINFER_PCIE_EP_STATIC_PREFILL_DYN": "1",
+   "DEEPINFER_PCIE_EP_STATIC_DECODE_CAP_MODE": "stat"
+  },
+  "smoke_20261103_2234": {
+   "V13_OVERFLOW": 0,
+   "V13_GRAPH": "7/7"
+  },
+  "rollback": "restore handoff-patches/static_safe_bak/pcie_ep_static.py.prod_before_v13adopt (md5 af6d5723)",
+  "doc": "deploy/docs/V13_STATIC_EP_SAFE.md"
  }
 }

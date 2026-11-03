@@ -40,3 +40,10 @@ round3 6σ+16：decode N=16 → C≈51；N=32 → C≈73；prefill chunk=512（n
 
 round2 曾出现 decode N=16 −9.4%；round3 已修复为 **+8.7%**（N=32 +13.8%，min 口径 +15.2%）。
 严格 median≥+15% 门槛仍差 1.22pp，本仓按 Lead override 采纳并如实标注（见 `deploy/docs/RESULTS.md`）。
+
+## v13 生产部署（静态 EP 安全版，2026-11-03）
+
+- 安装态 pcie_ep_static.py = md5 33aa04d849295847c91aa52d10119302（sha256 5c8154d86a35af0fcf7a70726cbb8bdadf26cbbfe7957472b88181ab543713bf）；基线 af6d57234fba4f72a3e3e06e29bf89e5。
+- 补丁：deploy/patches/v13-static-ep-safe.patch（+156/-2，6 hunks）。
+- 默认 env：DEEPINFER_PCIE_EP_STATIC_PREFILL_DYN=1（prefill 动态 per-peer + 变长 a2a，invalid 行均匀分散）、DEEPINFER_PCIE_EP_STATIC_DECODE_CAP_MODE=stat（6 sigma + 16）、loud 溢出检查、capture 常量路径。
+- 安装/回滚/冒烟判定行见 deploy/docs/V13_STATIC_EP_SAFE.md。

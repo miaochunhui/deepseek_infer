@@ -1,0 +1,201 @@
+diff --git a/deepinfer/pcie_ep_static.py b/deepinfer/pcie_ep_static.py
+--- a/deepinfer/pcie_ep_static.py
++++ b/deepinfer/pcie_ep_static.py
+@@ -176,6 +176,9 @@
+         self.cap_override = _env_int("DEEPINFER_PCIE_EP_STATIC_CAP", 0)
+         self.cap_sigma = _env_float("DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA", _DEFAULT_SIGMA)
+         self.cap_margin = _env_int("DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN", _DEFAULT_MARGIN)
++        self.prefill_cap_mode = _env_str("DEEPINFER_PCIE_EP_STATIC_PREFILL_CAP_MODE", "n").lower()
++        self.decode_cap_mode = _env_str("DEEPINFER_PCIE_EP_STATIC_DECODE_CAP_MODE", "stat").lower()
++        self.prefill_dyn = _env_bool("DEEPINFER_PCIE_EP_STATIC_PREFILL_DYN", True)
+         self.lean_cast = _env_bool("DEEPINFER_PCIE_EP_STATIC_LEAN_CAST", True) and self.use_fp8_dispatch
+         self.nozero = _env_bool("DEEPINFER_PCIE_EP_STATIC_NOZERO", True)
+         self.watch_overflow = _env_bool("DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH", True)
+@@ -320,6 +323,7 @@
+                  async_with_compute_stream: bool = False, allocate_on_comm_stream: bool = False,
+                  do_handle_copy: bool = False, do_cpu_sync: bool = False, do_expand: bool = True,
+                  use_tma_aligned_col_major_sf: bool = True, defer_epilogue: bool = False,
++                 is_prompt: bool | None = None,
+                  **kwargs: Any) -> _EventOverlap:
+         assert isinstance(x, torch.Tensor)
+         num_experts = int(num_experts or 0)
+@@ -333,7 +337,20 @@
+         wts = topk_weights.to(torch.float32).reshape(-1)
+         topk = int(topk_idx.shape[1])
+         n = t_tokens * topk
+-        C = self._resolve_capacity(n)
++        is_decode = (num_max_tokens_per_rank is not None
++                     and int(num_max_tokens_per_rank) < self.num_max_tokens_per_rank)
++        self.last_is_decode = bool(is_decode)
++        # Phase-2: prefill 永远 eager -> 动态 per-peer count + 变长 a2a（rows=n，无容量溢出）
++        if (not is_decode) and getattr(self, "prefill_dyn", True) and (not _is_capturing()):
++            return self._dispatch_prefill_dyn(x_bf, idx, wts, topk, t_tokens, hidden,
++                                              local_experts, align, dev, num_experts,
++                                              cumulative_local_expert_recv_stats)
++        if is_decode and self.decode_cap_mode == "n":
++            C = int(n)
++        elif (not is_decode) and self.prefill_cap_mode == "n":
++            C = int(n)
++        else:
++            C = self._resolve_capacity(n)
+         mrecv = self.world * C
+         self.last_capacity = C
+         self.last_n = n
+@@ -344,6 +361,9 @@
+         valid = idx >= 0
+         dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
+                          rounding_mode="floor")  # [n]
++        # P0: invalid/padding 路由不能全压 dest0（否则 n 条全到同一 peer -> 容量溢出/负载塌缩）
++        _ar_n = torch.arange(n, device=dev, dtype=torch.int64)
++        dest = torch.where(valid.to(torch.bool), dest, _ar_n % int(self.world))
+         order = _stable_argsort(dest, self.argsort_float)
+         dest_sorted = dest[order]
+         cnt = torch.zeros((self.world,), dtype=torch.int64, device=dev)
+@@ -453,6 +473,138 @@
+             self.check_capacity_overflow()
+         return _EventOverlap(recv_x, None, rw_pad, handle)
+ 
++    # ---------------------------------------------------- Phase-2: prefill 动态 a2a
++    def _dispatch_prefill_dyn(self, x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
++                              align, dev, num_experts, cumulative_local_expert_recv_stats):
++        world = self.world
++        n = int(t_tokens) * int(topk)
++        src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)
++        spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0).expand(t_tokens, topk).reshape(-1)
++        valid = (idx >= 0) & (idx < int(num_experts))
++        dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
++                         rounding_mode="floor")
++        _ar_n = torch.arange(n, device=dev, dtype=torch.int64)
++        dest = torch.where(valid.to(torch.bool), dest, _ar_n % int(world))
++        order = _stable_argsort(dest, self.argsort_float)
++        cnt = torch.zeros((world,), dtype=torch.int64, device=dev)
++        cnt.scatter_add_(0, dest, torch.ones_like(dest))
++        self._last_cnt_dev = cnt
++        # 单次 host sync：把本地 cnt 与 all_gather 结果一起取回（prefill eager 允许，但尽量少 sync）
++        gathered = [torch.empty((world,), dtype=torch.int64, device=dev) for _ in range(world)]
++        dist.all_gather(gathered, cnt, group=self.group)
++        _allv = torch.stack([cnt] + gathered, 0).cpu().tolist()
++        send_split = [int(v) for v in _allv[0]]
++        recv_split = [int(row[self.rank]) for row in _allv[1:]]
++        total_send, total_recv = int(sum(send_split)), int(sum(recv_split))
++        assert total_send == n
++        payload = torch.zeros((n, hidden + 8), dtype=torch.bfloat16, device=dev)
++        meta_i = torch.zeros((n, 4), dtype=torch.int32, device=dev)
++        meta_i[:, 0] = -1
++        rows = src_tok[order]
++        valid_sorted = valid[order]
++        send_rows = torch.where(valid_sorted.unsqueeze(1), x_bf[rows], torch.zeros_like(x_bf[rows]))
++        payload[:, :hidden] = send_rows
++        mm = torch.empty((n, 4), dtype=torch.int32, device=dev)
++        mm[:, 0] = torch.where(valid_sorted, rows, torch.full_like(rows, -1))
++        mm[:, 1] = spec[order]
++        mm[:, 2] = torch.where(valid_sorted, idx[order], torch.full_like(idx[order], -1))
++        mm[:, 3] = torch.where(valid_sorted, wts[order], torch.zeros_like(wts[order])).view(torch.int32)
++        meta_i.index_copy_(0, torch.arange(n, device=dev, dtype=torch.int64), mm)
++        payload[:, hidden:] = meta_i.view(torch.bfloat16)
++        rp = torch.empty((total_recv, hidden + 8), dtype=torch.bfloat16, device=dev)
++        dist.all_to_all_single(rp, payload, output_split_sizes=recv_split,
++                               input_split_sizes=send_split, group=self.group)
++        rx = rp[:, :hidden]
++        meta_r = rp[:, hidden:].contiguous().view(torch.int32)
++        rtok, rslot, rexp = meta_r[:, 0], meta_r[:, 1], meta_r[:, 2]
++        rw = meta_r[:, 3].contiguous().view(torch.float32)
++        src_of = torch.arange(world, device=dev, dtype=torch.int32).repeat_interleave(
++            torch.tensor(recv_split, dtype=torch.int64, device=dev))
++        mrecv = total_recv
++        lex = (rexp.to(torch.int64) - self.rank * local_experts)
++        key = (lex * world + src_of.to(torch.int64)) * (t_tokens + 1) + rtok.to(torch.int64)
++        perm = _stable_argsort(key, self.argsort_float)
++        exp_sorted = lex[perm]
++        exp_safe = exp_sorted.clamp_min(0)
++        row_valid = rtok[perm] >= 0
++        vcum = torch.cumsum(row_valid.to(torch.int64), 0) - row_valid.to(torch.int64)
++        counts = torch.zeros((local_experts,), dtype=torch.int32, device=dev)
++        counts.scatter_add_(0, exp_safe.to(torch.int32), row_valid.to(torch.int32))
++        aligned = torch.div(counts + (align - 1), align, rounding_mode="floor") * align
++        aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
++        psum = torch.cumsum(aligned.to(torch.int64), 0).to(torch.int32)
++        m_pad_max = max(int(local_experts) * align, int(psum[-1].item()))
++        self.last_m_pad_max = m_pad_max
++        self._m_pad_max_ref = m_pad_max
++        m_rows = m_pad_max + 1
++        if self.nozero:
++            rx_pad = torch.empty((m_rows, hidden), dtype=torch.bfloat16, device=dev)
++        else:
++            rx_pad = torch.zeros((m_rows, hidden), dtype=torch.bfloat16, device=dev)
++        rw_pad = torch.zeros((m_rows,), dtype=torch.float32, device=dev)
++        starts = torch.cumsum(counts.to(torch.int64), 0) - counts.to(torch.int64)
++        block_start = psum.to(torch.int64) - aligned.to(torch.int64)
++        pos_raw = block_start[exp_safe] + (vcum - starts[exp_safe])
++        dummy = m_pad_max
++        pos_pad = torch.where(row_valid, pos_raw, torch.full_like(pos_raw, dummy))
++        rx_pad.index_copy_(0, pos_pad, rx[perm])
++        rw_pad.index_copy_(0, pos_pad, rw[perm])
++        if cumulative_local_expert_recv_stats is not None:
++            try:
++                cumulative_local_expert_recv_stats.add_(counts.to(cumulative_local_expert_recv_stats.dtype))
++            except Exception:  # noqa: BLE001
++                pass
++        if self.use_fp8_dispatch:
++            import tile_kernels
++            cast_kwargs = dict(fmt="e4m3", num_per_channels=32, round_sf=True,
++                               use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
++            if self.lean_cast:
++                fp8_buf, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, hidden, dev)
++                gathered = rx_pad[pos_pad]
++                cast_x, cast_sf = tile_kernels.quant.per_token_cast(gathered, **cast_kwargs)
++                fp8_u8.index_copy_(0, pos_pad, cast_x.view(torch.uint8))
++                packed_sf.index_copy_(1, pos_pad, cast_sf.T)
++                recv_x = (fp8_buf.detach(), packed_sf.T.detach())
++            else:
++                recv_x = tile_kernels.quant.per_token_cast(rx_pad, **cast_kwargs)
++        else:
++            recv_x = rx_pad
++        meta = {"perm": perm, "mrecv": mrecv, "C": 0, "rtok": rtok, "src_of": src_of,
++                "pos_pad": pos_pad, "hidden": hidden, "t": t_tokens, "topk": topk, "n": n,
++                "m_pad_max": m_pad_max, "row_valid": row_valid, "x": rx_pad,
++                "dyn": True, "send_split": send_split, "recv_split": recv_split,
++                "send_tok": rows, "send_valid": valid_sorted}
++        handle = StaticEPHandle(psum, meta, t_tokens, hidden, num_experts, world, self.rank)
++        return _EventOverlap(recv_x, None, rw_pad, handle)
++
++    def _combine_dyn(self, x, handle):
++        meta = handle.meta
++        dev = x.device
++        hidden = meta["hidden"]
++        mrecv = meta["mrecv"]
++        x = x.to(torch.bfloat16)
++        gather = x[meta["pos_pad"]]
++        if self.nozero:
++            rev = torch.empty((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++        else:
++            rev = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++        rev[meta["perm"]] = gather
++        tok = torch.zeros((mrecv,), dtype=torch.int32, device=dev)
++        tok[meta["perm"]] = meta["rtok"][meta["perm"]]
++        back = torch.empty((mrecv, hidden + 2), dtype=torch.bfloat16, device=dev)
++        back[:, :hidden] = rev
++        back[:, hidden:] = tok.unsqueeze(1).view(torch.bfloat16)
++        n_out = int(sum(meta["send_split"]))
++        out = torch.empty((n_out, hidden + 2), dtype=torch.bfloat16, device=dev)
++        dist.all_to_all_single(out, back, output_split_sizes=meta["send_split"],
++                               input_split_sizes=meta["recv_split"], group=self.group)
++        contrib = out[:, :hidden]
++        y = torch.zeros((meta["t"], hidden), dtype=torch.bfloat16, device=dev)
++        sv = meta["send_valid"]
++        st = meta["send_tok"]
++        y.index_add_(0, st[sv].to(torch.int64), contrib[sv])
++        return _EventOverlap(y, None)
++
+     # ------------------------------------------------------------------ combine
+     def combine(self, x: torch.Tensor, handle: StaticEPHandle, num_sms: int = 0,
+                 bias: torch.Tensor | None = None, previous_event=None,
+@@ -461,6 +613,8 @@
+         meta = handle.meta
+         dev = x.device
+         perm, mrecv = meta["perm"], meta["mrecv"]
++        if meta.get("dyn"):
++            return self._combine_dyn(x, handle)
+         hidden, C = meta["hidden"], meta["C"]
+         x = x.to(torch.bfloat16)
+         gather = x[meta["pos_pad"]]                      # 有效行（按 pad 顺序）
