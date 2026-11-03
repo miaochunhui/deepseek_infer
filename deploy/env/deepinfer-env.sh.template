@@ -1,0 +1,17 @@
+#!/bin/bash
+# DeepInfer on Ascend 950PR runtime environment.
+# Usage: source /home/mch/dev/deepinfer-env.sh（按新机器实际路径修改）
+source /usr/local/Ascend/ascend-toolkit/set_env.sh
+
+# DeepEP-Ascend / deep_jit 硬编码 <ASCEND_HOME_PATH>/aarch64-linux/asc/include/adv_api；
+# 兼容前缀把 aarch64-linux 映射到真实 x86_64-linux 树。
+export ASCEND_HOME_PATH=/home/mch/dev/cann-x86
+
+export VIRTUAL_ENV=/home/mch/dev/deepinfer-env
+export PATH="$VIRTUAL_ENV/bin:$PATH"
+export LD_LIBRARY_PATH="/home/mch/dev/deepinfer-lib:$VIRTUAL_ENV/lib/python3.12/site-packages/torch/lib:$VIRTUAL_ENV/lib/python3.12/site-packages/torch_npu/lib:/home/mch/dev/gcc-toolset-14/opt/openEuler/gcc-toolset-14/root/usr/lib64:/home/mch/dev/gcc-toolset-14/usr/lib64:${LD_LIBRARY_PATH}"
+
+export DEEPINFER_ACCELERATOR=ascend
+export DEEPINFER_HF_MODEL_DIR=/home/mch/dev/models/DeepSeek-V4.1-Flash-1017
+export CC=/home/mch/dev/gcc-toolset-14/opt/openEuler/gcc-toolset-14/root/usr/bin/gcc
+export CXX=/home/mch/dev/gcc-toolset-14/opt/openEuler/gcc-toolset-14/root/usr/bin/g++

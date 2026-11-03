@@ -1,0 +1,93 @@
+{
+ "before": "/home/mch/dev/bench-noub/static-opt/ab3_before.json",
+ "after": "/home/mch/dev/bench-noub/static-opt/ab3_after.json",
+ "parity_pass": true,
+ "discard_first": 1,
+ "rule": "parity PASS and decode median gain>=15%% (N16/N32) and prefill change>=-5%%",
+ "rows": [
+  {
+   "N": 16,
+   "before_median_ms": 60.5,
+   "after_median_ms": 55.228,
+   "before_min_ms": 59.812,
+   "after_min_ms": 54.288,
+   "gain_median_pct": 8.71,
+   "gain_min_pct": 9.24,
+   "before_samples_ms": [
+    60.269,
+    60.731,
+    59.812,
+    61.55
+   ],
+   "after_samples_ms": [
+    55.15,
+    56.956,
+    54.288,
+    55.306
+   ],
+   "before_raw_steps": [
+    158.562,
+    60.269,
+    60.731,
+    59.812,
+    61.55
+   ],
+   "after_raw_steps": [
+    137.875,
+    55.15,
+    56.956,
+    54.288,
+    55.306
+   ],
+   "before_tok_s_per_gpu": 264.463,
+   "after_tok_s_per_gpu": 289.707,
+   "before_prefill": 489.037,
+   "after_prefill": 1602.457,
+   "prefill_change_pct": 227.68
+  },
+  {
+   "N": 32,
+   "before_median_ms": 95.672,
+   "after_median_ms": 82.491,
+   "before_min_ms": 95.038,
+   "after_min_ms": 80.6,
+   "gain_median_pct": 13.78,
+   "gain_min_pct": 15.19,
+   "before_samples_ms": [
+    95.719,
+    95.625,
+    95.038,
+    96.381
+   ],
+   "after_samples_ms": [
+    82.719,
+    84.806,
+    80.6,
+    82.262
+   ],
+   "before_raw_steps": [
+    177.363,
+    95.719,
+    95.625,
+    95.038,
+    96.381
+   ],
+   "after_raw_steps": [
+    145.5,
+    82.719,
+    84.806,
+    80.6,
+    82.262
+   ],
+   "before_tok_s_per_gpu": 334.477,
+   "after_tok_s_per_gpu": 387.923,
+   "before_prefill": 490.922,
+   "after_prefill": 1594.836,
+   "prefill_change_pct": 224.87
+  }
+ ],
+ "adopt_suggest": false,
+ "reasons": [
+  "decode median 增益未达 +15%（N16=8.71% N32=13.78%）"
+ ]
+}

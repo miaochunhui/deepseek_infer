@@ -1,0 +1,750 @@
+{
+ "verdict": "FAIL",
+ "mode": "cpu",
+ "ranks": 7,
+ "elapsed_s": 0.38,
+ "results": {
+  "0": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "1": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "2": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "3": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "4": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "5": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ],
+  "6": [
+   {
+    "name": "fp8_t16",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t32",
+    "tokens": 32,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_t4_no_tma_sf",
+    "tokens": 4,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "fp8_route_chain",
+    "tokens": 16,
+    "layers": 2,
+    "entries": [
+     2048,
+     2048
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   },
+   {
+    "name": "fp8_forced_overflow",
+    "tokens": 2,
+    "layers": 2,
+    "entries": [
+     256,
+     256
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "bf16_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [],
+    "graph": null
+   },
+   {
+    "name": "all_invalid_t8",
+    "tokens": 8,
+    "layers": 2,
+    "entries": [
+     1024,
+     1024
+    ],
+    "maxdiff": 0,
+    "failures": [
+     "layer 0 sf stride (96, 1) is not TMA col-major",
+     "layer 1 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 0 sf stride (96, 1) is not TMA col-major",
+     "repeat: layer 1 sf stride (96, 1) is not TMA col-major"
+    ],
+    "graph": null
+   }
+  ]
+ }
+}

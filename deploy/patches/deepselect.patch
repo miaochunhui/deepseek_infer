@@ -1,0 +1,29 @@
+diff --git a/csrc/api.cpp b/csrc/api.cpp
+index 03ce550..b771b3f 100644
+--- a/csrc/api.cpp
++++ b/csrc/api.cpp
+@@ -98,10 +98,8 @@ void topk(
+         int64_t cur_stride = tensor.stride(0);
+         uint64_t itemsize = tensor.dtype().itemsize();
+         TORCH_CHECK(cur_stride * itemsize % alignment_requirement_bytes == 0,
+-            std::format("{}.stride(0) (currently {} numbers) must be a multiple of {} Bytes ({} numbers)",
+-                tensor_name, cur_stride,
+-                alignment_requirement_bytes, alignment_requirement_bytes / itemsize
+-            )
++            std::string(tensor_name) + ".stride(0) (currently " + std::to_string(cur_stride) + " numbers) must be a multiple of " +
++                std::to_string(alignment_requirement_bytes) + " Bytes (" + std::to_string(alignment_requirement_bytes / itemsize) + " numbers)"
+         );
+     };
+     check_dim0_stride("input", input, INPUT_STRIDE_ALIGNMENT_REQUIREMENT);
+diff --git a/setup.py b/setup.py
+index bdeb8e6..0af5478 100644
+--- a/setup.py
++++ b/setup.py
+@@ -229,6 +229,7 @@ def build_on_ascend_platform():
+                     "-O2",
+                     "-std=c++20",
+                     f"--npu-arch={arch}",
++                    f"--gcc-toolchain={os.environ['ASCEND_GCC_TOOLCHAIN']}",
+                     "-DDEEP_SELECT_IS_BUILD_ON_ASCEND",
+                     "-Wno-deprecated-declarations",
+                     f"-D_GLIBCXX_USE_CXX11_ABI={int(torch.compiled_with_cxx11_abi())}",

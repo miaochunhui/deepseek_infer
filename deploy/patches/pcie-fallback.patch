@@ -1,0 +1,773 @@
+diff --git a/deepinfer/environ.py b/deepinfer/environ.py
+index e3a55bb..aeefc4f 100644
+--- a/deepinfer/environ.py
++++ b/deepinfer/environ.py
+@@ -117,6 +117,19 @@ class envs:
+     DEEPINFER_GLOO_TIMEOUT = EnvVar(lambda v: timedelta(seconds=_float(v, 14400)))
+     DEEPINFER_REARRANGE_P2P_GROUPS = EnvVar.int(default=1)
+ 
++    # -- PCIe fallback (no-UB single node) --
++    DEEPINFER_PCIE_FALLBACK = EnvVar.bool()
++    "7 卡 PCIe（无 UB）回退总开关：关闭 mega_moe / NVL 域依赖路径。默认关闭。"
++    DEEPINFER_PCIE_ENGRAM = EnvVar.bool()
++    "Engram 走 HCCL 版 PCIeEngramBuffer，绕开 DeepEP RDMA storage。默认关闭。"
++    DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE = EnvVar.bool()
++    "Engram decode fetch 走真实 device-only 定长实现（无 host 同步，可被 decode NPU graph 捕获）；prefill 仍走 host fetch。默认关闭。"
++    DEEPINFER_PCIE_ENGRAM_ZERO_HOOK = EnvVar.bool()
++    "Engram fetch 返回零 embedding 的对照开关（只用于验证 capture 链路上限，数值不正确）。默认关闭。"
++    DEEPINFER_PCIE_EP = EnvVar.bool()
++    DEEPINFER_PCIE_EP_STATIC = EnvVar.bool()
++    "EP dispatch/combine 走 deepinfer.pcie_ep.PCIeEPBuffer 回退。默认关闭。"
++
+     # -- MoE & Expert Parallelism --
+     DEEPINFER_OVERRIDE_NUM_EXTRA_EXPERTS = EnvVar.int()
+     DEEPINFER_EXPERT_COUNT_WINDOW_SIZE = EnvVar.int(default=100)
+diff --git a/deepinfer/hugging_face/weights.py b/deepinfer/hugging_face/weights.py
+index 8b61ade..f7a08b5 100644
+--- a/deepinfer/hugging_face/weights.py
++++ b/deepinfer/hugging_face/weights.py
+@@ -34,6 +34,7 @@ import torch
+ from deepinfer.hugging_face.names import hf_layer_module_prefix, hf_to_model, resolve_hf_name, scale_name
+ from deepinfer.hugging_face.parameters import model_params, set_ue8m0_sf
+ from deepinfer.logger import init_logger
++from deepinfer.npu_memcpy import copy_into, fill_, to_device
+ 
+ logger = init_logger(__name__)
+ 
+@@ -237,12 +238,18 @@ class _TensorReader(ExitStack):
+             filled += n
+         with torch.device("cpu"):
+             tensor = torch.frombuffer(data, dtype=dtype).reshape(shape)
+-        return tensor.to(device=device)
++        return to_device(tensor, device)
+ 
+     def read_concat(self, names: Iterable[str], device: torch.device) -> torch.Tensor:
+-        """Read one tensor or concatenate multiple tensors along dim 0."""
+-        parts = [self.read(name, device) for name in names]
+-        return parts[0] if len(parts) == 1 else torch.cat(parts, dim=0)
++        """Read one tensor or concatenate multiple tensors along dim 0.
++
++        The concatenation stays on the host: device-side ``torch.cat`` is an
++        aclnn operator and is unavailable here (see ``npu_memcpy``), so the
++        merged tensor is moved with a single ACL copy instead.
++        """
++        parts = [self.read(name, torch.device("cpu")) for name in names]
++        tensor = parts[0] if len(parts) == 1 else torch.cat(parts, dim=0)
++        return to_device(tensor, device)
+ 
+ 
+ def _local_expert_ids(model: Any, params: dict[str, torch.nn.Parameter]) -> dict[str, tuple[int, ...]]:
+@@ -311,16 +318,16 @@ def _load_expert_params(
+         with _TensorReader(hf_dir, index) as reader:
+             for local, expert in enumerate(ids):
+                 names = per_expert[expert]
+-                weight = reader.read_concat(names, param.device)
+-                scale = reader.read_concat((scale_name(name) for name in names), param.device)
++                weight = reader.read_concat(names, torch.device("cpu"))
++                scale = reader.read_concat((scale_name(name) for name in names), torch.device("cpu"))
+                 want = tuple(param.data[local].shape)
+                 assert tuple(weight.shape) == want, f"{model_name}[{local}]: HF weight {tuple(weight.shape)} != runtime {want}"
+                 assert scale.dtype == torch.float8_e8m0fnu, f"{model_name}: expected UE8M0 scale, got {scale.dtype}"
+                 packed_sf = scale.view(param.sf.dtype)
+                 want_sf = tuple(param.sf[local].shape)
+                 assert tuple(packed_sf.shape) == want_sf, f"{model_name}[{local}]: incompatible HF scale"
+-                param.data[local].copy_(weight)
+-                param.sf[local].copy_(packed_sf)
++                copy_into(param.data[local], weight)
++                copy_into(param.sf[local], packed_sf)
+                 experts_loaded += 1
+         param.mxfp4 = True  # expert sf is already packed ue8m0, so the generic FP8 scale conversion must be skipped
+         params_loaded += 1
+@@ -371,15 +378,15 @@ def _load_engram_tables(
+                 stop = min(start + rows_per_chunk, valid_rows)
+                 source = row_start + start
+                 weight = weight_view[source : source + (stop - start)]
+-                param.data[start:stop].copy_(weight)
+-                # Transfer compact E8M0 bytes, then decode on the scale's device.
+-                # Keep the global table slice itself on CPU to bound staging.
+-                sf = _ue8m0_to_fp32(scale_view[source : source + (stop - start)].to(device=param.sf.device))
+-                param.sf.data[start:stop].copy_(sf)
++                # Decode the compact E8M0 bytes on the host, then copy both slices in:
++                # device-side casts/ldexp are aclnn operators on this CANN build.
++                sf = _ue8m0_to_fp32(scale_view[source : source + (stop - start)])
++                copy_into(param.data[start:stop], weight)
++                copy_into(param.sf.data[start:stop], sf)
+             if valid_rows < param.data.shape[0]:
+                 # HF does not store alignment rows; empty destinations need both.
+-                param.data[valid_rows:].zero_()
+-                param.sf.data[valid_rows:].fill_(1)
++                fill_(param.data[valid_rows:], 0)
++                fill_(param.sf.data[valid_rows:], 1)
+         rows_loaded += valid_rows
+         tables_loaded += 1
+ 
+@@ -411,13 +418,13 @@ def load_covered_params(
+             assert not getattr(param, "is_engram", False) and not getattr(param, "mxfp4", False), (
+                 f"{model_name}: the ordinary loading path does not support Engram or MXFP4 expert parameters"
+             )
+-            weight = reader.read_concat(names, param.device)
++            weight = reader.read_concat(names, torch.device("cpu"))
+             if tuple(weight.shape) != tuple(param.data.shape):
+                 raise ValueError(f"{model_name}: HF shape {tuple(weight.shape)} != model shape {tuple(param.data.shape)}")
+-            param.data.copy_(weight)
++            copy_into(param.data, weight)
+             if param.data.element_size() == 1:
+-                sf = reader.read_concat((scale_name(name) for name in names), param.device)
+-                param.sf = _ue8m0_to_fp32(sf).contiguous()
++                sf = reader.read_concat((scale_name(name) for name in names), torch.device("cpu"))
++                param.sf = to_device(_ue8m0_to_fp32(sf).contiguous(), param.device)
+                 fp8_params.append(param)
+                 del sf
+             del weight
+diff --git a/deepinfer/model_executor/models/v4_modules/mlp.py b/deepinfer/model_executor/models/v4_modules/mlp.py
+index e056539..682506d 100644
+--- a/deepinfer/model_executor/models/v4_modules/mlp.py
++++ b/deepinfer/model_executor/models/v4_modules/mlp.py
+@@ -18,6 +18,7 @@ from deep_ep import EPBuffer, EPHandle, EventHandle, EventOverlap
+ from tile_kernels.moe import moe_topk_gate
+ from tile_kernels.quant import swiglu_forward_and_per_token_cast
+ from torch import nn
++from torch.distributed import ProcessGroup
+ 
+ from deepinfer import PLATFORM, AttrDict, envs
+ from deepinfer.engine.engine_type import EngineType
+@@ -145,6 +146,22 @@ def _replicated_linear(weight: nn.Parameter) -> ReplicatedLinear:
+     return ReplicatedLinear(weight.shape[1], weight.shape[0], weight=weight)
+ 
+ 
++def _mega_moe_enabled(mma_type: str, ep_group: ProcessGroup, *, fallback: bool | None = None) -> bool:
++    """Whether the mega-MoE path (deep_gemm SymmBuffer / NVL domain) may be used.
++
++    The PCIe fallback (no UB) must keep using the plain dispatch/combine plus
++    grouped-GEMM path even when the dtype combination would otherwise qualify.
++    """
++    if fallback is None:
++        fallback = envs.DEEPINFER_PCIE_FALLBACK
++    return (
++        (PLATFORM.is_gpu or mma_type == "fp8xfp4")
++        and mma_type in ("fp8xfp4", "fp8xfp8", "bf16xbf16")
++        and PG.is_within_nvl_domain(ep_group)
++        and not fallback
++    )
++
++
+ class DeepseekMoE(nn.Module):
+     def __init__(
+         self,
+@@ -181,11 +198,7 @@ class DeepseekMoE(nn.Module):
+         self.mma_type = act_type + "x" + weight_type
+         assert self.mma_type in ("fp8xfp4", "fp8xfp8", "bf16xbf16")
+ 
+-        self.use_mega_moe = (
+-            (PLATFORM.is_gpu or self.mma_type == "fp8xfp4")
+-            and self.mma_type in ("fp8xfp4", "fp8xfp8", "bf16xbf16")
+-            and PG.is_within_nvl_domain(PG.expert_parallel_group())
+-        )
++        self.use_mega_moe = _mega_moe_enabled(self.mma_type, PG.expert_parallel_group())
+ 
+         self.ep_buffer: EPBuffer | None = None
+         self.sym_buffer: deep_gemm.SymmBuffer | None = None
+@@ -574,9 +587,10 @@ class DeepseekMoE(nn.Module):
+         topk_idx, topk_weights = self.gate_forward(hidden_states_bf16, input_metadata)
+ 
+         try:
+-            # Dispatch
++            # Dispatch（PCIe 回退：传输 bf16 激活，路由后再本地量化为 fp8）
++            dispatch_x = hidden_states_bf16 if envs.DEEPINFER_PCIE_EP else hidden_states
+             event_overlap = self.dispatch(
+-                hidden_states,
++                dispatch_x,
+                 topk_idx,
+                 topk_weights,
+                 input_metadata,
+diff --git a/deepinfer/model_executor/parallel_utils/userbuffer.py b/deepinfer/model_executor/parallel_utils/userbuffer.py
+index 3dcffd8..b8b480c 100644
+--- a/deepinfer/model_executor/parallel_utils/userbuffer.py
++++ b/deepinfer/model_executor/parallel_utils/userbuffer.py
+@@ -1,5 +1,8 @@
+ from __future__ import annotations
+ 
++import re
++import subprocess
++
+ from collections.abc import Generator
+ from contextlib import contextmanager
+ from typing import NamedTuple
+@@ -36,6 +39,26 @@ def _gib(num_bytes: int) -> str:
+     return f"{num_bytes / (1 << 30):.2f} GiB"
+ 
+ 
++def _pcie_comm_sms() -> int:
++    """AI-core budget for communicator work when DeepEP cannot report one.
++
++    The PCIe fallback runs dispatch/combine through HCCL instead of DeepEP kernels,
++    so a conservative fixed share of the AI cores is reserved.
++    """
++    aicore = 28
++    try:
++        out = subprocess.run(
++            ["npu-smi", "info", "-t", "common", "-i", "0"],
++            capture_output=True, text=True, timeout=10,
++        ).stdout
++        match = re.search(r"Aicore Count\s*:\s*(\d+)", out)
++        if match:
++            aicore = int(match.group(1))
++    except Exception:  # noqa: BLE001 - best effort; npu-smi must not be mandatory
++        pass
++    return max(1, min(16, aicore // 4))
++
++
+ @contextmanager
+ def limit_num_sms(num_sms: int, enabled: bool = True) -> Generator[None]:
+     if not enabled:
+@@ -82,6 +105,33 @@ class _UserBufferManager:
+             assert self.ep.num_bytes >= EPBuffer.get_buffer_size_hint(**ep_kwargs)
+             return self.ep
+ 
++        if envs.DEEPINFER_PCIE_EP:
++            # PCIe fallback: the DeepEP dispatch/combine kernels need UB peer access
++            # (and an even rank count), neither of which the 7-card PCIe box has.
++            # The implementation is provided by deepinfer/pcie_ep.py.
++            try:
++                from deepinfer.pcie_ep import PCIeEPBuffer
++            except ImportError as exc:
++                raise RuntimeError(
++                    "DEEPINFER_PCIE_EP=1 requires deepinfer/pcie_ep.py providing PCIeEPBuffer"
++                ) from exc
++            if envs.DEEPINFER_PCIE_EP_STATIC:
++
++                from deepinfer.pcie_ep_static import StaticPCIeEPBuffer as _EpCls
++
++            else:
++
++                from deepinfer.pcie_ep import PCIeEPBuffer as _EpCls
++
++            self.ep = _EpCls(**ep_kwargs, explicitly_destroy=True)
++            if envs.DEEPINFER_USERBUFFER_COMM_SMS == 0:
++                envs.DEEPINFER_USERBUFFER_COMM_SMS = _pcie_comm_sms()
++            logger.info(
++                f"Created PCIe fallback EPBuffer {_gib(getattr(self.ep, 'num_bytes', 0))}, "
++                f"num_sms={envs.DEEPINFER_USERBUFFER_COMM_SMS}, (EP {ep_group.rank()}/{ep_group.size()}), {ep_kwargs=}"
++            )
++            return self.ep
++
+         self.ep = EPBuffer(**ep_kwargs, explicitly_destroy=True)
+         if envs.DEEPINFER_USERBUFFER_COMM_SMS == 0:
+             num_sms = self.ep.get_theoretical_num_sms(num_experts=num_experts, num_topk=num_topk)
+@@ -135,6 +185,12 @@ class _UserBufferManager:
+         num_sf_packs: int = 0,
+     ) -> EngramBuffer:
+         assert self.engram is None, "allocate_engram can only be called once"
++        if envs.DEEPINFER_PCIE_ENGRAM:
++            # PCIe fallback: DeepEP's EngramBuffer asserts an even rank count and
++            # needs RDMA/UB storage; use the HCCL collective implementation instead.
++            from deepinfer.pcie_engram import PCIeEngramBuffer as engram_buffer_cls
++        else:
++            engram_buffer_cls = EngramBuffer
+         num_gpu_bytes, num_rdma_storage_size = EngramBuffer.get_storage_size_hint(
+             engram_group,
+             num_entries_per_layer,
+@@ -164,7 +220,7 @@ class _UserBufferManager:
+             qp_depth=qp_depth,
+             restrict_rd_atomic=restrict_rd_atomic,
+         )
+-        self.engram = EngramBuffer(**engram_kwargs)
++        self.engram = engram_buffer_cls(**engram_kwargs)
+         self.engram.set_config(
+             num_entries_per_layer,
+             hidden_size,
+@@ -174,7 +230,7 @@ class _UserBufferManager:
+             num_sf_packs,
+         )
+         logger.info(
+-            f"Created DeepEP-V2-Engram {_gib(num_gpu_bytes)} GPU EngramBuffer with {_gib(num_rdma_storage_size)} "
++            f"Created {engram_buffer_cls.__name__} {_gib(num_gpu_bytes)} GPU EngramBuffer with {_gib(num_rdma_storage_size)} "
+             f"{'CPU' if use_cpu_rdma_storage else 'GPU'} storage, "
+             f"({len(num_entries_per_layer)} layers, Engram {engram_group.rank()}/{engram_group.size()}), {engram_kwargs=}"
+         )
+diff --git a/deepinfer/npu_memcpy.py b/deepinfer/npu_memcpy.py
+new file mode 100644
+index 0000000..b3c65e3
+--- /dev/null
++++ b/deepinfer/npu_memcpy.py
+@@ -0,0 +1,177 @@
++"""Direct AscendCL copies for the HF weight loader.
++
++CANN 9.2.1 on this host ships no aclnn operator package for Ascend 950, so
++aclnn-backed torch ops (Tensor.copy_, Tensor.to(device), device-side
++torch.cat, ...) raise "aclnnInplaceCopy ... not found".  Device allocation
++and raw aclrtMemcpy do work, so every host<->device transfer in the weight
++loader goes through this module.
++
++Copies follow *logical* tensor semantics.  A contiguous destination is one
++aclrtMemcpy; the packed expert scales are a transposed 2-D view, which is
++materialised as src.t().contiguous() before the flat copy.  Any other
++strided destination raises instead of silently writing the wrong layout.
++"""
++
++from __future__ import annotations
++
++import ctypes
++from typing import Optional
++
++import torch
++
++_ACL_MEMCPY_H2D = 1
++_ACL_MEMCPY_D2H = 2
++_ACL_MEMCPY_D2D = 3
++
++_lib: Optional[ctypes.CDLL] = None
++
++
++def _acl() -> ctypes.CDLL:
++    global _lib
++    if _lib is None:
++        lib = ctypes.CDLL("libascendcl.so")
++        lib.aclrtMemcpy.argtypes = [
++            ctypes.c_void_p,
++            ctypes.c_size_t,
++            ctypes.c_void_p,
++            ctypes.c_size_t,
++            ctypes.c_int,
++        ]
++        lib.aclrtMemcpy.restype = ctypes.c_int
++        lib.aclrtMemset.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_size_t]
++        lib.aclrtMemset.restype = ctypes.c_int
++        _lib = lib
++    return _lib
++
++
++def is_npu(tensor: torch.Tensor) -> bool:
++    """True for tensors living on the Ascend device (torch_npu registers "npu")."""
++    return tensor.device.type == "npu"
++
++
++def _check_device(tensor: torch.Tensor) -> None:
++    index = tensor.device.index
++    if index is None:
++        return
++    try:
++        current = torch.npu.current_device()
++    except Exception:  # noqa: BLE001 - device not initialised yet
++        return
++    if int(index) != int(current):
++        raise RuntimeError(
++            f"ACL copy targets device {index} while device {current} is current; "
++            "call torch.npu.set_device() first"
++        )
++
++
++def _nbytes(tensor: torch.Tensor) -> int:
++    return tensor.numel() * tensor.element_size()
++
++
++def _memcpy(dst: torch.Tensor, src: torch.Tensor, kind: int) -> None:
++    size = _nbytes(dst)
++    if size != _nbytes(src):
++        raise ValueError(
++            f"copy size mismatch: dst {tuple(dst.shape)} {dst.dtype} = {size} bytes, "
++            f"src {tuple(src.shape)} {src.dtype} = {_nbytes(src)} bytes"
++        )
++    if size == 0:
++        return
++    _check_device(dst)
++    rc = _acl().aclrtMemcpy(
++        ctypes.c_void_p(dst.data_ptr()), size, ctypes.c_void_p(src.data_ptr()), size, kind
++    )
++    if rc != 0:
++        raise RuntimeError(f"aclrtMemcpy(kind={kind}, bytes={size}) failed with rc={rc}")
++
++
++def _staging(dst: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
++    """Return a contiguous source that carries the physical byte order of dst."""
++    if dst.is_contiguous():
++        return src
++    if dst.dim() == 2 and tuple(dst.stride()) == (1, dst.shape[0]):
++        return src.t().contiguous()
++    raise ValueError(
++        f"unsupported strided ACL destination: shape={tuple(dst.shape)} stride={tuple(dst.stride())}"
++    )
++
++
++def h2d(dst: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
++    """Copy a CPU tensor into a device tensor, preserving the logical layout."""
++    if not is_npu(dst) or is_npu(src):
++        raise TypeError("h2d expects (npu destination, cpu source)")
++    _memcpy(dst, _staging(dst, src), _ACL_MEMCPY_H2D)
++    return dst
++
++
++def d2h(dst: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
++    """Copy a device tensor into a CPU tensor, preserving the logical layout."""
++    if is_npu(dst) or not is_npu(src):
++        raise TypeError("d2h expects (cpu destination, npu source)")
++    if not src.is_contiguous():
++        raise ValueError(f"d2h source must be contiguous, got stride={tuple(src.stride())}")
++    if dst.is_contiguous():
++        _memcpy(dst, src, _ACL_MEMCPY_D2H)
++    else:
++        staging = torch.empty(tuple(src.shape), dtype=src.dtype, device="cpu")
++        _memcpy(staging, src, _ACL_MEMCPY_D2H)
++        dst.copy_(staging)
++    return dst
++
++
++def d2d(dst: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
++    """Copy between two device tensors, preserving the logical layout."""
++    if not is_npu(dst) or not is_npu(src):
++        raise TypeError("d2d expects (npu destination, npu source)")
++    if not src.is_contiguous():
++        raise ValueError(f"d2d source must be contiguous, got stride={tuple(src.stride())}")
++    _memcpy(dst, _staging(dst, src), _ACL_MEMCPY_D2D)
++    return dst
++
++
++def copy_into(dst: torch.Tensor, src: torch.Tensor) -> torch.Tensor:
++    """Logical dst.copy_(src) that never reaches an aclnn operator."""
++    if is_npu(dst):
++        if is_npu(src):
++            return d2d(dst, src)
++        return h2d(dst, src)
++    if is_npu(src):
++        return d2h(dst, src)
++    dst.copy_(src)
++    return dst
++
++
++def to_device(tensor: torch.Tensor, device) -> torch.Tensor:
++    """tensor.to(device) without aclnn: allocate on device, then aclrtMemcpy."""
++    if device is None:
++        return tensor
++    target = torch.device(device)
++    if target.type == "cpu":
++        if tensor.device.type == "cpu":
++            return tensor
++        return d2h(torch.empty(tuple(tensor.shape), dtype=tensor.dtype), tensor)
++    if target.type != "npu":
++        return tensor.to(device=target)
++    out = torch.empty(tuple(tensor.shape), dtype=tensor.dtype, device=target)
++    return h2d(out, tensor)
++
++
++def fill_(tensor: torch.Tensor, value) -> torch.Tensor:
++    """In-place fill of a device tensor without aclnn (0 uses aclrtMemset)."""
++    if not is_npu(tensor):
++        tensor.fill_(value)
++        return tensor
++    if tensor.is_contiguous() and float(value) == 0.0:
++        size = _nbytes(tensor)
++        if size:
++            _check_device(tensor)
++            rc = _acl().aclrtMemset(ctypes.c_void_p(tensor.data_ptr()), size, 0, size)
++            if rc != 0:
++                raise RuntimeError(f"aclrtMemset(bytes={size}) failed with rc={rc}")
++        return tensor
++    return h2d(tensor, torch.full(tuple(tensor.shape), value, dtype=tensor.dtype))
++
++
++def sync() -> None:
++    """Wait for every queued device operation."""
++    torch.npu.synchronize()
+diff --git a/deepinfer/npu_torch_compat.py b/deepinfer/npu_torch_compat.py
+new file mode 100644
+index 0000000..a0ac91e
+--- /dev/null
++++ b/deepinfer/npu_torch_compat.py
+@@ -0,0 +1,278 @@
++"""Torch compatibility shims for an aclnn-less Ascend build.
++
++CANN 9.2.1 on this host has no Ascend 950 operator package, so any op that
++dispatches to aclnn raises, e.g. "aclnnInplaceCopy ... not found".  Tensor
++allocations (torch.empty), raw aclrtMemcpy (see npu_memcpy) and the
++project-specific Ascend kernels still work, so this module re-implements the
++handful of generic tensor primitives the loader / engine need:
++
++  * Tensor.copy_, Tensor.to, Tensor.cuda, Tensor.cpu, Tensor.zero_, fill_
++  * torch.zeros / ones / full / arange / tensor / as_tensor / cat
++
++The shims only take over when an NPU is involved and when the semantics can be
++reproduced exactly (same dtype/shape, or an explicit host-side dtype cast).
++Everything else falls through to the original implementation, so on a complete
++CANN install this module is a no-op apart from a dict lookup.
++"""
++
++from __future__ import annotations
++
++import torch
++
++from deepinfer import npu_memcpy
++
++_ORIGINAL = {}
++_installed = False
++
++
++def _is_npu(tensor) -> bool:
++    return isinstance(tensor, torch.Tensor) and tensor.device.type == "npu"
++
++
++def _cpu_copy(tensor: torch.Tensor) -> torch.Tensor:
++    out = torch.empty(tuple(tensor.shape), dtype=tensor.dtype, device="cpu")
++    return npu_memcpy.d2h(out, tensor)
++
++
++def _npu_copy(tensor: torch.Tensor, device: torch.device) -> torch.Tensor:
++    out = torch.empty(tuple(tensor.shape), dtype=tensor.dtype, device=device)
++    return npu_memcpy.h2d(out, tensor)
++
++
++def _to_device(tensor: torch.Tensor, device: torch.device, dtype) -> torch.Tensor:
++    target_dtype = tensor.dtype if dtype is None else dtype
++    source = tensor
++    if source.device.type == "npu" and target_dtype != source.dtype:
++        source = _cpu_copy(source)
++    if source.device.type == "cpu" and source.dtype != target_dtype:
++        source = _ORIGINAL["to_cpu_dtype"](source, target_dtype)
++    if device.type == "npu":
++        return _npu_copy(source, device) if source.device.type == "cpu" else source.to(device=source.device)
++    return _cpu_copy(source) if source.device.type == "npu" else source
++
++
++def _parse_to(args, kwargs):
++    device = kwargs.get("device")
++    dtype = kwargs.get("dtype")
++    non_blocking = kwargs.get("non_blocking", False)
++    copy = kwargs.get("copy", False)
++    memory_format = kwargs.get("memory_format")
++    rest = list(args)
++    if rest:
++        first = rest.pop(0)
++        if isinstance(first, torch.dtype):
++            dtype = first
++        elif isinstance(first, (str, torch.device, int)):
++            device = first
++        else:
++            return None
++        if rest:
++            if isinstance(rest[0], torch.dtype):
++                dtype = rest[0]
++            rest = rest[1:]
++        if rest:
++            non_blocking = rest.pop(0)
++        if rest:
++            copy = rest.pop(0)
++        if rest:
++            return None
++    return device, dtype, non_blocking, copy, memory_format
++
++
++def _patched_to(self, *args, **kwargs):
++    parsed = _parse_to(args, kwargs)
++    if parsed is None:
++        return _ORIGINAL["to"](self, *args, **kwargs)
++    device, dtype, _non_blocking, copy, memory_format = parsed
++    if memory_format is not None:
++        return _ORIGINAL["to"](self, *args, **kwargs)
++    target_device = self.device if device is None else torch.device(device)
++    if target_device.type != "npu" and self.device.type != "npu":
++        return _ORIGINAL["to"](self, *args, **kwargs)
++    if target_device == self.device and (dtype is None or dtype == self.dtype) and not copy:
++        return self
++    return _to_device(self, target_device, dtype)
++
++
++def _patched_cuda(self, device=None, non_blocking=False):
++    target = torch.device("npu") if device is None else torch.device("npu", device) if isinstance(device, int) else torch.device(device)
++    return _patched_to(self, device=target, non_blocking=non_blocking)
++
++
++def _patched_cpu(self, memory_format=None):
++    if self.device.type != "npu":
++        return _ORIGINAL["cpu"](self, memory_format) if memory_format is not None else _ORIGINAL["cpu"](self)
++    if memory_format is not None:
++        raise NotImplementedError("cpu() with memory_format is not supported on this build")
++    return _cpu_copy(self)
++
++
++def _patched_copy_(self, src, non_blocking=False):
++    if not isinstance(src, torch.Tensor):
++        src = _ORIGINAL["as_tensor"](src)
++    npu_involved = self.device.type == "npu" or src.device.type == "npu"
++    exact = tuple(self.shape) == tuple(src.shape) and self.dtype == src.dtype
++    if npu_involved and exact:
++        npu_memcpy.copy_into(self, src)
++        return self
++    return _ORIGINAL["copy_"](self, src, non_blocking)
++
++
++def _patched_zero_(self):
++    if self.device.type == "npu":
++        return npu_memcpy.fill_(self, 0)
++    return _ORIGINAL["zero_"](self)
++
++
++def _patched_fill_(self, value):
++    if self.device.type == "npu":
++        return npu_memcpy.fill_(self, value)
++    return _ORIGINAL["fill_"](self, value)
++
++
++def _resolve_device(kwargs, default=None):
++    device = kwargs.get("device", default)
++    return None if device is None else torch.device(device)
++
++
++def _patched_zeros(*size, **kwargs):
++    device, dtype = _resolve_device(kwargs), kwargs.get("dtype")
++    if device is None or device.type != "npu":
++        return _ORIGINAL["zeros"](*size, **kwargs)
++    out = torch.empty(*size, dtype=dtype, device=device)
++    return npu_memcpy.fill_(out, 0)
++
++
++def _patched_ones(*size, **kwargs):
++    device, dtype = _resolve_device(kwargs), kwargs.get("dtype")
++    if device is None or device.type != "npu":
++        return _ORIGINAL["ones"](*size, **kwargs)
++    out = torch.empty(*size, dtype=dtype, device=device)
++    return npu_memcpy.fill_(out, 1)
++
++
++def _patched_full(size, fill_value, *args, **kwargs):
++    device = _resolve_device(kwargs)
++    if device is None or device.type != "npu":
++        return _ORIGINAL["full"](size, fill_value, *args, **kwargs)
++    out = torch.empty(size, dtype=kwargs.get("dtype"), device=device)
++    return npu_memcpy.fill_(out, fill_value)
++
++
++def _patched_arange(*args, **kwargs):
++    device = _resolve_device(kwargs)
++    if device is None or device.type != "npu":
++        return _ORIGINAL["arange"](*args, **kwargs)
++    host_kwargs = {k: v for k, v in kwargs.items() if k != "device"}
++    host = _ORIGINAL["arange"](*args, **host_kwargs)
++    return _npu_copy(host, device)
++
++
++def _patched_tensor(data, *args, **kwargs):
++    device = _resolve_device(kwargs)
++    if device is None or device.type != "npu":
++        return _ORIGINAL["tensor"](data, *args, **kwargs)
++    host_kwargs = {k: v for k, v in kwargs.items() if k != "device"}
++    host = _ORIGINAL["tensor"](data, *args, **host_kwargs)
++    return _npu_copy(host, device)
++
++
++def _patched_as_tensor(data, *args, **kwargs):
++    device = _resolve_device(kwargs)
++    if device is None or device.type != "npu":
++        return _ORIGINAL["as_tensor"](data, *args, **kwargs)
++    host_kwargs = {k: v for k, v in kwargs.items() if k != "device"}
++    host = _ORIGINAL["as_tensor"](data, *args, **host_kwargs)
++    return _npu_copy(host, device)
++
++
++def _patched_cat(tensors, dim=0, *, out=None):
++    tensors = list(tensors)
++    npu = [t for t in tensors if _is_npu(t)]
++    if not npu:
++        return _ORIGINAL["cat"](tensors, dim=dim, out=out) if out is not None else _ORIGINAL["cat"](tensors, dim=dim)
++    parts = [t if t.device.type == "cpu" else _cpu_copy(t) for t in tensors]
++    merged = _ORIGINAL["cat"](parts, dim=dim)
++    device = npu[0].device
++    result = _npu_copy(merged, device)
++    if out is not None:
++        npu_memcpy.copy_into(out, result)
++        return out
++    return result
++
++
++def _patched_stack(tensors, dim=0, *, out=None):
++    tensors = list(tensors)
++    npu = [t for t in tensors if _is_npu(t)]
++    if not npu:
++        return _ORIGINAL["stack"](tensors, dim=dim, out=out) if out is not None else _ORIGINAL["stack"](tensors, dim=dim)
++    parts = [t if t.device.type == "cpu" else _cpu_copy(t) for t in tensors]
++    merged = _ORIGINAL["stack"](parts, dim=dim)
++    result = _npu_copy(merged, npu[0].device)
++    if out is not None:
++        npu_memcpy.copy_into(out, result)
++        return out
++    return result
++
++
++def install_acl_compat() -> bool:
++    """Patch torch primitives to avoid aclnn.  Idempotent; returns True if active."""
++    global _installed
++    if _installed:
++        return True
++    if not torch.npu.is_available():
++        return False
++    _ORIGINAL.update(
++        to=torch.Tensor.to,
++        cpu=torch.Tensor.cpu,
++        copy_=torch.Tensor.copy_,
++        zero_=torch.Tensor.zero_,
++        fill_=torch.Tensor.fill_,
++        zeros=torch.zeros,
++        ones=torch.ones,
++        full=torch.full,
++        arange=torch.arange,
++        tensor=torch.tensor,
++        as_tensor=torch.as_tensor,
++        cat=torch.cat,
++        stack=torch.stack,
++        to_cpu_dtype=torch.Tensor.to,
++    )
++    torch.Tensor.to = _patched_to
++    torch.Tensor.cuda = _patched_cuda
++    torch.Tensor.cpu = _patched_cpu
++    torch.Tensor.copy_ = _patched_copy_
++    torch.Tensor.zero_ = _patched_zero_
++    torch.Tensor.fill_ = _patched_fill_
++    torch.zeros = _patched_zeros
++    torch.ones = _patched_ones
++    torch.full = _patched_full
++    torch.arange = _patched_arange
++    torch.tensor = _patched_tensor
++    torch.as_tensor = _patched_as_tensor
++    torch.cat = _patched_cat
++    torch.stack = _patched_stack
++    _installed = True
++    return True
++
++
++def uninstall_acl_compat() -> None:
++    """Restore every patched primitive (used by tests)."""
++    global _installed
++    if not _installed:
++        return
++    torch.Tensor.to = _ORIGINAL["to"]
++    torch.Tensor.cpu = _ORIGINAL["cpu"]
++    torch.Tensor.copy_ = _ORIGINAL["copy_"]
++    torch.Tensor.zero_ = _ORIGINAL["zero_"]
++    torch.Tensor.fill_ = _ORIGINAL["fill_"]
++    torch.zeros = _ORIGINAL["zeros"]
++    torch.ones = _ORIGINAL["ones"]
++    torch.full = _ORIGINAL["full"]
++    torch.arange = _ORIGINAL["arange"]
++    torch.tensor = _ORIGINAL["tensor"]
++    torch.as_tensor = _ORIGINAL["as_tensor"]
++    torch.cat = _ORIGINAL["cat"]
++    torch.stack = _ORIGINAL["stack"]
++    _installed = False
++
+diff --git a/examples/_config.py b/examples/_config.py
+index a9d432f..ab14481 100644
+--- a/examples/_config.py
++++ b/examples/_config.py
+@@ -107,6 +107,14 @@ def create_llm(
+ 
+     import torch
+ 
++    # The 950 ops package is now installed, so the native aclnn path works. The
++    # ACL compatibility shim is only needed on hosts without those ops; keep it
++    # off by default and allow opting in for debugging.
++    if os.environ.get("DEEPINFER_ACL_COMPAT", "0") == "1":
++        from deepinfer.npu_torch_compat import install_acl_compat
++
++        install_acl_compat()
++
+     from deepinfer.entrypoints.llm import LLM
+ 
+     with torch.profiler.profile() if profile_init else nullcontext():

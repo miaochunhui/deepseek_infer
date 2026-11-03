@@ -1,0 +1,603 @@
+{
+ "schema": "deepseek-v41f-ascend/1",
+ "generated_at": "2026-11-03 14:17:02 +0800",
+ "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
+ "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
+ "adopted_env": {
+  "DEEPINFER_PCIE_FALLBACK": "1",
+  "DEEPINFER_PCIE_ENGRAM": "1",
+  "DEEPINFER_PCIE_EP": "1",
+  "DEEPINFER_PCIE_EP_STATIC": "1",
+  "DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE": "1",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_MODE": "stat",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA": "6",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN": "16",
+  "DEEPINFER_PCIE_EP_STATIC_LEAN_CAST": "1",
+  "DEEPINFER_PCIE_EP_STATIC_NOZERO": "0",
+  "DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH": "1",
+  "DEEPINFER_DISABLE_SYNC_GUARD": "1",
+  "DEEPINFER_USE_NEXTN_DECODE": "0",
+  "DEEPINFER_INDEX_ATTN_MEMORY_LIMIT": "16777216"
+ },
+ "patches": {
+  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
+  "apply_order": [
+   "pcie-fallback.patch",
+   "pcie-epbuffer-static.patch",
+   "pcie-engram-graphsafe.patch",
+   "model-runner-lazy-graph.patch",
+   "graphsafe-bench-scripts.patch"
+  ],
+  "patches": [
+   {
+    "name": "pcie-fallback.patch",
+    "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
+    "bytes": 32112,
+    "files": [
+     {
+      "path": "deepinfer/model_executor/models/v4_modules/mlp.py",
+      "status": "M",
+      "sha256": "c6c9ccdb3fa1d4998329a19eb071d819b7313631c949284f9143b3c4d135d91b"
+     },
+     {
+      "path": "deepinfer/environ.py",
+      "status": "M",
+      "sha256": "8b30130d82bb4bdc420766c29fbb7b1e4623006c224482a08ed24c8b5c4ba8f4"
+     },
+     {
+      "path": "deepinfer/model_executor/parallel_utils/userbuffer.py",
+      "status": "M",
+      "sha256": "ad9a1fac7c1c7b3e33450a251f88eff10a59bfe5e1e9aff50113f93e8583ab03"
+     },
+     {
+      "path": "deepinfer/hugging_face/weights.py",
+      "status": "M",
+      "sha256": "2a831aa845d3acfa776e5f365075a934007499e66b46e1e7c0f7c8e6c2ab69b7"
+     },
+     {
+      "path": "examples/_config.py",
+      "status": "M",
+      "sha256": "acaf6b9f6d6cd8d7dd1dffc3a182f037a895ee0112f7c3115b6c3e5a9f073036"
+     },
+     {
+      "path": "deepinfer/npu_memcpy.py",
+      "status": "A",
+      "sha256": "ff9afcc520fc6f4d1c29fa8316df607e34da01597a79a38b09d025af1d1d6162"
+     },
+     {
+      "path": "deepinfer/npu_torch_compat.py",
+      "status": "A",
+      "sha256": "c5bf3db2ff13603c31c57dce428fd8f33fa4d19e4107f4cc248c6b5fe1d08cd8"
+     }
+    ]
+   },
+   {
+    "name": "pcie-epbuffer-static.patch",
+    "sha256": "a932355027b871695825f775ab22d6b256e329e92c43dabafe2c51237fcac87d",
+    "bytes": 44351,
+    "files": [
+     {
+      "path": "deepinfer/pcie_ep.py",
+      "status": "A",
+      "sha256": "3a2004874fefe5c7f889bc54788583e5d9e301cd0bf64dd3e9e565059b9b678b"
+     },
+     {
+      "path": "deepinfer/pcie_ep_static.py",
+      "status": "A",
+      "sha256": "5058d409ea52688c636963de5ea99f604c184a91fff4cac2d306bdd9dcaf5c1f"
+     }
+    ]
+   },
+   {
+    "name": "pcie-engram-graphsafe.patch",
+    "sha256": "132e28e220aa28fade37865626bd03ffd9d0ba05b1dd6be5306bd2dc304953df",
+    "bytes": 41554,
+    "files": [
+     {
+      "path": "deepinfer/pcie_engram.py",
+      "status": "A",
+      "sha256": "a0254a986893bbc03ed9cb6071202889f55e3302e18bac42790fb861db717eb7"
+     },
+     {
+      "path": "deepinfer/model_executor/models/v4_modules/engram.py",
+      "status": "M",
+      "sha256": "1b6485556a134d1a14bc9e60e14fae2c375dc50c795a420ba3b7897e1445e97a"
+     },
+     {
+      "path": "deepinfer/model_executor/models/deepseek.py",
+      "status": "M",
+      "sha256": "f8778ec4b4c6e7477f7f5ec875f7f9b4b4e71e7c9d9c7914a6604841bec95b75"
+     }
+    ]
+   },
+   {
+    "name": "model-runner-lazy-graph.patch",
+    "sha256": "5887b9a94e53bbdff3eb70039bd884bb34f7b23f9a17fbf4ab071717faa5bcf7",
+    "bytes": 2745,
+    "files": [
+     {
+      "path": "deepinfer/worker/model_runner.py",
+      "status": "M",
+      "sha256": "ab3807a741ac74ba2122b33f1f7ab17c936aa59757146de952a217b118c5c048"
+     }
+    ]
+   },
+   {
+    "name": "graphsafe-bench-scripts.patch",
+    "sha256": "2a5604395d5d8f55094b09646cac02405ecc309d9ceebc9ee7407b6c08fca8d6",
+    "bytes": 86071,
+    "files": [
+     {
+      "path": "examples/experiments_pcie_metrics.py",
+      "status": "A",
+      "sha256": "dca03b01950d4d44e9e39939ed897df7eb1cc34928ed35c430a05f4eff295bc8"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_parity.py",
+      "status": "A",
+      "sha256": "9eed2f859d6fd2812ebc7eeff4e5cb48b164a8e2eeefa130d9024b399ed446fc"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_e2e.py",
+      "status": "A",
+      "sha256": "38a3c67814df643a7abc617e297acb73688ec162fed28e06f3d5a5771a735086"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_twopass.py",
+      "status": "A",
+      "sha256": "c30f586294d2dec747f778b8fb1faed3e1588202f075b4d4eab004285bf1f876"
+     },
+     {
+      "path": "examples/experiments_engine_overhead_probe.py",
+      "status": "A",
+      "sha256": "de54df2ea80f7163731d1dd36a117bc46783f616d89219e828fd09bdfdb0c58e"
+     },
+     {
+      "path": "examples/experiments_pcie_static_parity.py",
+      "status": "A",
+      "sha256": "a27bf21fd1899b83c477f572ebd83f567b1bc230366a5ad09aa444a614be2c2c"
+     },
+     {
+      "path": "examples/experiments_pcie_static_e2e.py",
+      "status": "A",
+      "sha256": "22427f8c0ae8c3d6ea3bd975463851b64e8872d9484c5e58979b5529b2be75e5"
+     }
+    ]
+   }
+  ],
+  "note": "按 apply_order 顺序 git apply -p1；随后见 deploy/docs/GRAPHSAFE.md 的环境变量与验收。"
+ },
+ "verification": {
+  "apply_order": [
+   "pcie-fallback.patch",
+   "pcie-epbuffer-static.patch",
+   "pcie-engram-graphsafe.patch",
+   "model-runner-lazy-graph.patch",
+   "graphsafe-bench-scripts.patch"
+  ],
+  "byte_identical": "PASS",
+  "byte_identical_files": 20,
+  "byte_mismatch": [],
+  "reverse_apply_clean": "PASS",
+  "reverse_leftover": []
+ },
+ "benchmarks": [
+  {
+   "path": "benchmarks/metrics_graph_real.json",
+   "sha256": "1bd41e9f862c3112f9b3efedbbc2e6832b93c685932cecc88c537803d8d8e254"
+  },
+  {
+   "path": "benchmarks/metrics_eager_static_real.json",
+   "sha256": "2c8c189bd71e281337219354b47db254af6ab78e3d713289a0ac98e1a1c6177f"
+  },
+  {
+   "path": "benchmarks/metrics_graph_eplb1_n16.json",
+   "sha256": "bfe0aaa95582400443c0f86bf66e3a6ea8bd86e3b914e8049a9ee93215913294"
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep.json",
+   "sha256": "785ffa0d2cba9b9c81e088d3c6e9b8c71e3e78fd8d40025ae1e76aa134e8895a"
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
+   "sha256": "db13f645b3ee86952b2b8a17c19c0592373f0a307d418bcec25031a12d2d3eee"
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
+   "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_report.json",
+   "sha256": "9415026084754ed63c4e21ad18878301aff0892bc87eb3e55165b05ebf5a66d9"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_after.json",
+   "sha256": "2a26cc283e21fcd0cae169f4038b4acdd43b5280878689285bf8bca1d494e416"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_before.json",
+   "sha256": "e5e98445b71f10cf4e5c5cc797f4bb794f971d106cf2cb2340fd1b84de55abeb"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-results.md",
+   "sha256": "5b1b09ad1efe4a3152f7adb19ff38cf60bd01ce2512ea8fe538ff1cfc05c4a3d"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-install-state.md",
+   "sha256": "720d735c0b56edb61410394751bf6e7d5f9da47e8a42082b9ede0f61de9dc5aa"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round2.md",
+   "sha256": "ae755237230f9e4d9effce46a17dd6faf633f19aaa0444e7b465ed108e955eca"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-first-cause.md",
+   "sha256": "8a6b0524eea240455186c82b605a23cb6c470f68ba0cbe1c1b34f9ffb03eeec9"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
+   "sha256": "d8d2806c5b94c36563282608e5f423467773df485cb5f8ba7bb75db9fdea526e"
+  },
+  {
+   "path": "benchmarks/static-opt/AB_DECISION.json",
+   "sha256": "13e84bfdf762e75ad6c049718ed66ba901923b018c055b9cd40889327fb5f124"
+  }
+ ],
+ "files": [
+  {
+   "path": ".gitignore",
+   "sha256": "2b111ff530ce4d2df32939157019ff2a31fe4128d23d7af83c4c5668940808d2",
+   "bytes": 349
+  },
+  {
+   "path": "ADOPTED_ENV.md",
+   "sha256": "38f0f76dc3d7425b463c1f2516b162cbcb911d5be10e271597b0cc966dcbcaa4",
+   "bytes": 2378
+  },
+  {
+   "path": "BASE_COMMIT.txt",
+   "sha256": "69b4c87ebb239a5c5df2a887ca7331c178a86723690cef8e710ce376c1dfd6cc",
+   "bytes": 41
+  },
+  {
+   "path": "LICENSE-NOTES.md",
+   "sha256": "ff7713e839bbaddf4d8d8464bc48052f608daaa8a1ac5dbb60d2105e63149897",
+   "bytes": 792
+  },
+  {
+   "path": "README.md",
+   "sha256": "a7a69afebf86387e16b5525f6aefabd12c77210684f4785cf8a1f02beb16ff72",
+   "bytes": 6002
+  },
+  {
+   "path": "deploy/README.md",
+   "sha256": "2fd3297eb12b1faad676bf44e99924e8ddf5dbccc04f124786b9fe8551569e37",
+   "bytes": 946
+  },
+  {
+   "path": "deploy/scripts/experiments_engine_overhead_probe.py",
+   "sha256": "de54df2ea80f7163731d1dd36a117bc46783f616d89219e828fd09bdfdb0c58e",
+   "bytes": 4750
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_aggbench.py",
+   "sha256": "da75c82c304af06ae5c0dd01f2856f26df8f161adec9b505fe7390f209a24231",
+   "bytes": 3596
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_bench.py",
+   "sha256": "aa9f2f68e85ea239f46f4923e0f5b161c7e68876e1749c35da07a55a03299626",
+   "bytes": 4338
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_e2e.py",
+   "sha256": "38a3c67814df643a7abc617e297acb73688ec162fed28e06f3d5a5771a735086",
+   "bytes": 8193
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_parity.py",
+   "sha256": "9eed2f859d6fd2812ebc7eeff4e5cb48b164a8e2eeefa130d9024b399ed446fc",
+   "bytes": 25929
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_twopass.py",
+   "sha256": "c30f586294d2dec747f778b8fb1faed3e1588202f075b4d4eab004285bf1f876",
+   "bytes": 7940
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_metrics.py",
+   "sha256": "dca03b01950d4d44e9e39939ed897df7eb1cc34928ed35c430a05f4eff295bc8",
+   "bytes": 10367
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_profile.py",
+   "sha256": "f00294819f2dbdcf957d9a931217aac105a01bed7911170aa6a4824dbd47641a",
+   "bytes": 3507
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_smoke.py",
+   "sha256": "a9052530dff17d5cf93660311000bb486576311d65cb4797592abb4532c61a4e",
+   "bytes": 2696
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_static_e2e.py",
+   "sha256": "22427f8c0ae8c3d6ea3bd975463851b64e8872d9484c5e58979b5529b2be75e5",
+   "bytes": 4583
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_static_parity.py",
+   "sha256": "a27bf21fd1899b83c477f572ebd83f567b1bc230366a5ad09aa444a614be2c2c",
+   "bytes": 20968
+  },
+  {
+   "path": "deploy/scripts/pcie-fallback-selftest.py",
+   "sha256": "d3cf3f132656e21f111d9e9e8fa046e11b2a684fd5eda42935375ecdc9a3c3a0",
+   "bytes": 16736
+  },
+  {
+   "path": "deploy/scripts/render_results.py",
+   "sha256": "331753ef782f7cdce78d1814ae33d0b63b64c9e7cece8136b7add4ecc150ae9d",
+   "bytes": 17869
+  },
+  {
+   "path": "deploy/scripts/restore_verify.py",
+   "sha256": "cae6b7ced0240152d29fc49774e68f924f503ab73f08ebf39d717762a5e8cfb4",
+   "bytes": 11081
+  },
+  {
+   "path": "deploy/scripts/run-engram-e2e-seeded.sh",
+   "sha256": "86e30029d8bc67b96e4be766810ecb9383ba165bf0df7943c9f3e771cf71b03e",
+   "bytes": 4128
+  },
+  {
+   "path": "deploy/scripts/run-engram-twopass.sh",
+   "sha256": "aa2b7b56f8f5e7697077321d3bfd2eefc554ed4ecd930662bd16a5c8923a3d08",
+   "bytes": 2283
+  },
+  {
+   "path": "deploy/scripts/run-graphsafe-final-batch.sh",
+   "sha256": "63c2d91cbf43eedf1c0f08fabc4fe480541a32020421750ffc59848cfa136b66",
+   "bytes": 2256
+  },
+  {
+   "path": "deploy/scripts/run-graphsafe-metrics.sh",
+   "sha256": "6228269a65a72b3c2f9a6976592ff3c925e76a808ff1dd74ac554b7e7a0d770c",
+   "bytes": 1465
+  },
+  {
+   "path": "deploy/scripts/run-smoke.py",
+   "sha256": "3e2884ea25b202c9eea2cbfee3307362efa9680d0791b2659c185ce110d12606",
+   "bytes": 1646
+  },
+  {
+   "path": "deploy/scripts/verify-env.py",
+   "sha256": "c03fc3bc60de92c78963bc9b071f1fda66a015d13d75b9be79b79684683ce3e8",
+   "bytes": 1561
+  },
+  {
+   "path": "deploy/scripts/verify-hccl.py",
+   "sha256": "337f9cfe57bb99d37ca2472130338d6ec9b5ae96d644c1b8f96958da57172b6d",
+   "bytes": 2113
+  },
+  {
+   "path": "deploy/scripts/verify-model.py",
+   "sha256": "e53c648ab74101e4d8677a28b09330d3f5bbcf5bd2f3233da8ad5c48a9cef66c",
+   "bytes": 2457
+  },
+  {
+   "path": "deploy/docs/DEPLOY.md",
+   "sha256": "fa0646385cbf2f5964b7a4b6a63e68fd5e1a97ee206e0aed0ba79901ea5a3d7a",
+   "bytes": 5070
+  },
+  {
+   "path": "deploy/docs/GRAPHSAFE.md",
+   "sha256": "20c8592660eaa3fd0aff97cab9d3af8fd9a5286445a3683f06cd596d2dfcb254",
+   "bytes": 4415
+  },
+  {
+   "path": "deploy/docs/RESULTS.md",
+   "sha256": "f9d396989ad4d69c5cdcb8ef71b643cf9b32fe62d839dd7799320f7f776a9f5e",
+   "bytes": 2613
+  },
+  {
+   "path": "deploy/docs/RESULTS_SUMMARY.md",
+   "sha256": "a3d47dfea11b8d4f3426aebbe1af87eb5e5e6ad1263f50b9fc0bf629dcf47f47",
+   "bytes": 964
+  },
+  {
+   "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
+   "sha256": "96405223afffbbd03c75af5ec03f2d31f4c6daa1023a09efe4869103db8470ef",
+   "bytes": 9668
+  },
+  {
+   "path": "deploy/tools/download_model.py",
+   "sha256": "4e1aef08b71a0376c61317d6e589e474fb3bcd1005f64fcd26fa0fb0aa7161fc",
+   "bytes": 2952
+  },
+  {
+   "path": "deploy/patches/MANIFEST.json",
+   "sha256": "973df7de4348c05183664b802ff2d4d8b4805d67f55c30932004a7828749c23a",
+   "bytes": 4574
+  },
+  {
+   "path": "deploy/patches/_config.py.diff",
+   "sha256": "c49af69ce13353f4655ce5b3418452fa5f1d879210bbb2274a69e0e599388828",
+   "bytes": 713
+  },
+  {
+   "path": "deploy/patches/_config.py.orig",
+   "sha256": "a671d83fa5becac257722e67facec2f33743a1263e0b2e6355dcdb00984f4f42",
+   "bytes": 5272
+  },
+  {
+   "path": "deploy/patches/bisheng-wrapper.sh",
+   "sha256": "f2f7fa676770876a2453ef6e7685839e388469d3da54ba706f34a346bd438e66",
+   "bytes": 423
+  },
+  {
+   "path": "deploy/patches/cxx-dispatch.sh",
+   "sha256": "44677f8b5189dcc459dc0847e2e23119d9b0815623d0311fcf940cd20e02c21c",
+   "bytes": 1644
+  },
+  {
+   "path": "deploy/patches/deepselect.patch",
+   "sha256": "1757d5cd888fe1643f8d49ad1ff6779f6df5d58c4aa71951c39d09afd9c70c7d",
+   "bytes": 1474
+  },
+  {
+   "path": "deploy/patches/flashmla.patch",
+   "sha256": "e04e079d0c96cab6b27b4a43cc620e8f7d2eefd7f47469a9852c0cee341a7882",
+   "bytes": 597
+  },
+  {
+   "path": "deploy/patches/graphsafe-bench-scripts.patch",
+   "sha256": "2a5604395d5d8f55094b09646cac02405ecc309d9ceebc9ee7407b6c08fca8d6",
+   "bytes": 86071
+  },
+  {
+   "path": "deploy/patches/model-runner-lazy-graph.patch",
+   "sha256": "5887b9a94e53bbdff3eb70039bd884bb34f7b23f9a17fbf4ab071717faa5bcf7",
+   "bytes": 2745
+  },
+  {
+   "path": "deploy/patches/npu_memcpy.py",
+   "sha256": "ff9afcc520fc6f4d1c29fa8316df607e34da01597a79a38b09d025af1d1d6162",
+   "bytes": 6212
+  },
+  {
+   "path": "deploy/patches/npu_torch_compat.py",
+   "sha256": "c5bf3db2ff13603c31c57dce428fd8f33fa4d19e4107f4cc248c6b5fe1d08cd8",
+   "bytes": 9994
+  },
+  {
+   "path": "deploy/patches/pcie-engram-graphsafe.patch",
+   "sha256": "132e28e220aa28fade37865626bd03ffd9d0ba05b1dd6be5306bd2dc304953df",
+   "bytes": 41554
+  },
+  {
+   "path": "deploy/patches/pcie-epbuffer-static.patch",
+   "sha256": "a932355027b871695825f775ab22d6b256e329e92c43dabafe2c51237fcac87d",
+   "bytes": 44351
+  },
+  {
+   "path": "deploy/patches/pcie-fallback.patch",
+   "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
+   "bytes": 32112
+  },
+  {
+   "path": "deploy/patches/weights.py.diff",
+   "sha256": "80d6ec1043c33c1f81c41020aa745ec17b2c6a121ef6d8bed2a146d769718e81",
+   "bytes": 5570
+  },
+  {
+   "path": "deploy/patches/weights.py.orig",
+   "sha256": "7d2cbad153411ee5876278bf90c970944f5ccc05700fbe67f1d0a246d7ae321d",
+   "bytes": 21932
+  },
+  {
+   "path": "deploy/patches/hccl-shim/libhccl_shim.c",
+   "sha256": "2d3f086ea13efcb7010f033cc752f6de1df04ee6a7bfc37358b831f437082b14",
+   "bytes": 12670
+  },
+  {
+   "path": "deploy/env/deepinfer-env.sh.template",
+   "sha256": "4ce9fe821623d29a7ef21de9f7292ab3a5f4c5e3f48ad2fddfa6c77a7e050d9d",
+   "bytes": 1065
+  },
+  {
+   "path": "benchmarks/NOTES.md",
+   "sha256": "cc1ed777d33f1f9b5a990ad70ecb3cebc4259b6ba6ab7e2236d2e936b9219d16",
+   "bytes": 1121
+  },
+  {
+   "path": "benchmarks/metrics_eager_static_real.json",
+   "sha256": "2c8c189bd71e281337219354b47db254af6ab78e3d713289a0ac98e1a1c6177f",
+   "bytes": 3223
+  },
+  {
+   "path": "benchmarks/metrics_graph_eplb1_n16.json",
+   "sha256": "bfe0aaa95582400443c0f86bf66e3a6ea8bd86e3b914e8049a9ee93215913294",
+   "bytes": 2093
+  },
+  {
+   "path": "benchmarks/metrics_graph_real.json",
+   "sha256": "1bd41e9f862c3112f9b3efedbbc2e6832b93c685932cecc88c537803d8d8e254",
+   "bytes": 5328
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep.json",
+   "sha256": "785ffa0d2cba9b9c81e088d3c6e9b8c71e3e78fd8d40025ae1e76aa134e8895a",
+   "bytes": 12342
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
+   "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93",
+   "bytes": 15439
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
+   "sha256": "db13f645b3ee86952b2b8a17c19c0592373f0a307d418bcec25031a12d2d3eee",
+   "bytes": 1348
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
+   "sha256": "d8d2806c5b94c36563282608e5f423467773df485cb5f8ba7bb75db9fdea526e",
+   "bytes": 4553
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-first-cause.md",
+   "sha256": "8a6b0524eea240455186c82b605a23cb6c470f68ba0cbe1c1b34f9ffb03eeec9",
+   "bytes": 6153
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round2.md",
+   "sha256": "ae755237230f9e4d9effce46a17dd6faf633f19aaa0444e7b465ed108e955eca",
+   "bytes": 8878
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-install-state.md",
+   "sha256": "720d735c0b56edb61410394751bf6e7d5f9da47e8a42082b9ede0f61de9dc5aa",
+   "bytes": 2103
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-results.md",
+   "sha256": "5b1b09ad1efe4a3152f7adb19ff38cf60bd01ce2512ea8fe538ff1cfc05c4a3d",
+   "bytes": 6820
+  },
+  {
+   "path": "benchmarks/static-opt/AB_DECISION.json",
+   "sha256": "13e84bfdf762e75ad6c049718ed66ba901923b018c055b9cd40889327fb5f124",
+   "bytes": 1133
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_after.json",
+   "sha256": "2a26cc283e21fcd0cae169f4038b4acdd43b5280878689285bf8bca1d494e416",
+   "bytes": 2951
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_before.json",
+   "sha256": "e5e98445b71f10cf4e5c5cc797f4bb794f971d106cf2cb2340fd1b84de55abeb",
+   "bytes": 2944
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_report.json",
+   "sha256": "9415026084754ed63c4e21ad18878301aff0892bc87eb3e55165b05ebf5a66d9",
+   "bytes": 1752
+  }
+ ],
+ "file_count": 68,
+ "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
+ "secret_scan": {
+  "patterns": [
+   "glpat-[A-Za-z0-9_\\-]{10,}",
+   "ghp_[A-Za-z0-9]{20,}",
+   "AKIA[0-9A-Z]{16}",
+   "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+   "(?i)(password|passwd|secret|api[_-]?key|access[_-]?token)\\s*[:=]\\s*['\\\"]?[A-Za-z0-9+/=_\\-]{6,}",
+   "(?i)bearer\\s+[A-Za-z0-9_\\-\\.]{12,}",
+   "sshpass\\s+-p"
+  ],
+  "hits": [],
+  "verdict": "PASS"
+ }
+}

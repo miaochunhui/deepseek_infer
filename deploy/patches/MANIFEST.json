@@ -1,0 +1,148 @@
+{
+ "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
+ "apply_order": [
+  "pcie-fallback.patch",
+  "pcie-epbuffer-static.patch",
+  "pcie-engram-graphsafe.patch",
+  "model-runner-lazy-graph.patch",
+  "graphsafe-bench-scripts.patch"
+ ],
+ "patches": [
+  {
+   "name": "pcie-fallback.patch",
+   "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
+   "bytes": 32112,
+   "files": [
+    {
+     "path": "deepinfer/model_executor/models/v4_modules/mlp.py",
+     "status": "M",
+     "sha256": "c6c9ccdb3fa1d4998329a19eb071d819b7313631c949284f9143b3c4d135d91b"
+    },
+    {
+     "path": "deepinfer/environ.py",
+     "status": "M",
+     "sha256": "8b30130d82bb4bdc420766c29fbb7b1e4623006c224482a08ed24c8b5c4ba8f4"
+    },
+    {
+     "path": "deepinfer/model_executor/parallel_utils/userbuffer.py",
+     "status": "M",
+     "sha256": "ad9a1fac7c1c7b3e33450a251f88eff10a59bfe5e1e9aff50113f93e8583ab03"
+    },
+    {
+     "path": "deepinfer/hugging_face/weights.py",
+     "status": "M",
+     "sha256": "2a831aa845d3acfa776e5f365075a934007499e66b46e1e7c0f7c8e6c2ab69b7"
+    },
+    {
+     "path": "examples/_config.py",
+     "status": "M",
+     "sha256": "acaf6b9f6d6cd8d7dd1dffc3a182f037a895ee0112f7c3115b6c3e5a9f073036"
+    },
+    {
+     "path": "deepinfer/npu_memcpy.py",
+     "status": "A",
+     "sha256": "ff9afcc520fc6f4d1c29fa8316df607e34da01597a79a38b09d025af1d1d6162"
+    },
+    {
+     "path": "deepinfer/npu_torch_compat.py",
+     "status": "A",
+     "sha256": "c5bf3db2ff13603c31c57dce428fd8f33fa4d19e4107f4cc248c6b5fe1d08cd8"
+    }
+   ]
+  },
+  {
+   "name": "pcie-epbuffer-static.patch",
+   "sha256": "a932355027b871695825f775ab22d6b256e329e92c43dabafe2c51237fcac87d",
+   "bytes": 44351,
+   "files": [
+    {
+     "path": "deepinfer/pcie_ep.py",
+     "status": "A",
+     "sha256": "3a2004874fefe5c7f889bc54788583e5d9e301cd0bf64dd3e9e565059b9b678b"
+    },
+    {
+     "path": "deepinfer/pcie_ep_static.py",
+     "status": "A",
+     "sha256": "5058d409ea52688c636963de5ea99f604c184a91fff4cac2d306bdd9dcaf5c1f"
+    }
+   ]
+  },
+  {
+   "name": "pcie-engram-graphsafe.patch",
+   "sha256": "132e28e220aa28fade37865626bd03ffd9d0ba05b1dd6be5306bd2dc304953df",
+   "bytes": 41554,
+   "files": [
+    {
+     "path": "deepinfer/pcie_engram.py",
+     "status": "A",
+     "sha256": "a0254a986893bbc03ed9cb6071202889f55e3302e18bac42790fb861db717eb7"
+    },
+    {
+     "path": "deepinfer/model_executor/models/v4_modules/engram.py",
+     "status": "M",
+     "sha256": "1b6485556a134d1a14bc9e60e14fae2c375dc50c795a420ba3b7897e1445e97a"
+    },
+    {
+     "path": "deepinfer/model_executor/models/deepseek.py",
+     "status": "M",
+     "sha256": "f8778ec4b4c6e7477f7f5ec875f7f9b4b4e71e7c9d9c7914a6604841bec95b75"
+    }
+   ]
+  },
+  {
+   "name": "model-runner-lazy-graph.patch",
+   "sha256": "5887b9a94e53bbdff3eb70039bd884bb34f7b23f9a17fbf4ab071717faa5bcf7",
+   "bytes": 2745,
+   "files": [
+    {
+     "path": "deepinfer/worker/model_runner.py",
+     "status": "M",
+     "sha256": "ab3807a741ac74ba2122b33f1f7ab17c936aa59757146de952a217b118c5c048"
+    }
+   ]
+  },
+  {
+   "name": "graphsafe-bench-scripts.patch",
+   "sha256": "2a5604395d5d8f55094b09646cac02405ecc309d9ceebc9ee7407b6c08fca8d6",
+   "bytes": 86071,
+   "files": [
+    {
+     "path": "examples/experiments_pcie_metrics.py",
+     "status": "A",
+     "sha256": "dca03b01950d4d44e9e39939ed897df7eb1cc34928ed35c430a05f4eff295bc8"
+    },
+    {
+     "path": "examples/experiments_pcie_engram_parity.py",
+     "status": "A",
+     "sha256": "9eed2f859d6fd2812ebc7eeff4e5cb48b164a8e2eeefa130d9024b399ed446fc"
+    },
+    {
+     "path": "examples/experiments_pcie_engram_e2e.py",
+     "status": "A",
+     "sha256": "38a3c67814df643a7abc617e297acb73688ec162fed28e06f3d5a5771a735086"
+    },
+    {
+     "path": "examples/experiments_pcie_engram_twopass.py",
+     "status": "A",
+     "sha256": "c30f586294d2dec747f778b8fb1faed3e1588202f075b4d4eab004285bf1f876"
+    },
+    {
+     "path": "examples/experiments_engine_overhead_probe.py",
+     "status": "A",
+     "sha256": "de54df2ea80f7163731d1dd36a117bc46783f616d89219e828fd09bdfdb0c58e"
+    },
+    {
+     "path": "examples/experiments_pcie_static_parity.py",
+     "status": "A",
+     "sha256": "a27bf21fd1899b83c477f572ebd83f567b1bc230366a5ad09aa444a614be2c2c"
+    },
+    {
+     "path": "examples/experiments_pcie_static_e2e.py",
+     "status": "A",
+     "sha256": "22427f8c0ae8c3d6ea3bd975463851b64e8872d9484c5e58979b5529b2be75e5"
+    }
+   ]
+  }
+ ],
+ "note": "按 apply_order 顺序 git apply -p1；随后见 deploy/docs/GRAPHSAFE.md 的环境变量与验收。"
+}

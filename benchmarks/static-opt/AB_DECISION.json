@@ -1,0 +1,56 @@
+{
+ "before": "/home/mch/dev/bench-noub/static-opt/ab_before.json",
+ "after": "/home/mch/dev/bench-noub/static-opt/ab_after.json",
+ "parity_pass": true,
+ "rule": "parity PASS and decode gain>=15% (N=16 or N=32) and prefill change>=-5%",
+ "rows": [
+  {
+   "N": 16,
+   "before_ms": 59.856,
+   "after_ms": 65.463,
+   "gain_pct": -9.37,
+   "speedup": 0.9143,
+   "before_samples": [
+    140.519,
+    59.856,
+    58.681
+   ],
+   "after_samples": [
+    125.969,
+    65.463,
+    64.344
+   ],
+   "before_tok_s_per_gpu": 267.307,
+   "after_tok_s_per_gpu": 244.415,
+   "before_prefill": 487.848,
+   "after_prefill": 1510.254,
+   "prefill_change_pct": 209.57
+  },
+  {
+   "N": 32,
+   "before_ms": 96.288,
+   "after_ms": 89.806,
+   "gain_pct": 6.73,
+   "speedup": 1.0722,
+   "before_samples": [
+    178.344,
+    96.119,
+    96.288
+   ],
+   "after_samples": [
+    149.637,
+    89.806,
+    88.0
+   ],
+   "before_tok_s_per_gpu": 332.338,
+   "after_tok_s_per_gpu": 356.323,
+   "before_prefill": 489.564,
+   "after_prefill": 1505.049,
+   "prefill_change_pct": 207.43
+  }
+ ],
+ "adopt": false,
+ "reasons": [
+  "decode 增益未达 >=15%（N=16/32）"
+ ]
+}

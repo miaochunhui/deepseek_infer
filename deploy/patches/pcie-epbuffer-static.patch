@@ -1,0 +1,821 @@
+diff --git a/deepinfer/pcie_ep.py b/deepinfer/pcie_ep.py
+new file mode 100644
+index 0000000..be26fae
+--- /dev/null
++++ b/deepinfer/pcie_ep.py
+@@ -0,0 +1,314 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""PCIe (无 UB) 的 DeepEP EPBuffer 回退实现（dispatch/combine over HCCL all_to_all）。
++
++背景：本机 7×950PR 是 PCIe 拓扑、无 UB；DeepEP-Ascend 的 EPBuffer 先断言
++num_ranks % 2 == 0（hccl.hpp:85），再要求 HCCL rank graph 第 2 层（UBMEM，:90），
++两者都不满足。本模块用变长 all_to_all_single 实现 dispatch/combine 的等价语义，
++由 mlp.py 在 DEEPINFER_PCIE_EP=1 时使用；默认路径完全不变。
++
++语义（与 mlp.py/FusedExperts 调用点对齐）：
++  dispatch(x=bf16 [T,H], topk_idx [T,K] int, topk_weights [T,K] fp32,
++           num_experts, expert_alignment)
++    -> (recv_x, None, recv_topk_weights[M], handle)
++     recv_x：use_fp8_dispatch 时返回 (fp8 [M,H], sf)（本地重新量化），否则 bf16 [M,H]；
++     行按本地 physical expert 连续排列，每个 expert 块 padding 到 expert_alignment；
++     recv_topk_weights[M]：每个收到行的路由权重（padding 行 = 0）；
++     handle.psum_num_recv_tokens_per_expert：每个本地 expert 的累计结束位置（int32 [E]）。
++  combine(x=[M,H], handle, bias=None) -> (out [T,H], None)
++     按 dispatch 逆映射回传并求和（swiglu 已乘路由权重，这里不再重复乘）。
++
++限制：正确性优先；每层有 host 排序/同步与 bf16 全量传输，性能显著低于 UB 原生路径。
++"""
++from __future__ import annotations
++
++from typing import Any
++import time as _time
++
++import torch
++import torch.distributed as dist
++
++def _dbg(rank: int, msg: str) -> None:
++    import os as _os
++    if _os.environ.get("DEEPINFER_PCIE_DEBUG"):
++        try:
++            print("[pcie_ep][rank %d] %s" % (rank, msg), flush=True)
++        except Exception:  # noqa: BLE001
++            pass
++
++
++_STATS = {"dispatch_s": 0.0, "combine_s": 0.0, "dispatch_calls": 0, "combine_calls": 0}
++
++
++class _DummyEvent:
++    """capture() 返回的占位 EventHandle（同步执行，无真实事件）。"""
++
++    def __init__(self) -> None:
++        self.event = None
++
++    def wait(self, stream=None) -> None:  # noqa: D401, ANN001
++        return None
++
++
++class _EventOverlap:
++    def __init__(self, *result: Any) -> None:
++        self._result = result
++
++    def current_stream_wait(self):
++        return self._result
++
++
++class PCIeEPHandle:
++    def __init__(self, psum: torch.Tensor, meta: dict, num_tokens: int, hidden: int,
++                 num_experts: int, world: int, rank: int) -> None:
++        self.psum_num_recv_tokens_per_expert = psum
++        self.meta = meta
++        self.num_tokens = num_tokens
++        self.hidden = hidden
++        self.num_experts = num_experts
++        self.world = world
++        self.rank = rank
++
++
++def _estimate_bytes(world: int, max_tokens: int, topk: int, hidden: int) -> int:
++    return world * max_tokens * topk * (hidden * 2 + 32) + 4 * 1024 * 1024
++
++
++class PCIeEPBuffer:
++    _DEFAULT_ALIGN = 256
++
++    def __init__(self, group, num_max_tokens_per_rank: int, hidden: int, num_topk: int,
++                 use_fp8_dispatch: bool = False, allow_hybrid_mode: bool = True,
++                 allow_multiple_reduction: bool = True, explicitly_destroy: bool = False,
++                 **kwargs: Any) -> None:
++        self.group = group
++        self.rank = dist.get_rank(group)
++        self.world = dist.get_world_size(group)
++        self.num_max_tokens_per_rank = int(num_max_tokens_per_rank)
++        self.hidden = int(hidden)
++        self.num_topk = int(num_topk)
++        self.use_fp8_dispatch = bool(use_fp8_dispatch)
++        self.explicitly_destroy = bool(explicitly_destroy)
++        self.destroyed = False
++        self.num_bytes = _estimate_bytes(self.world, self.num_max_tokens_per_rank,
++                                         self.num_topk, self.hidden)
++
++    # ------------------------------------------------------------------ API
++    @staticmethod
++    def get_buffer_size_hint(**kwargs: Any) -> int:
++        return _estimate_bytes(int(kwargs.get("world_size", 8)),
++                               int(kwargs.get("num_max_tokens_per_rank", 0)),
++                               int(kwargs.get("num_topk", 0)),
++                               int(kwargs.get("hidden", 0)))
++
++    def get_theoretical_num_sms(self, num_experts: int = 0, num_topk: int = 0) -> int:
++        return 8
++
++    def capture(self) -> _DummyEvent:
++        return _DummyEvent()
++
++    def destroy(self) -> None:
++        self.destroyed = True
++
++    # ------------------------------------------------------------------ helpers
++    def _a2a(self, tensor: torch.Tensor, in_sizes, out_sizes, out_rows: int) -> torch.Tensor:
++        out = torch.empty((out_rows,) + tuple(tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
++        # 必须无条件参与集合通信：即使某 rank 本轮发送/接收为 0，也不能跳过，
++        # 否则其余 rank 会卡在 all_to_all 上（实测 HCCL 支持 0 长度 split）。
++        dist.all_to_all_single(out, tensor, output_split_sizes=list(out_sizes),
++                               input_split_sizes=list(in_sizes), group=self.group)
++        return out
++
++    # ------------------------------------------------------------------ dispatch
++    def dispatch(self, x, num_sms: int = 0, topk_idx: torch.Tensor | None = None,
++                 topk_weights: torch.Tensor | None = None, cumulative_local_expert_recv_stats=None,
++                 num_experts: int | None = None, num_max_tokens_per_rank: int | None = None,
++                 expert_alignment: int | None = None, previous_event=None,
++                 async_with_compute_stream: bool = False, allocate_on_comm_stream: bool = False,
++                 do_handle_copy: bool = False, do_cpu_sync: bool = False, do_expand: bool = True,
++                 use_tma_aligned_col_major_sf: bool = True, defer_epilogue: bool = False,
++                 **kwargs: Any) -> _EventOverlap:
++        _dbg(self.rank, "dispatch:start")
++        _t0 = _time.perf_counter()
++        assert topk_idx is not None and topk_weights is not None
++        assert isinstance(x, torch.Tensor), (
++            "PCIe fallback expects bf16 activations; with DEEPINFER_PCIE_EP=1 mlp.py passes "
++            "hidden_states_bf16 and fp8 is re-quantized locally after routing")
++        num_experts = int(num_experts or 0)
++        assert num_experts > 0 and num_experts % self.world == 0, (num_experts, self.world)
++        local_experts = num_experts // self.world
++        align = max(int(expert_alignment or self._DEFAULT_ALIGN), 1)
++
++        x_bf = x if x.dtype == torch.bfloat16 else x.to(torch.bfloat16)
++        tok, hidden = x_bf.shape
++        assert hidden == self.hidden, (hidden, self.hidden)
++        device = x_bf.device
++        idx = topk_idx.to(torch.int32).reshape(-1)
++        wts = topk_weights.to(torch.float32).reshape(-1)
++        topk = int(topk_idx.shape[1])
++        src_tok = torch.arange(tok, device=device, dtype=torch.int32).unsqueeze(1).expand(tok, topk).reshape(-1)
++        src_slot = torch.arange(topk, device=device, dtype=torch.int32).unsqueeze(0).expand(tok, topk).reshape(-1)
++
++        valid = idx >= 0
++        n_send = int(valid.sum().item())
++        if n_send:
++            sel_tok = src_tok[valid]
++            sel_slot = src_slot[valid]
++            sel_exp = idx[valid]
++            sel_w = wts[valid]
++            dest = torch.div(sel_exp.to(torch.int64), local_experts, rounding_mode="floor")
++            order = torch.argsort(dest, stable=True)
++            send_x = x_bf[sel_tok[order]].contiguous()
++            send_w = sel_w[order].contiguous()
++            send_tok = sel_tok[order].contiguous()
++            send_slot = sel_slot[order].contiguous()
++            send_exp = sel_exp[order].contiguous()
++            counts_send = torch.bincount(dest, minlength=self.world).to(torch.int64).cpu().tolist()
++        else:
++            send_x = torch.empty((0, hidden), dtype=torch.bfloat16, device=device)
++            send_w = torch.empty((0,), dtype=torch.float32, device=device)
++            send_tok = torch.empty((0,), dtype=torch.int32, device=device)
++            send_slot = torch.empty((0,), dtype=torch.int32, device=device)
++            send_exp = torch.empty((0,), dtype=torch.int32, device=device)
++            counts_send = [0] * self.world
++
++        _dbg(self.rank, "dispatch:sorted n_send=%d" % n_send)
++        cs = torch.tensor(counts_send, dtype=torch.int32, device=device)
++        cr = torch.empty(self.world, dtype=torch.int32, device=device)
++        dist.all_to_all_single(cr, cs, group=self.group)
++        counts_recv = [int(v) for v in cr.cpu().tolist()]
++        m_recv = sum(counts_recv)
++
++        _dbg(self.rank, "dispatch:counts_exchanged recv=%s" % str(counts_recv))
++        # 元数据（tok/slot/exp/route_weight）与 hidden 打包成 1 个 bf16 payload，
++        # 每层 dispatch 的 all_to_all 从 6 次降到 2 次（counts + payload）。
++        if n_send > 0:
++            packed = torch.empty((n_send, hidden + 8), dtype=torch.bfloat16, device=device)
++            packed[:, :hidden] = send_x
++            meta_i32 = torch.empty((n_send, 4), dtype=torch.int32, device=device)
++            meta_i32[:, 0] = send_tok
++            meta_i32[:, 1] = send_slot
++            meta_i32[:, 2] = send_exp
++            meta_i32[:, 3] = send_w.view(torch.int32)
++            packed[:, hidden:] = meta_i32.view(torch.bfloat16)
++        else:
++            packed = torch.empty((0, hidden + 8), dtype=torch.bfloat16, device=device)
++        rp = self._a2a(packed, counts_send, counts_recv, m_recv)
++        rx = rp[:, :hidden]
++        meta_recv = rp[:, hidden:].contiguous().view(torch.int32)
++        rtok = meta_recv[:, 0]
++        rslot = meta_recv[:, 1]
++        rexp = meta_recv[:, 2]
++        rw = meta_recv[:, 3].contiguous().view(torch.float32)
++        src_of = torch.cat([torch.full((counts_recv[r],), r, dtype=torch.int32, device=device)
++                            for r in range(self.world)]) if m_recv else torch.empty((0,), dtype=torch.int32, device=device)
++
++        _dbg(self.rank, "dispatch:payload_a2a_done m_recv=%d" % m_recv)
++        # 本地 expert 分组 + alignment padding（全设备侧，去掉 per-expert .item() 同步）
++        if m_recv:
++            local_exp = (rexp - self.rank * local_experts).to(torch.int64)
++            # 排序键 stride 修正（2026-11-03 static-opt）：旧 stride (world*tok+1) 小于
++            # (src,rtok) 偏移上界 world*(tok+1)-2，world>2 时相邻 expert 组键区间重叠，
++            # 少量行会被排到错误 expert 块（静默数值错）。
++            key = (local_exp * self.world + src_of.to(torch.int64)) * (tok + 1) + rtok.to(torch.int64)
++            perm = torch.argsort(key, stable=True)
++            exp_sorted = local_exp[perm]
++        else:
++            perm = torch.empty((0,), dtype=torch.int64, device=device)
++            exp_sorted = torch.empty((0,), dtype=torch.int64, device=device)
++        counts_dev = torch.bincount(exp_sorted, minlength=local_experts)[:local_experts].to(torch.int32)
++        aligned_dev = torch.div(counts_dev + (align - 1), align, rounding_mode="floor") * align
++        aligned_dev = torch.where(counts_dev > 0, aligned_dev, torch.zeros_like(aligned_dev))
++        psum = torch.cumsum(aligned_dev.to(torch.int64), dim=0).to(torch.int32)
++        m_pad = int(psum[-1].item()) if local_experts > 0 else 0
++        rx_pad = torch.zeros((m_pad, hidden), dtype=torch.bfloat16, device=device)
++        rw_pad = torch.zeros((m_pad,), dtype=torch.float32, device=device)
++        if m_recv:
++            starts = torch.cumsum(counts_dev.to(torch.int64), dim=0) - counts_dev.to(torch.int64)
++            block_start = psum.to(torch.int64) - aligned_dev.to(torch.int64)
++            within = torch.arange(m_recv, device=device, dtype=torch.int64) - starts[exp_sorted]
++            pos_pad = block_start[exp_sorted] + within
++            rx_pad.index_copy_(0, pos_pad, rx[perm])
++            rw_pad.index_copy_(0, pos_pad, rw[perm])
++        else:
++            pos_pad = torch.empty((0,), dtype=torch.int64, device=device)
++
++        if cumulative_local_expert_recv_stats is not None:
++            try:
++                cumulative_local_expert_recv_stats.add_(
++                    counts_dev.to(cumulative_local_expert_recv_stats.dtype))
++            except Exception:  # noqa: BLE001
++                pass
++
++        _dbg(self.rank, "dispatch:pad_done m_pad=%d" % m_pad)
++        if self.use_fp8_dispatch:
++            import tile_kernels
++            recv_x = tile_kernels.quant.per_token_cast(
++                rx_pad, fmt="e4m3", num_per_channels=32, round_sf=True,
++                use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
++        else:
++            recv_x = rx_pad
++
++        meta = {"perm": perm, "m_recv": m_recv, "counts_recv": counts_recv,
++                "counts_send": counts_send, "src_of": src_of, "rtok": rtok,
++                "pos_pad": pos_pad, "m_pad": m_pad,
++                "hidden": hidden, "tok": tok, "topk": topk}
++        _dbg(self.rank, "dispatch:done recv_x_type=%s" % type(recv_x).__name__)
++        _STATS["dispatch_s"] += _time.perf_counter() - _t0
++        _STATS["dispatch_calls"] += 1
++        return _EventOverlap(recv_x, None, rw_pad, PCIeEPHandle(psum, meta, tok, hidden,
++                                                               num_experts, self.world, self.rank))
++
++    # ------------------------------------------------------------------ combine
++    def combine(self, x: torch.Tensor, handle: PCIeEPHandle, num_sms: int = 0,
++                bias: torch.Tensor | None = None, previous_event=None,
++                async_with_compute_stream: bool = False, allocate_on_comm_stream: bool = False,
++                defer_epilogue: bool = False, **kwargs: Any) -> _EventOverlap:
++        _dbg(self.rank, "combine:start")
++        _t0 = _time.perf_counter()
++        meta = handle.meta
++        device = x.device
++        m_recv = meta["m_recv"]
++        tok, hidden = meta["tok"], meta["hidden"]
++        perm = meta["perm"]
++        m_pad = meta["m_pad"]
++        counts_send = meta["counts_send"]
++        n_back = sum(counts_send)
++
++        if m_recv:
++            rev_out = torch.zeros((m_recv, hidden), dtype=x.dtype, device=device)
++            rev_out[perm] = x[meta["pos_pad"]]
++            rev_tok = torch.zeros((m_recv,), dtype=torch.int32, device=device)
++            rev_tok[perm] = meta["rtok"][perm]
++            rev_src = torch.zeros((m_recv,), dtype=torch.int32, device=device)
++            rev_src[perm] = meta["src_of"][perm]
++            back_counts = torch.bincount(rev_src.to(torch.int64), minlength=self.world)[:self.world].cpu().tolist()
++            order_back = torch.argsort(rev_src.to(torch.int64), stable=True)
++            send_back = rev_out[order_back]
++            tok_back = rev_tok[order_back]
++        else:
++            back_counts = [0] * self.world
++            send_back = torch.empty((0, hidden), dtype=x.dtype, device=device)
++            tok_back = torch.empty((0,), dtype=torch.int32, device=device)
++
++        # 无条件参与集合通信：某 rank 本轮 0 行时也必须进入 all_to_all，否则其余 rank 死锁（HCCL 200s 超时）
++        _dbg(self.rank, "combine:a2a_back_start n_back=%d" % n_back)
++        # tok id 与 hidden 打包成 1 个 bf16 a2a（combine 每层 all_to_all 2 次→1 次）
++        if m_recv > 0:
++            packed_back = torch.empty((m_recv, hidden + 2), dtype=x.dtype, device=device)
++            packed_back[:, :hidden] = send_back
++            tok_i32 = tok_back.to(torch.int32).unsqueeze(1)
++            packed_back[:, hidden:] = tok_i32.view(torch.bfloat16)
++        else:
++            packed_back = torch.empty((0, hidden + 2), dtype=x.dtype, device=device)
++        out_back = self._a2a(packed_back, back_counts, counts_send, n_back)
++        y = torch.zeros((tok, hidden), dtype=x.dtype, device=device)
++        if n_back:
++            tok_back_t = out_back[:, hidden:].contiguous().view(torch.int32).reshape(-1)
++            y.index_add_(0, tok_back_t.to(torch.int64), out_back[:, :hidden])
++        if bias is not None:
++            y = y + bias
++        _STATS["combine_s"] += _time.perf_counter() - _t0
++        _STATS["combine_calls"] += 1
++        _dbg(self.rank, "combine:done")
++        return _EventOverlap(y, None)
+\ No newline at end of file
+diff --git a/deepinfer/pcie_ep_static.py b/deepinfer/pcie_ep_static.py
+new file mode 100644
+index 0000000..3b446b7
+--- /dev/null
++++ b/deepinfer/pcie_ep_static.py
+@@ -0,0 +1,493 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""Graph-safe（device-only、定长切分）EPBuffer 回退实现，用于 decode NPU graph 捕获。
++
++与 pcie_ep.py（v3 动态版）的区别：所有 routing/padding/psum 计算都在设备上完成，
++无 .item()/.cpu()/bool().any()/nonzero/bincount 等 host 同步或动态形状算子，
++集合通信用**等长切分**（每 peer 固定 C 行），因此 forward 可被 NPU graph 捕获。
++
++容量 C 的两种口径（2026-11-03 static-opt 优化，A/B 可用环境变量切换）：
++  * legacy：C = n（n = t_tokens * topk），最坏情况假设“所有 topk 选择都去同一个 peer”；
++    每步 all_to_all 要传 world*C 行，decode N=16 时 n=96、C=96，而实际每 peer 只收到
++    ~n/world 行（均值 13.7），通信量与位置计算被放大。
++  * stat（默认，统计安全容量）：每 peer 收到行数 ~ Binomial(n, 1/world)，
++        C = min(n, ceil(n/world + SIGMA * sqrt(n * (1/world) * (1 - 1/world))) + MARGIN)
++    且 C >= 1；默认 SIGMA=6、MARGIN=16（2026-11-03 第三轮收紧；原 8σ+32）。
++    N=16 decode: C 74->51（a2a 行数 -31%）；溢出尾概率见 test_capacity_math.py（~1e-9 量级）。
++    同一 C 统一用于 send buffer / 位置编码 / combine 回传 buffer。
++    溢出失败模式保持 loud：
++      1) device 侧计数器（2026-11-03 第三轮：由 8 kernel/层压缩为 accumulated-max，约 4 kernel/层：
++         cap=max(cnt-C)、pad=max(psum[-1])，host 检查时对比 m_pad 上界）；
++      2) 严格模式（DEEPINFER_PCIE_EP_STATIC_STRICT=1）在 eager 下每层 dispatch 后 host 断言；
++      3) 溢出时位置会越界，下游 index_copy_/gemm 可能直接 RuntimeError，不会静默截断。
++      DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH=0 可关闭（A/B 最好成绩用；验收默认开）。
++
++排序键 stride 修正（2026-11-03）：旧 `lex*(world*t+1)+src*(t+1)+rtok` 的 stride 小于
++(src,rtok) 偏移上界 world*(t+1)-2，world>2 时相邻 expert 组键区间重叠，偶发少量行被排到
++错误 expert 块（用错权重，静默数值错；v3 pcie_ep.py 有同样问题）。新键
++`(lex*world+src)*(t+1)+rtok` 是 lex 严格分组的键，无需额外 host 同步。
++
++接收侧 padding 行的处理（2026-11-03 修正）：只有 rtok >= 0 的接收行参与 expert 计数
++（旧实现把“从未写入的 padding 行”按 rexp=0 clamp 计入 local expert 0，导致 psum 被放大；
++decode N=32/预填时 psum[-1] 可能超过 m_pad 上界）。padding 行的位置统一落到尾部 dummy 行。
++
++环境变量（均默认新行为，便于 A/B 与回滚）：
++  DEEPINFER_PCIE_EP_STATIC_CAP_MODE   stat（默认）| legacy（C=n，旧行为）
++  DEEPINFER_PCIE_EP_STATIC_CAP        >0 时强制 C（调试/溢出演练用）
++  DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA  默认 6（第三轮由 8 收紧）
++  DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN 默认 16（第三轮由 32 收紧）
++  DEEPINFER_PCIE_EP_STATIC_LEAN_CAST  1（默认）：dispatch 只 cast 实际接收行再散射进
++                                       padded fp8/TMA col-major SF 布局（0=旧版全量 cast）。
++                                       散射 fp8 时走同 storage 的 uint8 视图（NPU 不支持 fp8 dtype 的
++                                       index_copy_/index_put_，aclnn 161002），仍是 device-only/graph-safe。
++  DEEPINFER_PCIE_EP_STATIC_NOZERO     1（默认）：rx_pad/combine back buffer 用 empty 省 memset
++                                       （0=旧版 zeros 初始化）
++  DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH 1（默认）：device 侧溢出计数（accumulated-max，
++                                       约 4 kernel/层；0 关闭，A/B 最好成绩用）
++  DEEPINFER_PCIE_EP_STATIC_STRICT     1：eager 下每层 dispatch 后 host 断言溢出
++                                       （capture 期间自动跳过；默认 0，测试/A-B 用）
++"""
++from __future__ import annotations
++
++import math
++import os
++from typing import Any
++
++import torch
++import torch.distributed as dist
++
++_DEFAULT_SIGMA = 6.0
++_DEFAULT_MARGIN = 16
++
++
++def _env_str(name: str, default: str) -> str:
++    return str(os.environ.get(name, default)).strip()
++
++
++def _env_bool(name: str, default: bool) -> bool:
++    raw = _env_str(name, "1" if default else "0").lower()
++    return raw in ("1", "true", "yes", "on")
++
++
++def _env_int(name: str, default: int) -> int:
++    try:
++        return int(_env_str(name, str(default)))
++    except ValueError:
++        return int(default)
++
++
++def _env_float(name: str, default: float) -> float:
++    try:
++        return float(_env_str(name, str(default)))
++    except ValueError:
++        return float(default)
++
++
++def stat_capacity(n: int, world: int, sigma: float = _DEFAULT_SIGMA,
++                  margin: int = _DEFAULT_MARGIN) -> int:
++    """每个 peer 接收行数 ~ Binomial(n, 1/world) 的统计安全容量 C（且不超过 n）。
++
++    C = min(n, ceil(mean + sigma*std) + margin)，mean = n/world，
++    std = sqrt(n * (1/world) * (1 - 1/world))；保证 >= 1。
++    n 由张量形状得到（trace 期 Python int），不含 host 同步。
++
++    默认 sigma=6、margin=16（2026-11-03 第三轮收紧；原 8σ+32 在 N=16 时 C=74，
++    6σ+16 时为 51，a2a 行数再降 ~31%）。6σ+16 对应的 Binomial 尾概率已在
++    test_capacity_math.py 中逐 n 精确计算（n=96 -> C=51，尾概率 ~1e-9 量级）。
++    """
++    if n <= 0:
++        return 1
++    w = max(int(world), 1)
++    mean = n / w
++    std = math.sqrt(n * (1.0 / w) * (1.0 - 1.0 / w))
++    cap = math.ceil(mean + float(sigma) * std) + int(margin)
++    return max(1, min(int(n), int(cap)))
++
++
++def _is_capturing() -> bool:
++    """当前 stream 是否处于 graph capture（仅 eager 严格模式用来跳过 host 断言）。"""
++    try:
++        if hasattr(torch, "npu") and hasattr(torch.npu, "is_current_stream_capturing"):
++            return bool(torch.npu.is_current_stream_capturing())
++    except Exception:  # noqa: BLE001
++        return False
++    try:
++        if hasattr(torch, "cuda") and hasattr(torch.cuda, "is_current_stream_capturing"):
++            return bool(torch.cuda.is_current_stream_capturing())
++    except Exception:  # noqa: BLE001
++        return False
++    return False
++
++
++def _stable_argsort(keys: torch.Tensor, use_float: bool) -> torch.Tensor:
++    """稳定 argsort；use_float=True 时把 int 键精确转 float32 走 AiCore 排序。
++
++    键为小整数（<= 2**24）时 float32 精确可表示，排序结果与 int64 完全一致，
++    仅用于绕开 NPU ArgSort int32/int64 走 AiCpu 的慢路径。
++    """
++    if use_float:
++        return torch.argsort(keys.to(torch.float32), stable=True)
++    return torch.argsort(keys, stable=True)
++
++
++class _EventOverlap:
++    def __init__(self, *result: Any) -> None:
++        self._result = result
++
++    def current_stream_wait(self):
++        return self._result
++
++
++class _DummyEvent:
++    def wait(self, stream=None) -> None:  # noqa: D401, ANN001
++        return None
++
++
++class StaticEPHandle:
++    def __init__(self, psum, meta, num_tokens, hidden, num_experts, world, rank):
++        self.psum_num_recv_tokens_per_expert = psum
++        self.meta = meta
++        self.num_tokens = num_tokens
++        self.hidden = hidden
++        self.num_experts = num_experts
++        self.world = world
++        self.rank = rank
++        # 本步容量信息（仅 Python 数字，无 host 同步；供测试/证据读取）
++        self.capacity = int(meta.get("C", 0))
++        self.num_routed_rows = int(meta.get("n", 0))
++
++
++class StaticPCIeEPBuffer:
++    def __init__(self, group, num_max_tokens_per_rank: int, hidden: int, num_topk: int,
++                 use_fp8_dispatch: bool = False, allow_hybrid_mode: bool = True,
++                 allow_multiple_reduction: bool = True, explicitly_destroy: bool = False,
++                 **kwargs: Any) -> None:
++        self.group = group
++        self.rank = dist.get_rank(group)
++        self.world = dist.get_world_size(group)
++        self.hidden = int(hidden)
++        self.num_topk = int(num_topk)
++        self.num_max_tokens_per_rank = int(num_max_tokens_per_rank)
++        self.use_fp8_dispatch = bool(use_fp8_dispatch)
++        self.num_bytes = self.world * self.num_max_tokens_per_rank * self.num_topk * (self.hidden * 2 + 32) + 2**22
++
++        # ---- 容量/优化开关（__init__ 读一次；A/B 用不同进程 + env）----
++        self.cap_mode = _env_str("DEEPINFER_PCIE_EP_STATIC_CAP_MODE", "stat").lower()
++        self.cap_override = _env_int("DEEPINFER_PCIE_EP_STATIC_CAP", 0)
++        self.cap_sigma = _env_float("DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA", _DEFAULT_SIGMA)
++        self.cap_margin = _env_int("DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN", _DEFAULT_MARGIN)
++        self.lean_cast = _env_bool("DEEPINFER_PCIE_EP_STATIC_LEAN_CAST", True) and self.use_fp8_dispatch
++        self.nozero = _env_bool("DEEPINFER_PCIE_EP_STATIC_NOZERO", True)
++        self.watch_overflow = _env_bool("DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH", True)
++        self.strict = _env_bool("DEEPINFER_PCIE_EP_STATIC_STRICT", False)
++        self.argsort_float = _env_bool("DEEPINFER_PCIE_EP_STATIC_ARGSORT_FLOAT", False)
++
++        # device 侧溢出检测：accumulated-max（每层约 4 kernel，取代旧版 8 kernel 的 sum 累计）
++        self._cap_over_max: torch.Tensor | None = None   # max(cnt_d - C)，>=1 即溢出
++        self._pad_last_max: torch.Tensor | None = None   # max(psum[-1])，host 对比 m_pad 上界
++        self._m_pad_max_ref = 0
++        self._lean_cast_bufs: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = {}
++        self.last_capacity = 0
++        self.last_n = 0
++        self.last_m_pad_max = 0
++
++    @staticmethod
++    def get_buffer_size_hint(**kwargs: Any) -> int:
++        world = int(kwargs.get("world_size", 8))
++        return world * int(kwargs.get("num_max_tokens_per_rank", 0)) * int(kwargs.get("num_topk", 0)) * (
++            int(kwargs.get("hidden", 0)) * 2 + 32) + 2**22
++
++    def get_theoretical_num_sms(self, num_experts: int = 0, num_topk: int = 0) -> int:
++        return 8
++
++    def capture(self) -> _DummyEvent:
++        return _DummyEvent()
++
++    def destroy(self) -> None:
++        pass
++
++    # ------------------------------------------------------------------ 容量/溢出
++    def _resolve_capacity(self, n: int) -> int:
++        if self.cap_override > 0:
++            return max(1, int(self.cap_override))
++        if self.cap_mode == "legacy":
++            return max(1, int(n))
++        return stat_capacity(n, self.world, self.cap_sigma, self.cap_margin)
++
++    def _update_overflow_max(self, dev, cap_slack=None, pad_last=None) -> None:
++        """graph-safe 的溢出检测（accumulated-max；每层约 4 kernel）。
++
++        - cap_slack = cnt - C（int64 [world]）：记录其最大值到 persistent scalar，
++          只保留最大值（>=1 即发生"某 peer 发送行数超过 C"）；
++        - pad_last = psum[-1]（int32 scalar）：记录历次最大值，host 侧与 m_pad 上界比较。
++        相比旧版 sum 累计（clamp+sum+add，每层 8 kernel），用 maximum(out=) 原地更新，
++        kernel 数减半；语义从"累计行数"变为"最大越界量"，判定能力等价（>0 即溢出）。
++        """
++        if not self.watch_overflow:
++            return
++        if self._cap_over_max is None or self._cap_over_max.device != dev:
++            self._cap_over_max = torch.zeros((), dtype=torch.int64, device=dev)
++            self._pad_last_max = torch.zeros((), dtype=torch.int32, device=dev)
++        if cap_slack is not None:
++            torch.maximum(self._cap_over_max, cap_slack.amax(), out=self._cap_over_max)
++        if pad_last is not None:
++            torch.maximum(self._pad_last_max, pad_last, out=self._pad_last_max)
++
++    def check_capacity_overflow(self, raise_on_overflow: bool = True, reset: bool = False) -> dict:
++        """读 device 侧溢出统计（host 同步，只能在 eager/图外调用）。
++
++        返回 {"capacity": 观察到的 max(cnt_d - C)（>0 即溢出）,
++              "pad": 观察到的 max(psum[-1] - m_pad 上界)（>0 即溢出）}。
++        accumulated-max 语义：只保留历次 dispatch 的最大越界量，不做求和。
++        """
++        info = {"capacity": 0, "pad": 0}
++        if self._cap_over_max is not None:
++            info["capacity"] = int(self._cap_over_max.item())
++        if self._pad_last_max is not None:
++            info["pad"] = max(0, int(self._pad_last_max.item()) - int(self._m_pad_max_ref))
++        if reset:
++            if self._cap_over_max is not None:
++                self._cap_over_max.zero_()
++            if self._pad_last_max is not None:
++                self._pad_last_max.zero_()
++        if raise_on_overflow and (info["capacity"] > 0 or info["pad"] > 0):
++            raise RuntimeError(
++                "StaticPCIeEPBuffer 容量/位置溢出（不允许静默截断）: "
++                f"capacity_overflow={info['capacity']} pad_overflow={info['pad']} "
++                f"cap_mode={self.cap_mode} cap_override={self.cap_override} "
++                f"world={self.world} last_capacity={self.last_capacity} last_n={self.last_n} "
++                f"m_pad_max={self.last_m_pad_max} 请提高 DEEPINFER_PCIE_EP_STATIC_CAP_MODE=stat 的 "
++                "SIGMA/MARGIN 或排查路由倾斜"
++            )
++        return info
++
++    def capacity_report(self) -> dict:
++        return {
++            "cap_mode": self.cap_mode,
++            "cap_override": self.cap_override,
++            "cap_sigma": self.cap_sigma,
++            "cap_margin": self.cap_margin,
++            "lean_cast": self.lean_cast,
++            "nozero": self.nozero,
++            "watch_overflow": self.watch_overflow,
++            "overflow_watch_impl": "accumulated_max",
++            "argsort_float": self.argsort_float,
++            "world": self.world,
++            "last_n": self.last_n,
++            "last_capacity": self.last_capacity,
++            "last_m_pad_max": self.last_m_pad_max,
++        }
++
++    # ------------------------------------------------------------------ comm
++    def _a2a(self, x: torch.Tensor) -> torch.Tensor:
++        out = torch.empty_like(x)
++        dist.all_to_all_single(out, x, group=self.group)
++        return out
++
++    def _get_lean_cast_buffers(self, m_rows: int, hidden: int, dev):
++        """persistent padded fp8 + TMA col-major SF 布局 buffer（只 cast 有效行后散射到这里）。
++
++        SF 契约与 tile_kernels.quant.per_token_cast(use_tma_aligned_col_major_sf=True,
++        use_packed_ue8m0=True) 的返回值一致：底层 raw uint8 buffer reshape 成 packed int16
++        后转置，即 (m_rows, k_groups) int16、stride (1, m_rows)，正是 deep_gemm psum/TMA
++        布局要求的列主序 SF。
++        """
++        key = (int(m_rows), int(hidden))
++        entry = self._lean_cast_bufs.get(key)
++        if entry is not None:
++            return entry
++        import tile_kernels.quant.common as _qc
++
++        cfg = _qc.get_cast_output_config(
++            "e4m3", (1, 32), use_tma_aligned_col_major_sf=True, round_sf=True,
++            use_packed_ue8m0=True, use_e4m3_sf=False)
++        raw_shape = tuple(_qc.get_sf_shape((int(m_rows), int(hidden)), cfg))
++        raw = torch.zeros(raw_shape, dtype=cfg.sf_torch_dtype, device=dev)  # uint8 on Ascend
++        packed_sf = raw.view(_qc.get_packed_ue8m0_torch_dtype())  # int16: (k_groups, m_rows)
++        fp8 = torch.zeros((int(m_rows), int(hidden)), dtype=torch.float8_e4m3fn, device=dev)
++        # NPU 对 dtype=float8_e4m3fn 的 self 不支持 index_copy_/index_put_（aclnn 161002）；
++        # 用同 storage 的 uint8 视图做散射（实测 uint8 index_copy_ OK），fp8 张量零拷贝可见。
++        fp8_u8 = fp8.view(torch.uint8)
++        entry = (fp8, fp8_u8, raw, packed_sf)
++        self._lean_cast_bufs[key] = entry
++        return entry
++
++    # ------------------------------------------------------------------ dispatch
++    def dispatch(self, x, num_sms: int = 0, topk_idx: torch.Tensor | None = None,
++                 topk_weights: torch.Tensor | None = None, cumulative_local_expert_recv_stats=None,
++                 num_experts: int | None = None, num_max_tokens_per_rank: int | None = None,
++                 expert_alignment: int | None = None, previous_event=None,
++                 async_with_compute_stream: bool = False, allocate_on_comm_stream: bool = False,
++                 do_handle_copy: bool = False, do_cpu_sync: bool = False, do_expand: bool = True,
++                 use_tma_aligned_col_major_sf: bool = True, defer_epilogue: bool = False,
++                 **kwargs: Any) -> _EventOverlap:
++        assert isinstance(x, torch.Tensor)
++        num_experts = int(num_experts or 0)
++        assert num_experts > 0 and num_experts % self.world == 0
++        local_experts = num_experts // self.world
++        align = max(int(expert_alignment or 256), 1)
++        dev = x.device
++        x_bf = x.to(torch.bfloat16)
++        t_tokens, hidden = x_bf.shape
++        idx = topk_idx.to(torch.int32).reshape(-1)
++        wts = topk_weights.to(torch.float32).reshape(-1)
++        topk = int(topk_idx.shape[1])
++        n = t_tokens * topk
++        C = self._resolve_capacity(n)
++        mrecv = self.world * C
++        self.last_capacity = C
++        self.last_n = n
++
++        # ---- 发送侧：每个 peer 固定 C 行（等长 all_to_all）----
++        src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)
++        spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0).expand(t_tokens, topk).reshape(-1)
++        valid = idx >= 0
++        dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
++                         rounding_mode="floor")  # [n]
++        order = _stable_argsort(dest, self.argsort_float)
++        dest_sorted = dest[order]
++        cnt = torch.zeros((self.world,), dtype=torch.int64, device=dev)
++        cnt.scatter_add_(0, dest, torch.ones_like(dest))
++        start = torch.cumsum(cnt, 0) - cnt
++        ar = torch.arange(n, device=dev, dtype=torch.int64)
++        pos_sorted = dest_sorted * C + (ar - start[dest_sorted])
++        if self.watch_overflow:
++            # 每 peer 发送行数超过 C 会让 pos_sorted 落进相邻 peer 段（静默错）；
++            # accumulated-max 记录 max(cnt_d - C)（sub+amax+maximum，3 kernel）。
++            self._update_overflow_max(dev, cap_slack=cnt - C)
++
++        # 用 contiguous send_h 中转而不是直接 index_copy_ 进 packed 的 strided 视图：
++        # 后者在 NPU graph capture 下的行为未验证（旧实现即此写法且 capture 已验证 PASS），
++        # 这里优先保证 capture 兼容性（代价 ~10MB/层 memset+copy）。
++        packed = torch.zeros((mrecv, hidden + 8), dtype=torch.bfloat16, device=dev)
++        meta_i = torch.zeros((mrecv, 4), dtype=torch.int32, device=dev)
++        meta_i[:, 0] = -1
++        send_h = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++        rows = src_tok[order]
++        valid_sorted = valid[order]
++        send_rows = torch.where(valid_sorted.unsqueeze(1), x_bf[rows], torch.zeros_like(x_bf[rows]))
++        send_h.index_copy_(0, pos_sorted, send_rows)
++        packed[:, :hidden] = send_h
++        mm = torch.empty((n, 4), dtype=torch.int32, device=dev)
++        mm[:, 0] = torch.where(valid_sorted, rows, torch.full_like(rows, -1))
++        mm[:, 1] = spec[order]
++        mm[:, 2] = torch.where(valid_sorted, idx[order], torch.full_like(idx[order], -1))
++        mm[:, 3] = torch.where(valid_sorted, wts[order], torch.zeros_like(wts[order])).view(torch.int32)
++        meta_i.index_copy_(0, pos_sorted, mm)
++        packed[:, hidden:] = meta_i.view(torch.bfloat16)
++        rp = self._a2a(packed)
++        rx = rp[:, :hidden]
++        meta_r = rp[:, hidden:].contiguous().view(torch.int32)
++        rtok, rslot, rexp = meta_r[:, 0], meta_r[:, 1], meta_r[:, 2]
++        rw = meta_r[:, 3].contiguous().view(torch.float32)
++
++        # ---- 接收侧：只把 rtok>=0 的行计入 expert 计数/psum；padding 行位置落 dummy ----
++        src_of = torch.arange(self.world, device=dev, dtype=torch.int32).repeat_interleave(C)
++        lex = (rexp.to(torch.int64) - self.rank * local_experts)
++        # 排序键必须是 lex-major 的严格分组键：stride 要覆盖 (src*(t+1)+rtok) 的最大值
++        # world*(t+1)-2。旧实现用 (world*t+1) 作 stride，world>2 时相邻 expert 组会交错，
++        # 少量行会被放到错误 expert 块（用错专家权重，静默错；v3 pcie_ep.py 同样问题）。
++        key = (lex * self.world + src_of.to(torch.int64)) * (t_tokens + 1) + rtok.to(torch.int64)
++        perm = _stable_argsort(key, self.argsort_float)
++        exp_sorted = lex[perm]
++        exp_safe = exp_sorted.clamp_min(0)
++        row_valid = rtok[perm] >= 0
++        vcum = torch.cumsum(row_valid.to(torch.int64), 0) - row_valid.to(torch.int64)
++        counts = torch.zeros((local_experts,), dtype=torch.int32, device=dev)
++        counts.scatter_add_(0, exp_safe.to(torch.int32), row_valid.to(torch.int32))
++        aligned = torch.div(counts + (align - 1), align, rounding_mode="floor") * align
++        aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
++        psum = torch.cumsum(aligned.to(torch.int64), 0).to(torch.int32)
++        m_pad_max = local_experts * align
++        self.last_m_pad_max = m_pad_max
++        self._m_pad_max_ref = m_pad_max
++        if self.watch_overflow:
++            # 只记录 max(psum[-1])（1 kernel，maximum(out=)），host 检查时再与 m_pad 上界比较。
++            self._update_overflow_max(dev, pad_last=psum[-1])
++        m_rows = m_pad_max + 1  # 最后一行是 padding 行 dummy 槽（永远不被 expert 消费）
++        if self.nozero:
++            rx_pad = torch.empty((m_rows, hidden), dtype=torch.bfloat16, device=dev)
++        else:
++            rx_pad = torch.zeros((m_rows, hidden), dtype=torch.bfloat16, device=dev)
++        rw_pad = torch.zeros((m_rows,), dtype=torch.float32, device=dev)
++        starts = torch.cumsum(counts.to(torch.int64), 0) - counts.to(torch.int64)
++        block_start = psum.to(torch.int64) - aligned.to(torch.int64)
++        pos_raw = block_start[exp_safe] + (vcum - starts[exp_safe])
++        dummy = m_pad_max
++        pos_pad = torch.where(row_valid, pos_raw, torch.full_like(pos_raw, dummy))
++        rx_pad.index_copy_(0, pos_pad, rx[perm])
++        rw_pad.index_copy_(0, pos_pad, rw[perm])
++        if cumulative_local_expert_recv_stats is not None:
++            try:
++                cumulative_local_expert_recv_stats.add_(counts.to(cumulative_local_expert_recv_stats.dtype))
++            except Exception:  # noqa: BLE001
++                pass
++
++        if self.use_fp8_dispatch:
++            import tile_kernels
++            cast_kwargs = dict(fmt="e4m3", num_per_channels=32, round_sf=True,
++                               use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
++            if self.lean_cast:
++                # 只 cast 实际接收到的 mrecv 行（rx_pad[pos_pad]），再散射到 padded fp8/SF 布局；
++                # 未被消费的 padding 行保持 persistent buffer 的初始零值。
++                fp8_buf, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, hidden, dev)
++                gathered = rx_pad[pos_pad]
++                cast_x, cast_sf = tile_kernels.quant.per_token_cast(gathered, **cast_kwargs)
++                # fp8 dtype 的 index_copy_ 在 NPU 不可用（aclnn 161002）：走同 storage 的 uint8 视图。
++                fp8_u8.index_copy_(0, pos_pad, cast_x.view(torch.uint8))
++                packed_sf.index_copy_(1, pos_pad, cast_sf.T)
++                # 注意：mlp.py 在 gemm 后会把收到的 tuple 元素 .data 置空（hidden_states[0].data = Tensor()）。
++                # persistent buffer 不能把"裸 buffer 对象"直接返回，否则第二次 dispatch 复用到的对象已被置空
++                # （dtype 变成 float32，deep_gemm 断言失败）。这里返回共享 storage 的新视图对象，隔离该改写。
++                recv_x = (fp8_buf.detach(), packed_sf.T.detach())
++            else:
++                recv_x = tile_kernels.quant.per_token_cast(rx_pad, **cast_kwargs)
++        else:
++            recv_x = rx_pad
++
++        meta = {"perm": perm, "mrecv": mrecv, "C": C, "rtok": rtok, "src_of": src_of,
++                "pos_pad": pos_pad, "hidden": hidden, "t": t_tokens, "topk": topk, "n": n,
++                "m_pad_max": m_pad_max, "row_valid": row_valid, "x": rx_pad}
++        handle = StaticEPHandle(psum, meta, t_tokens, hidden, num_experts, self.world, self.rank)
++        if self.strict and not _is_capturing():
++            self.check_capacity_overflow()
++        return _EventOverlap(recv_x, None, rw_pad, handle)
++
++    # ------------------------------------------------------------------ combine
++    def combine(self, x: torch.Tensor, handle: StaticEPHandle, num_sms: int = 0,
++                bias: torch.Tensor | None = None, previous_event=None,
++                async_with_compute_stream: bool = False, allocate_on_comm_stream: bool = False,
++                defer_epilogue: bool = False, **kwargs: Any) -> _EventOverlap:
++        meta = handle.meta
++        dev = x.device
++        perm, mrecv = meta["perm"], meta["mrecv"]
++        hidden, C = meta["hidden"], meta["C"]
++        x = x.to(torch.bfloat16)
++        gather = x[meta["pos_pad"]]                      # 有效行（按 pad 顺序）
++        # perm 是 mrecv 行的置换，rev[perm] = gather 会写满所有行：用 empty 省一次 memset
++        # （NOZERO=0 时保留旧版 zeros 语义，便于回退对拍）。
++        if self.nozero:
++            rev = torch.empty((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++        else:
++            rev = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++        rev[perm] = gather
++        tok = torch.zeros((mrecv,), dtype=torch.int32, device=dev)
++        tok[perm] = meta["rtok"][perm]
++        # 回传与接收同序（recv 顺序即 peer rank 顺序的等长块）；mrecv 行全部被填写。
++        if self.nozero:
++            back = torch.empty((self.world * C, hidden + 2), dtype=torch.bfloat16, device=dev)
++        else:
++            back = torch.zeros((self.world * C, hidden + 2), dtype=torch.bfloat16, device=dev)
++        n_valid = tok.numel()
++        back[:n_valid, :hidden] = rev
++        back[:n_valid, hidden:] = tok.unsqueeze(1).view(torch.bfloat16)
++        out = self._a2a(back)
++        y = torch.zeros((meta["t"], hidden), dtype=torch.bfloat16, device=dev)
++        otok = out[:, hidden:].contiguous().view(torch.int32).reshape(-1)
++        row_ok = otok >= 0
++        # masked_fill 而不是 “NaN * 0”：padding 行/未初始化行即使是 NaN 也不会污染正常行。
++        contrib = out[:, :hidden].masked_fill((~row_ok).unsqueeze(1), 0.0)
++        y.index_add_(0, otok.clamp_min(0).to(torch.int64), contrib)
++        if bias is not None:
++            y = y + bias
++        return _EventOverlap(y, None)
+\ No newline at end of file

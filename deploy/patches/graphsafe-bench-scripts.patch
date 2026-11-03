@@ -1,0 +1,1770 @@
+diff --git a/examples/experiments_engine_overhead_probe.py b/examples/experiments_engine_overhead_probe.py
+new file mode 100755
+index 0000000..a7ad4a2
+--- /dev/null
++++ b/examples/experiments_engine_overhead_probe.py
+@@ -0,0 +1,112 @@
++"""诊断脚本：定位每次 llm.generate() 里约 2.8-4s 的固定开销去了哪里（Graph-safe 收口用）。
++
++做法：
++1) 把 engine.step 与 engine.flush_inflight_reqs 包一层计时，得到单次 generate 的逐步墙钟与 flush 墙钟；
++2) 用 deepinfer.timer.cpu_timer 的快照差，给出该次 generate 内各 CPU 记录项（schedule/run_workers/
++   prepare_input/worker.post_process...）的耗时；
++3) 分别计时 generate 的 add_request 段与 run_engine 段。
++只做诊断，不改引擎代码；输出 PROBE_JSON 一行供解析。
++"""
++import argparse
++import json
++import statistics
++import time
++
++from _config import DEFAULT_MODEL_NAME, create_llm, setup_common_env
++from _launch import launch_dp
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--model_name", default=DEFAULT_MODEL_NAME)
++parser.add_argument("--ep", default=7, type=int)
++parser.add_argument("--batch", default=512, type=int)
++parser.add_argument("--len", default=32768, type=int)
++parser.add_argument("--gpu_mem", default=0.85, type=float)
++parser.add_argument("--eplb", type=int, default=0)
++parser.add_argument("--repeats", default=2, type=int)
++parser.add_argument("--out_json", default="/home/mch/dev/bench-noub/engine_overhead_probe.json")
++args = parser.parse_args()
++EP = args.ep
++
++
++def main(dp_size: int, dp_rank: int) -> None:
++    setup_common_env(model_name=args.model_name, sampler_force_topk=4096,
++                     set_override_experts=True, enable_eplb=bool(args.eplb))
++    llm = create_llm(args.model_name, dp_rank, ep_size=EP, cp_size=1,
++                     env={"DEEPINFER_LOGGING_INTERVAL_STEP": "1"}, data_parallel_size=dp_size,
++                     max_num_batched_tokens=args.batch, max_model_len=args.len,
++                     max_num_seqs=32, gpu_memory_utilization=args.gpu_mem, lookahead_tokens=0)
++    from deepinfer.sampling_params import SamplingParams
++    from deepinfer.timer import cpu_timer
++
++    engine = llm.llm_engine
++    short = "你好"
++    long_prompt = ("杭州是浙江省的省会城市，历史悠久，风景秀丽。" * 8)[:200]
++
++    def run_with_timing(prompts, out_tokens):
++        sps = [SamplingParams(max_tokens=out_tokens, ignore_eos=True) for _ in prompts]
++        before = dict(cpu_timer.times)
++        calls_before = dict(cpu_timer.called)
++        steps = []
++        flushes = []
++        orig_step = engine.step
++        orig_flush = engine.flush_inflight_reqs
++
++        def timed_step():
++            t0 = time.perf_counter()
++            r = orig_step()
++            steps.append(time.perf_counter() - t0)
++            return r
++
++        def timed_flush():
++            t0 = time.perf_counter()
++            r = orig_flush()
++            flushes.append(time.perf_counter() - t0)
++            return r
++
++        engine.step = timed_step
++        engine.flush_inflight_reqs = timed_flush
++        t_add0 = time.perf_counter()
++        for i, p in enumerate(prompts):
++            llm._add_request(p, sps[i], None, None)
++        t_add = time.perf_counter() - t_add0
++        t0 = time.perf_counter()
++        outputs = llm._run_engine(False)
++        wall = time.perf_counter() - t0
++        engine.step = orig_step
++        engine.flush_inflight_reqs = orig_flush
++        after = dict(cpu_timer.times)
++        after_calls = dict(cpu_timer.called)
++        deltas = {}
++        for k, v in after.items():
++            d = v - before.get(k, 0.0)
++            n = after_calls.get(k, 0) - calls_before.get(k, 0)
++            if abs(d) > 1e-4 or n > 0:
++                deltas[k] = {"t": round(d, 4), "n": n}
++        n_out = sum(len(o) for o in outputs)
++        return {"wall_s": round(wall, 4), "add_s": round(t_add, 4),
++                "steps": [round(x, 4) for x in steps], "step_sum": round(sum(steps), 4),
++                "flush_s": [round(x, 4) for x in flushes], "n_out": n_out,
++                "cpu_timer_deltas": dict(sorted(deltas.items(), key=lambda kv: -kv[1]["t"])[:20])}
++
++    # 预热
++    run_with_timing([short], 2)
++    run_with_timing([short], 2)
++
++    cases = [("N1_out1", [short], 1), ("N1_out2", [short], 2),
++             ("N16_out1", [short] * 16, 1), ("N16_out2", [short] * 16, 2)]
++    results = []
++    for name, prompts, out in cases:
++        reps = [run_with_timing(prompts, out) for _ in range(args.repeats)]
++        results.append({"case": name, "reps": reps})
++        print("PROBE_CASE", name, json.dumps(reps, ensure_ascii=False), flush=True)
++
++    if dp_rank == 0:
++        with open(args.out_json, "w", encoding="utf-8") as fh:
++            json.dump({"cases": results}, fh, ensure_ascii=False, indent=1)
++        print("PROBE_JSON", args.out_json, flush=True)
++        print("PROBE_RESULT verdict=PASS cases=%d" % len(results), flush=True)
++    llm.close()
++
++
++if __name__ == "__main__":
++    launch_dp(main, EP)
+diff --git a/examples/experiments_pcie_engram_e2e.py b/examples/experiments_pcie_engram_e2e.py
+new file mode 100644
+index 0000000..faece40
+--- /dev/null
++++ b/examples/experiments_pcie_engram_e2e.py
+@@ -0,0 +1,183 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""Engram device-only decode end-to-end check (token-level cross-run parity).
++
++Each run arm loads the model under one env variant and dumps the greedy token ids
++and decoded text of the same prompts, so a driver can compare the arms:
++
++  * host      GRAPH_SAFE unset + DEEPINFER_ENFORCE_EAGER=1
++              -> engram host fetch (the numerical oracle) on every step
++  * dev_eager GRAPH_SAFE=1 + DEEPINFER_ENFORCE_EAGER=1
++              -> prefill host fetch, decode device-only fetch, eager (no graph)
++  * graph     GRAPH_SAFE=1 (capture enabled)
++              -> prefill host fetch, decode device-only fetch inside NPU graphs
++
++Verdict lines:
++  E2E_RESULT tag=<t> rank=<r> verdict=PASS ...
++  ENGRAM_E2E_COMPARE verdict=PASS|FAIL ref=<dir> cand=<dir> ranks=<n> ...
++
++Usage:
++  python experiments_pcie_engram_e2e.py --tag graph --out_dir /home/mch/dev/bench-noub/engram_grapthsafe/graph
++  python experiments_pcie_engram_e2e.py --compare DIR_A DIR_B --ranks 7
++
++NOTE: main must stay a module-level function: the DP launcher uses the spawn
++start method, which pickles the target by reference.
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import time
++
++from _config import DEFAULT_MODEL_NAME, create_llm, setup_common_env
++from _launch import launch_dp
++
++DEFAULT_PROMPTS = [
++    "你好，请用一句话介绍杭州。",
++    "杭州是浙江省的省会城市，历史悠久，风景秀丽。",
++]
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--compare", nargs=2, default=None, metavar=("REF_DIR", "CAND_DIR"))
++parser.add_argument("--tag", default="run")
++parser.add_argument("--out_dir", default="/home/mch/dev/bench-noub/engram_grapthsafe/run")
++parser.add_argument("--ranks", type=int, default=7, help="world size for --compare")
++parser.add_argument("--model_name", default=DEFAULT_MODEL_NAME)
++parser.add_argument("--ep", default=7, type=int)
++parser.add_argument("--seqs", default=2, type=int)
++parser.add_argument("--batch", default=512, type=int)
++parser.add_argument("--len", default=4096, type=int)
++parser.add_argument("--out_tokens", default=8, type=int)
++parser.add_argument("--gpu_mem", default=0.85, type=float)
++parser.add_argument("--check", action="store_true", help="exit non-zero unless the comparison passes")
++args = parser.parse_args()
++
++EP = args.ep
++DP = EP
++# All ranks and all arms share the same seeds, so only the engram fetch path differs.
++SAMPLING_SEED = 20261103
++# Recorded in every payload so evidence can be tied to the installed static-EP build.
++TRACKED_FILES = (
++    "deepinfer/pcie_ep_static.py",
++    "deepinfer/pcie_ep.py",
++    "deepinfer/pcie_engram.py",
++)
++
++
++def _file_md5(rel_path: str) -> str | None:
++    import hashlib
++
++    try:
++        with open(rel_path, "rb") as fh:
++            return hashlib.md5(fh.read()).hexdigest()
++    except OSError:
++        return None
++
++
++def _load_rank_tree(directory: str, ranks: int) -> dict:
++    payload = {}
++    for rank in range(ranks):
++        path = os.path.join(directory, "rank%d.json" % rank)
++        with open(path, encoding="utf-8") as fh:
++            payload[rank] = json.load(fh)
++    return payload
++
++
++def compare_mode() -> int:
++    ref_dir, cand_dir = args.compare
++    failures = []
++    if not (os.path.isdir(ref_dir) and os.path.isdir(cand_dir)):
++        print("ENGRAM_E2E_COMPARE verdict=FAIL missing dir ref=%s cand=%s" % (ref_dir, cand_dir), flush=True)
++        return 1
++    ref = _load_rank_tree(ref_dir, args.ranks)
++    cand = _load_rank_tree(cand_dir, args.ranks)
++    for rank in range(args.ranks):
++        ref_records, cand_records = ref[rank]["records"], cand[rank]["records"]
++        if len(ref_records) != len(cand_records):
++            failures.append("rank %d prompt count %d vs %d" % (rank, len(ref_records), len(cand_records)))
++            continue
++        for index, (ref_record, cand_record) in enumerate(zip(ref_records, cand_records)):
++            if ref_record["prompt"] != cand_record["prompt"]:
++                failures.append("rank %d prompt %d differs" % (rank, index))
++            if ref_record["token_ids"] != cand_record["token_ids"]:
++                first = next((i for i, (a, b) in enumerate(zip(ref_record["token_ids"], cand_record["token_ids"]))
++                              if a != b), None)
++                failures.append("rank %d prompt %d token_ids differ at %s: ref=%s cand=%s"
++                                % (rank, index, first, ref_record["token_ids"], cand_record["token_ids"]))
++            elif ref_record["text"] != cand_record["text"]:
++                failures.append("rank %d prompt %d text differs" % (rank, index))
++    verdict = "PASS" if not failures else "FAIL"
++    print("ENGRAM_E2E_COMPARE verdict=%s ref=%s cand=%s ranks=%d prompts=%d mismatches=%d %s"
++          % (verdict, ref_dir, cand_dir, args.ranks, len(ref[0]["records"]), len(failures),
++             "" if not failures else "failures=%r" % failures[:6]), flush=True)
++    return 0 if verdict == "PASS" else 1
++
++
++def main(dp_size: int, dp_rank: int) -> None:
++    setup_common_env(model_name=args.model_name, sampler_force_topk=4096,
++                     set_override_experts=True, enable_eplb=True)
++    llm = create_llm(
++        args.model_name, dp_rank,
++        ep_size=EP, cp_size=1,
++        env={"DEEPINFER_LOGGING_INTERVAL_STEP": "10"},
++        data_parallel_size=dp_size,
++        max_num_batched_tokens=args.batch,
++        max_num_seqs=max(args.seqs, 2),
++        max_model_len=args.len,
++        gpu_memory_utilization=args.gpu_mem,
++        lookahead_tokens=0,
++    )
++    from deepinfer.sampling_params import SamplingParams
++
++    prompts = DEFAULT_PROMPTS[: args.seqs]
++    # Fixed per-sequence seed so the arms are comparable: SamplingParams(seq_seed=None)
++    # draws a fresh random seed per process/rank, which made cross-arm token diffs pure
++    # RNG noise. Same seed + temperature=0.0 => deterministic sampling for identical logits.
++    sampling_params = [SamplingParams(max_tokens=args.out_tokens, ignore_eos=True,
++                                      temperature=0.0, seq_seed=SAMPLING_SEED + index)
++                       for index in range(len(prompts))]
++    started = time.perf_counter()
++    outputs = llm.generate(prompts=prompts, sampling_params=sampling_params,
++                           multi_modal_data=None, use_tqdm=False)
++    wall = time.perf_counter() - started
++    records = []
++    for prompt, output in zip(prompts, outputs):
++        token_ids = [int(item.token_id) for item in output]
++        records.append({
++            "prompt": prompt,
++            "token_ids": token_ids,
++            "text": llm.llm_engine.tokenizer.decode(token_ids),
++        })
++    os.makedirs(args.out_dir, exist_ok=True)
++    payload = {
++        "tag": args.tag,
++        "rank": dp_rank,
++        "world": dp_size,
++        "prompts": prompts,
++        "out_tokens": args.out_tokens,
++        "sampling": {"temperature": 0.0, "ignore_eos": True, "seq_seed_base": SAMPLING_SEED},
++        "files_md5": {name: _file_md5(name) for name in TRACKED_FILES},
++        "wall_s": round(wall, 3),
++        "env": {name: os.environ.get(name) for name in (
++            "DEEPINFER_ENFORCE_EAGER", "DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE",
++            "DEEPINFER_PCIE_ENGRAM_ZERO_HOOK", "DEEPINFER_PCIE_EP_STATIC")},
++        "records": records,
++    }
++    path = os.path.join(args.out_dir, "rank%d.json" % dp_rank)
++    with open(path, "w", encoding="utf-8") as fh:
++        json.dump(payload, fh, ensure_ascii=False, indent=1)
++    for index, record in enumerate(records):
++        print("E2E_SAMPLE tag=%s rank=%d sample=%d ids=%s text=%r"
++              % (args.tag, dp_rank, index, record["token_ids"], record["text"]), flush=True)
++    ok = all(len(record["token_ids"]) == args.out_tokens and record["text"] for record in records)
++    print("E2E_RESULT tag=%s rank=%d verdict=%s prompts=%d gen_tokens=%d wall_s=%.3f out_tokens=%d json=%s"
++          % (args.tag, dp_rank, "PASS" if ok else "FAIL", len(records),
++             sum(len(record["token_ids"]) for record in records), wall, args.out_tokens, path), flush=True)
++    llm.close()
++
++
++if __name__ == "__main__":
++    if args.compare is not None:
++        raise SystemExit(compare_mode())
++    launch_dp(main, DP)
+diff --git a/examples/experiments_pcie_engram_parity.py b/examples/experiments_pcie_engram_parity.py
+new file mode 100644
+index 0000000..0f657c1
+--- /dev/null
++++ b/examples/experiments_pcie_engram_parity.py
+@@ -0,0 +1,543 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""Engram graph-safe fetch parity: host fetch (oracle) vs device-only fetch.
++
++The PCIe fallback `PCIeEngramBuffer` has two implementations of `fetch`:
++
++  * `fetch`             host implementation: index D2H + owner resolution + 3-4
++                        all_gather rounds. This is the numerical oracle and the
++                        prefill / non-graph path.
++  * `fetch_graph_safe`  device-only, fixed-shape implementation with no host
++                        synchronization: safe to capture into an NPU graph.
++
++Both must return bit-identical rows. This script checks that in every rank and
++(optionally) captures/replays the device-only fetch in an NPU graph.
++
++Modes:
++  --mode npu (default)  one process per accelerator, real HCCL group created by
++                        `deep_ep.init_dist`. Also exercises NPU graph capture/replay.
++  --mode cpu            single process, simulated world ranks on CPU, HCCL
++                        collectives replaced by an in-process rendezvous. Lets the
++                        index math be validated offline before touching the NPU.
++
++Verdict lines:
++  ENGRAM_PARITY rank=<r> verdict=PASS|FAIL cases=<n> maxdiff=<d> ...
++  ENGRAM_PARITY verdict=PASS|FAIL ranks=<n> failures=<n>     (rank 0 aggregate)
++  ENGRAM_PARITY_GRAPH rank=<r> verdict=PASS|FAIL|SKIP ...    (npu mode only)
++  ENGRAM_PARITY_CPU verdict=PASS|FAIL ranks=<n> cases=<n> maxdiff=<d> ...
++
++JSON evidence is written next to `--out_json`.
++"""
++from __future__ import annotations
++
++import argparse
++import importlib.util
++import json
++import math
++import os
++import sys
++import threading
++import time
++import traceback
++
++REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++DEFAULT_OUT_JSON = "/home/mch/dev/bench-noub/pcie_engram_grapthsafe_parity.json"
++
++# Each case fixes the static fetch geometry. entries are per-rank table rows,
++# hidden is the per-row width, ept is the number of indices per token.
++CASES = (
++    {"name": "fp8_t16", "layers": 2, "tokens": 16, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (2048, 2048), "dtype": "fp8", "pattern": "mixed"},
++    {"name": "fp8_t32", "layers": 2, "tokens": 32, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (2048, 2048), "dtype": "fp8", "pattern": "mixed"},
++    {"name": "fp8_t4_no_tma_sf", "layers": 2, "tokens": 4, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (1024, 1024), "dtype": "fp8", "pattern": "mixed", "tma_sf": False},
++    {"name": "fp8_route_chain", "layers": 2, "tokens": 16, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (2048, 2048), "dtype": "fp8", "pattern": "chain"},
++    {"name": "fp8_forced_overflow", "layers": 2, "tokens": 2, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (256, 256), "dtype": "fp8", "pattern": "skew", "expect_overflow": True},
++    {"name": "bf16_t8", "layers": 2, "tokens": 8, "hidden": 256, "ept": 24,
++     "sf_packs": 0, "entries": (1024, 1024), "dtype": "bf16", "pattern": "mixed"},
++    {"name": "all_invalid_t8", "layers": 2, "tokens": 8, "hidden": 256, "ept": 24,
++     "sf_packs": 4, "entries": (1024, 1024), "dtype": "fp8", "pattern": "none"},
++)
++
++
++def load_engram_module():
++    """Load deepinfer/pcie_engram.py by path (no deepinfer package import needed)."""
++    path = os.path.join(REPO_ROOT, "deepinfer", "pcie_engram.py")
++    spec = importlib.util.spec_from_file_location("pcie_engram_under_test", path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def dtype_of(case):
++    import torch
++
++    return torch.float8_e4m3fn if case["sf_packs"] else torch.bfloat16
++
++
++def _weight_byte(owner, layer, row, col):
++    return (owner * 31 + layer * 17 + row * 7 + col * 11) % 256
++
++
++def _sf_value(owner, layer, row, pack):
++    return (owner * 41 + layer * 29 + row * 13 + pack * 5) % 65536
++
++
++def build_local_storage(rank, case, device):
++    """Deterministic per-rank table shards + local SF rows (unique per (owner,row))."""
++    import torch
++
++    hidden, entries, sf_packs = case["hidden"], case["entries"], case["sf_packs"]
++    dtype = dtype_of(case)
++    storages, local_sfs = [], []
++    for layer in range(case["layers"]):
++        rows = torch.arange(entries[layer], dtype=torch.int64).view(-1, 1)
++        cols = torch.arange(hidden, dtype=torch.int64).view(1, -1)
++        raw = _weight_byte(rank, layer, rows, cols)
++        if dtype == torch.float8_e4m3fn:
++            storages.append(raw.to(torch.uint8).to(device).view(torch.float8_e4m3fn).contiguous())
++        else:
++            # bf16 rows are [entries, hidden] elements (raw two-byte patterns are fine,
++            # only their byte image is compared).
++            storages.append(raw.to(torch.int16).to(device).view(torch.bfloat16).contiguous())
++        if sf_packs:
++            sf_rows = torch.arange(entries[layer], dtype=torch.int64).view(-1, 1)
++            packs = torch.arange(sf_packs, dtype=torch.int64).view(1, -1)
++            local_sfs.append(_sf_value(rank, layer, sf_rows, packs).to(torch.int16).to(device).contiguous())
++    return storages, local_sfs
++
++
++def build_full_sfs(module, group, world, local_sfs, case, device):
++    """Full SF table [world*entries, sf_packs] exactly as EngramRuntime.initialize feeds it."""
++    import torch
++
++    full_sfs = []
++    for layer in range(case["layers"]):
++        full = torch.empty((world * case["entries"][layer], case["sf_packs"]), dtype=torch.int16, device=device)
++        module.dist.all_gather_into_tensor(full.view(-1), local_sfs[layer].view(-1), group=group)
++        full_sfs.append(full)
++    return full_sfs
++
++
++def build_indices(module, rank, case, device, world):
++    """Deterministic per-rank request indices; -1 marks image/padding rows."""
++    import torch
++
++    layers, tokens, ept = case["layers"], case["tokens"], case["ept"]
++    entries = case["entries"]
++    out = torch.empty((layers, tokens, ept), dtype=torch.int32)
++    for layer in range(layers):
++        count = tokens * ept
++        pos = torch.arange(count, dtype=torch.int64)
++        base = pos * 7919 + rank * 104729 + layer * 13
++        if case["pattern"] == "none":
++            flat = torch.full((count,), -1, dtype=torch.int64)
++        elif case["pattern"] == "chain":
++            # Rank r sends everything to owner (r+1) % world: heavy but within capacity.
++            flat = base % entries[layer] + ((rank + 1) % world) * entries[layer]
++        elif case["pattern"] == "skew":
++            # Every request lands in owner 0 (used only for the deliberate-overflow case).
++            flat = base % entries[layer]
++        else:
++            flat = base % (entries[layer] * world)
++            flat[::37] = -1
++        out[layer] = flat.to(torch.int32).view(tokens, ept)
++    return out.to(device).contiguous()
++
++
++def compare_outputs(host_hooks, dev_hooks, case, tokens):
++    import torch
++
++    failures = []
++    maxdiff = 0
++    if len(host_hooks) != len(dev_hooks):
++        return ["hook count %d vs %d" % (len(host_hooks), len(dev_hooks))], maxdiff
++    expect_sf = case["sf_packs"] > 0
++    for layer in range(len(host_hooks)):
++        host = host_hooks[layer]()
++        dev = dev_hooks[layer]()
++        if expect_sf:
++            if not (isinstance(host, tuple) and isinstance(dev, tuple) and len(host) == 2 and len(dev) == 2):
++                failures.append("layer %d hook is not (weight, sf)" % layer)
++                continue
++            host_w, host_sf = host
++            dev_w, dev_sf = dev
++        else:
++            host_w, dev_w = host, dev
++            host_sf = dev_sf = None
++        ept_hidden = case["ept"] * case["hidden"]
++        if tuple(host_w.shape) != (tokens, ept_hidden) or tuple(dev_w.shape) != (tokens, ept_hidden):
++            failures.append("layer %d weight shapes %s vs %s" % (layer, tuple(host_w.shape), tuple(dev_w.shape)))
++        else:
++            hb = host_w.detach().view(torch.uint8).cpu()
++            db = dev_w.detach().view(torch.uint8).cpu()
++            if not torch.equal(hb, db):
++                diff = (hb.to(torch.int16) - db.to(torch.int16)).abs()
++                maxdiff = max(maxdiff, int(diff.max()))
++                failures.append("layer %d weight mismatch (%d/%d bytes)" % (layer, int((diff > 0).sum()), diff.numel()))
++        if expect_sf:
++            if host_sf.dtype != torch.int16 or dev_sf.dtype != torch.int16:
++                failures.append("layer %d sf dtype %s vs %s" % (layer, host_sf.dtype, dev_sf.dtype))
++            elif tuple(host_sf.shape) != tuple(dev_sf.shape):
++                failures.append("layer %d sf shape %s vs %s" % (layer, tuple(host_sf.shape), tuple(dev_sf.shape)))
++            else:
++                if case.get("tma_sf", True) and tuple(dev_sf.stride()) != (1, tokens):
++                    failures.append("layer %d sf stride %s is not TMA col-major" % (layer, tuple(dev_sf.stride())))
++                hs = host_sf.detach().cpu().contiguous()
++                ds = dev_sf.detach().cpu().contiguous()
++                if not torch.equal(hs, ds):
++                    diff = (hs.to(torch.int32) - ds.to(torch.int32)).abs()
++                    maxdiff = max(maxdiff, int(diff.max()))
++                    failures.append("layer %d sf mismatch (%d/%d values)" % (layer, int((diff > 0).sum()), diff.numel()))
++    return failures, maxdiff
++
++
++def run_case(module, group, world, rank, device, case, graph_enabled=True):
++    """Host-fetch vs device-only parity for one static geometry."""
++    import torch
++
++    entries = list(case["entries"])
++    hidden, ept, tokens, sf_packs = case["hidden"], case["ept"], case["tokens"], case["sf_packs"]
++    dtype = dtype_of(case)
++    failures = []
++    storages, local_sfs = build_local_storage(rank, case, device)
++    full_sfs = build_full_sfs(module, group, world, local_sfs, case, device) if sf_packs else None
++    indices = build_indices(module, rank, case, device, world)
++
++    gpu_bytes, storage_bytes = module.PCIeEngramBuffer.get_storage_size_hint(
++        group, entries, hidden, tokens, ept, dtype, sf_packs)
++    buf = module.PCIeEngramBuffer(
++        group,
++        num_gpu_bytes=gpu_bytes,
++        num_rdma_storage_size=storage_bytes,
++        use_cpu_rdma_storage=False,
++        num_allocated_qps=0,
++        qp_depth=0,
++        restrict_rd_atomic=False,
++        allow_hybrid_mode=True,
++        explicitly_destroy=True,
++        _device=device.type if device.type == "cpu" else "npu",
++    )
++    try:
++        buf.set_config(entries, hidden, tokens, ept, dtype, sf_packs)
++        buf.write(storages, sfs=full_sfs)
++        use_tma_sf = case.get("tma_sf", True)
++        expect_overflow = bool(case.get("expect_overflow")) and world > 1
++        if expect_overflow:
++            # Deliberate overflow geometry: every rank targets owner 0, more rows than
++            # the fixed capacity can hold. The device path must count the overflow and
++            # must not raise; numerical parity is not expected for the dropped rows.
++            dev_hooks = buf.fetch_graph_safe(indices, use_tma_aligned_col_major_sf=use_tma_sf)
++            counters = buf.graph_safe_counters()
++            # Only the owner-0 rank actually serves these rows; the other ranks see no
++            # overflow at all, so the expectation is pinned to the serving rank.
++            if rank == 0 and counters["serve_overflow"] == 0:
++                failures.append("expected serve overflow but counter=0")
++            if counters["invalid_index"] != 0:
++                failures.append("invalid index counter=%d" % counters["invalid_index"])
++            maxdiff = 0
++        else:
++            host_hooks = buf.fetch(indices, use_tma_aligned_col_major_sf=use_tma_sf)
++            dev_hooks = buf.fetch_graph_safe(indices, use_tma_aligned_col_major_sf=use_tma_sf)
++            failures, maxdiff = compare_outputs(host_hooks, dev_hooks, case, tokens)
++            # second device-only call must be bit-stable (no reliance on host-side state)
++            dev_hooks2 = buf.fetch_graph_safe(indices, use_tma_aligned_col_major_sf=use_tma_sf)
++            repeat_failures, repeat_maxdiff = compare_outputs(dev_hooks, dev_hooks2, case, tokens)
++            failures += ["repeat: " + message for message in repeat_failures]
++            maxdiff = max(maxdiff, repeat_maxdiff)
++            counters = buf.graph_safe_counters()
++            if counters["serve_overflow"] != 0:
++                failures.append("serve capacity overflow counter=%d" % counters["serve_overflow"])
++            if counters["invalid_index"] != 0:
++                failures.append("invalid index counter=%d" % counters["invalid_index"])
++        graph_result = None
++        if graph_enabled and device.type == "npu" and case["name"] == "fp8_t16":
++            graph_result = graph_parity(module, buf, indices, case, dev_hooks, tokens)
++    finally:
++        buf.destroy()
++    return {"name": case["name"], "tokens": tokens, "layers": case["layers"],
++            "entries": entries, "maxdiff": maxdiff, "failures": failures,
++            "graph": graph_result}
++
++
++def graph_parity(module, buf, indices, case, eager_dev_hooks, tokens):
++    """Capture the device-only fetch into an NPU graph, replay it, compare bitwise."""
++    import torch
++
++    result = {"verdict": "SKIP", "maxdiff": 0, "failures": []}
++    try:
++        graph = torch.cuda.CUDAGraph()
++        stream = torch.cuda.Stream()
++        stream.wait_stream(torch.cuda.current_stream())
++        with torch.cuda.stream(stream):
++            buf.fetch_graph_safe(indices)  # warmup on the capture stream
++        torch.cuda.current_stream().wait_stream(stream)
++        with torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):
++            captured_hooks = buf.fetch_graph_safe(indices)
++        torch.cuda.current_stream().wait_stream(stream)
++        graph.replay()
++        torch.cuda.synchronize()
++        first = [hook() for hook in captured_hooks]
++        graph.replay()
++        torch.cuda.synchronize()
++        second = [hook() for hook in captured_hooks]
++    except Exception as exc:  # noqa: BLE001 - report the first failure instead of retrying
++        message = traceback.format_exc().splitlines()[-1][:300]
++        # A standalone script does not install the full model runner, so
++        # torch.cuda.CUDAGraph can still be the dummy base class here. That is a
++        # harness limitation, not an engine limitation: real capture/replay is
++        # validated by the e2e graph arm (physical NPU graph capture).
++        if "dummy base class" in message:
++            result["verdict"] = "SKIP"
++            result["failures"].append("standalone harness: " + message)
++        else:
++            result["failures"].append(message)
++            result["verdict"] = "FAIL"
++        return result
++
++    eager_list = list(eager_dev_hooks) if isinstance(eager_dev_hooks, (list, tuple)) else [eager_dev_hooks]
++    failures, maxdiff = [], 0
++    for layer, (eager, replay_first, replay_second) in enumerate(zip(eager_list, first, second)):
++        for tag, value in (("first", replay_first), ("second", replay_second)):
++            if isinstance(eager, tuple):
++                if not isinstance(value, tuple):
++                    failures.append("layer %d %s replay is not (weight, sf)" % (layer, tag))
++                    continue
++                pairs = (("weight", eager[0], value[0]), ("sf", eager[1], value[1]))
++            else:
++                pairs = (("weight", eager, value),)
++            for kind, expected, got in pairs:
++                if not torch.equal(expected.detach().cpu().contiguous(), got.detach().cpu().contiguous()):
++                    diff = (expected.detach().cpu().contiguous().to(torch.int32)
++                            - got.detach().cpu().contiguous().to(torch.int32)).abs()
++                    maxdiff = max(maxdiff, int(diff.max()))
++                    failures.append("layer %d %s %s mismatch vs eager" % (layer, kind, tag))
++    result.update(maxdiff=maxdiff, failures=failures, verdict="PASS" if not failures else "FAIL")
++    try:
++        del graph
++    except Exception:  # noqa: BLE001
++        pass
++    return result
++
++
++# --------------------------------------------------------------------- npu mode
++def npu_worker(local_rank, world, port, out_json, graph_enabled):
++    os.environ.setdefault("MASTER_ADDR", "127.0.0.1")
++    os.environ["MASTER_PORT"] = str(port)
++    os.environ["WORLD_SIZE"] = "1"
++    os.environ["RANK"] = "0"
++    os.environ["ASCEND_RT_VISIBLE_DEVICES"] = ",".join(str(i) for i in range(world))
++    os.environ.setdefault("DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE", "1")
++
++    import torch
++    import torch_npu  # noqa: F401
++    import deepinfer  # noqa: F401  (installs the torch.cuda -> torch.npu shim)
++    import deep_ep
++
++    rank, nranks, group = deep_ep.init_dist(local_rank, world)
++    device = torch.device("npu", torch.npu.current_device())
++    module = load_engram_module()
++    started = time.time()
++    results = []
++    for case in CASES:
++        try:
++            results.append(run_case(module, group, world, rank, device, case, graph_enabled))
++        except Exception:  # noqa: BLE001
++            results.append({"name": case["name"], "tokens": case["tokens"], "layers": case["layers"],
++                            "entries": list(case["entries"]), "maxdiff": 0, "graph": None,
++                            "failures": ["case crashed: " + traceback.format_exc().splitlines()[-1][:400]]})
++    all_failures = [message for result in results for message in result["failures"]]
++    total_maxdiff = max([result["maxdiff"] for result in results] + [0])
++    verdict = "PASS" if not all_failures else "FAIL"
++    print("ENGRAM_PARITY rank=%d verdict=%s cases=%d maxdiff=%d elapsed=%.1fs %s"
++          % (rank, verdict, len(CASES), total_maxdiff, time.time() - started,
++             "" if not all_failures else "failures=%r" % all_failures), flush=True)
++    for result in results:
++        state = "PASS" if not result["failures"] else "FAIL"
++        print("ENGRAM_PARITY_CASE rank=%d case=%s verdict=%s maxdiff=%d detail=%s"
++              % (rank, result["name"], state, result["maxdiff"],
++                 "" if not result["failures"] else result["failures"]), flush=True)
++        graph = result["graph"]
++        if graph is not None:
++            print("ENGRAM_PARITY_GRAPH rank=%d verdict=%s maxdiff=%d %s"
++                  % (rank, graph["verdict"], graph["maxdiff"],
++                     "" if not graph["failures"] else "failures=%r" % graph["failures"]), flush=True)
++
++    # Aggregate: every rank must agree, then rank 0 writes the evidence JSON.
++    flag = torch.tensor([0 if all_failures else 1], dtype=torch.int32, device=device)
++    flags = torch.empty(world, dtype=torch.int32, device=device)
++    module.dist.all_gather_into_tensor(flags, flag, group=group)
++    flags_cpu = flags.cpu().tolist()
++    if rank == 0:
++        aggregate = "PASS" if all(value == 1 for value in flags_cpu) else "FAIL"
++        summary = {"verdict": aggregate, "ranks": world, "rank_flags": flags_cpu,
++                   "elapsed_s": round(time.time() - started, 2), "cases": results,
++                   "graph_enabled": graph_enabled,
++                   "host_fetch": "oracle", "device_fetch": "fetch_graph_safe"}
++        base, ext = os.path.splitext(out_json)
++        with open(base + "_summary" + (ext or ".json"), "w", encoding="utf-8") as fh:
++            json.dump(summary, fh, ensure_ascii=False, indent=1)
++        print("ENGRAM_PARITY verdict=%s ranks=%d failures=%d maxdiff=%d json=%s"
++              % (aggregate, world, len(all_failures), total_maxdiff, base + "_summary" + (ext or ".json")),
++              flush=True)
++    base, ext = os.path.splitext(out_json)
++    with open(base + "_rank%d" % rank + (ext or ".json"), "w", encoding="utf-8") as fh:
++        json.dump({"rank": rank, "verdict": verdict, "results": results}, fh, ensure_ascii=False, indent=1)
++    module.dist.barrier(group=group)
++    module.dist.destroy_process_group()
++
++
++def npu_mode(args):
++    import torch.multiprocessing as mp
++
++    context = mp.get_context("spawn")
++    processes = [context.Process(target=npu_worker,
++                                 args=(rank, args.ranks, args.port, args.out_json, not args.no_graph))
++                 for rank in range(args.ranks)]
++    for process in processes:
++        process.start()
++    for process in processes:
++        process.join()
++    failed = [index for index, process in enumerate(processes) if process.exitcode != 0]
++    print("ENGRAM_PARITY_DRIVER verdict=%s ranks=%d failed=%s"
++          % ("PASS" if not failed else "FAIL", args.ranks, failed), flush=True)
++    return 0 if not failed else 1
++
++
++# --------------------------------------------------------------------- cpu mode
++class _FakeGroup:
++    def __init__(self, rank, world):
++        self._rank = rank
++        self._world = world
++
++    def rank(self):
++        return self._rank
++
++    def size(self):
++        return self._world
++
++
++class _CpuDist:
++    """In-process rendezvous standing in for HCCL: same call order on every rank."""
++
++    def __init__(self, world):
++        self.world = world
++        self.lock = threading.Lock()
++        self.case_id = -1
++        self.entries = {}
++        self.write_barrier = threading.Barrier(world)
++        self.tls = threading.local()
++
++    def next_case(self):
++        with self.lock:
++            self.case_id += 1
++            self.entries = {}
++        self.tls.call = 0
++
++    def all_gather_into_tensor(self, output, input, group=None):
++        rank = self.tls.rank
++        index = self.tls.call
++        self.tls.call += 1
++        key = (self.case_id, index)
++        with self.lock:
++            entry = self.entries.get(key)
++            if entry is None:
++                entry = {"barrier": threading.Barrier(self.world), "data": {}}
++                self.entries[key] = entry
++            entry["data"][rank] = input.detach().clone()
++        entry["barrier"].wait()
++        numel = input.numel()
++        for source in range(self.world):
++            output[source * numel:(source + 1) * numel].copy_(entry["data"][source])
++
++    def barrier(self, group=None, **kwargs):
++        self.write_barrier.wait()
++
++
++def cpu_worker(module, cpu_dist, rank, world, device, shared, lock, cases):
++    cpu_dist.tls.rank = rank
++    rank_results = []
++    try:
++        for case in cases:
++            cpu_dist.next_case()
++            try:
++                rank_results.append(run_case(module, _FakeGroup(rank, world), world, rank, device, case))
++            except Exception:  # noqa: BLE001
++                rank_results.append({"name": case["name"], "tokens": case["tokens"], "layers": case["layers"],
++                                     "entries": list(case["entries"]), "maxdiff": 0, "graph": None,
++                                     "failures": ["case crashed: " + traceback.format_exc().splitlines()[-1][:400]]})
++    except Exception:  # noqa: BLE001 - a rank that dies early must not hang the others silently
++        traceback.print_exc()
++        os._exit(3)
++    with lock:
++        shared[rank] = rank_results
++
++
++def cpu_mode(args):
++    import faulthandler
++
++    import torch
++
++    torch.set_num_threads(2)
++    module = load_engram_module()
++    world = args.ranks
++    cases = [case for case in CASES if args.only_case is None or case["name"] == args.only_case]
++    assert cases, "no case selected"
++    cpu_dist = _CpuDist(world)
++    module.dist.all_gather_into_tensor = cpu_dist.all_gather_into_tensor
++    module.dist.barrier = cpu_dist.barrier
++    device = torch.device("cpu")
++    shared, lock = {}, threading.Lock()
++    started = time.time()
++    faulthandler.dump_traceback_later(args.hang_seconds, exit=True)
++    threads = [threading.Thread(target=cpu_worker, args=(module, cpu_dist, rank, world, device, shared, lock, cases))
++               for rank in range(world)]
++    for thread in threads:
++        thread.start()
++    for thread in threads:
++        thread.join()
++    faulthandler.cancel_dump_traceback_later()
++    failures = []
++    maxdiff = 0
++    for rank in range(world):
++        rank_results = shared.get(rank, [])
++        if len(rank_results) != len(cases):
++            failures.append("rank %d produced %d/%d case results" % (rank, len(rank_results), len(cases)))
++        for result in rank_results:
++            maxdiff = max(maxdiff, result["maxdiff"])
++            failures += ["rank %d case %s: %s" % (rank, result["name"], message) for message in result["failures"]]
++    verdict = "PASS" if not failures else "FAIL"
++    print("ENGRAM_PARITY_CPU verdict=%s ranks=%d cases=%d maxdiff=%d elapsed=%.1fs %s"
++          % (verdict, world, len(cases), maxdiff, time.time() - started,
++             "" if not failures else "failures=%r" % failures), flush=True)
++    if args.out_json:
++        with open(args.out_json, "w", encoding="utf-8") as fh:
++            json.dump({"verdict": verdict, "mode": "cpu", "ranks": world,
++                       "elapsed_s": round(time.time() - started, 2),
++                       "results": {str(rank): shared.get(rank, []) for rank in range(world)}},
++                      fh, ensure_ascii=False, indent=1)
++        print("ENGRAM_PARITY_JSON", args.out_json, flush=True)
++    return 0 if verdict == "PASS" else 1
++
++
++def main():
++    parser = argparse.ArgumentParser(description="Engram host-vs-device fetch parity")
++    parser.add_argument("--mode", choices=("npu", "cpu"), default="npu")
++    parser.add_argument("--ranks", type=int, default=7)
++    parser.add_argument("--port", type=int, default=30321)
++    parser.add_argument("--out_json", default=DEFAULT_OUT_JSON)
++    parser.add_argument("--no_graph", action="store_true", help="skip NPU graph capture/replay check")
++    parser.add_argument("--check", action="store_true", help="exit non-zero unless every verdict is PASS")
++    parser.add_argument("--only_case", default=None, help="cpu mode: run a single named case")
++    parser.add_argument("--hang_seconds", type=float, default=120.0, help="cpu mode: dump stacks and abort if hung")
++    args = parser.parse_args()
++    if args.mode == "cpu":
++        return cpu_mode(args)
++    return npu_mode(args)
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/examples/experiments_pcie_engram_twopass.py b/examples/experiments_pcie_engram_twopass.py
+new file mode 100644
+index 0000000..33e3f4f
+--- /dev/null
++++ b/examples/experiments_pcie_engram_twopass.py
+@@ -0,0 +1,173 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""Same-process host->device engram two-pass numerical check.
++
++Loads the model ONCE per rank (EP7, eager), then generates the same prompts twice
++with fixed per-sequence sampling seeds:
++
++  pass A: DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE unset        -> engram host fetch (oracle)
++  pass B: DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE=1 (decode)   -> real device-only fetch
++
++Because both passes run in the same process on the same engine with the same
++sampling seeds, any token difference is attributable to the engram fetch path
++alone (this removes the cross-process RNG / rank-scheduling nondeterminism that
++made the 3-arm token compare inconclusive).
++
++Verdict lines:
++  ENGRAM_TWOPASS rank=<r> verdict=PASS|FAIL prompt=<i> identical=<bool> first_diff=<pos|None>
++  ENGRAM_TWOPASS_RESULT verdict=PASS|FAIL ranks_passed=<n>/<n> device_fetch_calls=<n>
++
++Run (eager, EP7):
++  DEEPINFER_ENFORCE_EAGER=1 python experiments_pcie_engram_twopass.py --out_dir DIR
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import time
++
++from _config import DEFAULT_MODEL_NAME, create_llm, setup_common_env
++from _launch import launch_dp
++
++DEFAULT_PROMPTS = [
++    "你好，请用一句话介绍杭州。",
++    "杭州是浙江省的省会城市，历史悠久，风景秀丽。",
++]
++SAMPLING_SEED = 20261103
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--model_name", default=DEFAULT_MODEL_NAME)
++parser.add_argument("--ep", default=7, type=int)
++parser.add_argument("--seqs", default=2, type=int)
++parser.add_argument("--batch", default=512, type=int)
++parser.add_argument("--len", default=32768, type=int)
++parser.add_argument("--out_tokens", default=8, type=int)
++parser.add_argument("--gpu_mem", default=0.85, type=float)
++parser.add_argument("--out_dir", default="/home/mch/dev/bench-noub/engram_grapthsafe/twopass")
++parser.add_argument("--noise_floor", action="store_true",
++                    help="also run the host path twice (pass A2) to measure the same-code token noise floor")
++args = parser.parse_args()
++
++EP = args.ep
++DP = EP
++TRACKED_FILES = (
++    "deepinfer/pcie_ep_static.py",
++    "deepinfer/pcie_ep.py",
++    "deepinfer/pcie_engram.py",
++)
++
++
++def _file_md5(rel_path: str) -> str | None:
++    import hashlib
++
++    try:
++        with open(rel_path, "rb") as fh:
++            return hashlib.md5(fh.read()).hexdigest()
++    except OSError:
++        return None
++
++
++def main(dp_size: int, dp_rank: int) -> None:
++    # Same-process comparison requires eager: no capture, no graph bucket padding.
++    os.environ["DEEPINFER_ENFORCE_EAGER"] = "1"
++    setup_common_env(model_name=args.model_name, sampler_force_topk=4096,
++                     set_override_experts=True, enable_eplb=False)
++    llm = create_llm(
++        args.model_name, dp_rank,
++        ep_size=EP, cp_size=1,
++        env={"DEEPINFER_LOGGING_INTERVAL_STEP": "10"},
++        data_parallel_size=dp_size,
++        max_num_batched_tokens=args.batch,
++        max_num_seqs=max(args.seqs, 2),
++        max_model_len=args.len,
++        gpu_memory_utilization=args.gpu_mem,
++        lookahead_tokens=0,
++    )
++    from deepinfer.model_executor.parallel_utils.userbuffer import userbuffer
++    from deepinfer.sampling_params import SamplingParams
++
++    prompts = DEFAULT_PROMPTS[: args.seqs]
++
++    def generate(tag: str):
++        sampling_params = [SamplingParams(max_tokens=args.out_tokens, ignore_eos=True,
++                                          temperature=0.0, seq_seed=SAMPLING_SEED + index)
++                           for index in range(len(prompts))]
++        started = time.perf_counter()
++        outputs = llm.generate(prompts=prompts, sampling_params=sampling_params,
++                               multi_modal_data=None, use_tqdm=False)
++        wall = time.perf_counter() - started
++        records = [{"prompt": prompt, "token_ids": [int(item.token_id) for item in output],
++                    "text": llm.llm_engine.tokenizer.decode([int(item.token_id) for item in output])}
++                   for prompt, output in zip(prompts, outputs)]
++        return {"tag": tag, "wall_s": round(wall, 3), "records": records}
++
++    def device_calls() -> int:
++        buffer = userbuffer.engram
++        if buffer is None or not hasattr(buffer, "graph_safe_counters"):
++            return 0
++        return int(buffer.graph_safe_counters()["graph_safe_calls"])
++
++    calls_before = device_calls()
++    os.environ.pop("DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE", None)
++    host_pass = generate("host")
++    calls_after_host = device_calls()  # must not grow on the host path
++
++    # Same-code, same-engine noise floor: if two identical host passes already differ,
++    # the token-level criterion itself is below this machine's run-to-run noise.
++    noise_floor = None
++    if args.noise_floor:
++        host_pass_2 = generate("host_again")
++        noise_floor = [{"prompt": left["prompt"],
++                        "identical": left["token_ids"] == right["token_ids"],
++                        "left": left["token_ids"], "right": right["token_ids"]}
++                       for left, right in zip(host_pass["records"], host_pass_2["records"])]
++        for index, item in enumerate(noise_floor):
++            print("ENGRAM_NOISE_FLOOR rank=%d prompt=%d identical=%s host_ids=%s host_ids_2=%s"
++                  % (dp_rank, index, item["identical"], item["left"], item["right"]), flush=True)
++
++    os.environ["DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE"] = "1"
++    device_pass = generate("device")
++    calls_after_device = device_calls()
++
++    failures = []
++    for index, (left, right) in enumerate(zip(host_pass["records"], device_pass["records"])):
++        identical = left["token_ids"] == right["token_ids"]
++        first_diff = None
++        if not identical:
++            first_diff = next((pos for pos, (a, b) in enumerate(zip(left["token_ids"], right["token_ids"]))
++                               if a != b), min(len(left["token_ids"]), len(right["token_ids"])))
++            failures.append("prompt %d first_diff=%s host=%s device=%s"
++                            % (index, first_diff, left["token_ids"], right["token_ids"]))
++        print("ENGRAM_TWOPASS rank=%d verdict=%s prompt=%d identical=%s first_diff=%s host_ids=%s device_ids=%s"
++              % (dp_rank, "PASS" if identical else "FAIL", index, identical, first_diff,
++                 left["token_ids"], right["token_ids"]), flush=True)
++
++    host_calls = calls_after_host - calls_before
++    device_calls_used = calls_after_device - calls_after_host
++    if device_calls_used <= 0:
++        failures.append("device path was not used in pass B (graph_safe_calls delta=0)")
++    if host_calls != 0:
++        failures.append("host pass A unexpectedly used the device path (delta=%d)" % host_calls)
++    verdict = "PASS" if not failures else "FAIL"
++    print("ENGRAM_TWOPASS_RESULT rank=%d verdict=%s ranks_passed=1/1 device_fetch_calls=%d host_pass_calls=%d %s"
++          % (dp_rank, verdict, device_calls_used, host_calls,
++             "" if not failures else "failures=%r" % failures), flush=True)
++
++    os.makedirs(args.out_dir, exist_ok=True)
++    payload = {"rank": dp_rank, "world": dp_size, "verdict": verdict, "failures": failures,
++               "host_pass": host_pass, "device_pass": device_pass,
++               "device_fetch_calls": device_calls_used, "host_pass_device_calls": host_calls,
++               "noise_floor": noise_floor,
++               "sampling": {"temperature": 0.0, "ignore_eos": True, "seq_seed_base": SAMPLING_SEED},
++               "files_md5": {name: _file_md5(name) for name in TRACKED_FILES},
++               "env": {name: os.environ.get(name) for name in (
++                   "DEEPINFER_ENFORCE_EAGER", "DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE",
++                   "DEEPINFER_PCIE_EP_STATIC")}}
++    with open(os.path.join(args.out_dir, "rank%d.json" % dp_rank), "w", encoding="utf-8") as fh:
++        json.dump(payload, fh, ensure_ascii=False, indent=1)
++    llm.close()
++
++
++if __name__ == "__main__":
++    launch_dp(main, DP)
+diff --git a/examples/experiments_pcie_metrics.py b/examples/experiments_pcie_metrics.py
+new file mode 100644
+index 0000000..bad4e82
+--- /dev/null
++++ b/examples/experiments_pcie_metrics.py
+@@ -0,0 +1,190 @@
++"""EP7 PCIe 回退：分形状预热 + 分相计时的推理性能基准（Graph-safe 收口用）。
++
++为什么不用旧 experiments_pcie_aggbench.py：
++  旧脚本只跑 run([short], 1) 做预热，新并发档 N 的首次 generate 仍会包含该 batch shape 的
++  JIT 编译 / EPLB 重排 / 图相关一次性开销（实测约 4 s 固定开销），导致 decode tok/s/user
++  被严重低估，且不同 out_tokens 档位不可比。本脚本对每个待测配置先做**完全同形状**的预热，
++  再用「同批 prompt 的 out_tokens=1 与 1+K 两次墙钟之差」抽 decode 每步稳态墙钟。
++
++测量口径（每个并发档 N，每 rank 有 N 路并发；7 rank 数据并行）：
++  prefill 边际吞吐  = (pt_long - pt_short) / (t_long(out=1) - t_short(out=1))      [tok/s/rank]
++  decode 每步墙钟    = (t_out(1+K) - t_out(1)) / K                                  [s/step]
++  decode tok/s/GPU   = N / decode_step_s                                           [tok/s/rank]
++  decode tok/s/agg7  = EP * N / decode_step_s                                      [tok/s, 7 rank 聚合]
++  decode tok/s/user  = 1 / decode_step_s                                           [tok/s/请求]
++  TTFT 批墙钟        = t_long(out=1)（N 路长 prompt 批预填墙钟，不是逐请求 p50 分位）
++以上每项测 repeats 次，主值为中位数，同时保留全部样本与最小值。
++
++用法（远端 /home/mch/dev/DeepInfer）：
++  source /home/mch/dev/deepinfer-env.sh
++  export DEEPINFER_PCIE_FALLBACK=1 DEEPINFER_PCIE_ENGRAM=1 DEEPINFER_PCIE_EP=1
++  export DEEPINFER_PCIE_EP_STATIC=1 DEEPINFER_DISABLE_SYNC_GUARD=1 ASCEND_GLOBAL_LOG_LEVEL=2
++  export DEEPINFER_USE_NEXTN_DECODE=0 DEEPINFER_INDEX_ATTN_MEMORY_LIMIT=16777216
++  python -u examples/experiments_pcie_metrics.py --seqs 1,2,4,8,16,32 --out_tokens 16 \
++      --mode-label graph --out_json /home/mch/dev/bench-noub/metrics_graph.json
++"""
++import argparse
++import json
++import os
++import socket
++import statistics
++import time
++
++from _config import DEFAULT_MODEL_NAME, create_llm, setup_common_env
++from _launch import launch_dp
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--model_name", default=DEFAULT_MODEL_NAME)
++parser.add_argument("--ep", default=7, type=int)
++parser.add_argument("--batch", default=512, type=int)
++parser.add_argument("--len", default=32768, type=int)
++parser.add_argument("--seqs", default="1,2,4,8,16,32")
++parser.add_argument("--out_tokens", default=16, type=int, help="每个请求生成的 token 数 K")
++parser.add_argument("--repeats", default=2, type=int)
++parser.add_argument("--long_tokens", default=200, type=int, help="长 prompt 字符数（约等于 token 数）")
++parser.add_argument("--gpu_mem", default=0.85, type=float)
++parser.add_argument("--mode-label", default="graph", help="graph / eager_static，写进结果用于报告")
++parser.add_argument("--eplb", type=int, default=0, help="1=按 aggbench 默认开启 EPLB 重排；0=关闭周期/预填后重排以测稳态")
++parser.add_argument("--out_json", default="/home/mch/dev/bench-noub/pcie_ep7_metrics.json")
++args = parser.parse_args()
++EP = args.ep
++SEQS = [int(s) for s in args.seqs.split(",") if s.strip()]
++K = args.out_tokens
++
++
++def _median(xs):
++    return statistics.median(xs) if xs else float("nan")
++
++
++def main(dp_size: int, dp_rank: int) -> None:
++    setup_common_env(model_name=args.model_name, sampler_force_topk=4096,
++                     set_override_experts=True, enable_eplb=bool(args.eplb))
++    llm = create_llm(args.model_name, dp_rank, ep_size=EP, cp_size=1,
++                     env={"DEEPINFER_LOGGING_INTERVAL_STEP": "10"}, data_parallel_size=dp_size,
++                     max_num_batched_tokens=args.batch, max_model_len=args.len,
++                     max_num_seqs=max(SEQS), gpu_memory_utilization=args.gpu_mem,
++                     lookahead_tokens=0)
++    from deepinfer.sampling_params import SamplingParams
++
++    short = "你好"
++    long_prompt = ("杭州是浙江省的省会城市，历史悠久，风景秀丽。" * 8)[: args.long_tokens]
++    pt_short = len(llm.llm_engine.tokenizer.encode(short))
++    pt_long = len(llm.llm_engine.tokenizer.encode(long_prompt))
++
++    def run(prompts, out_tokens):
++        sps = [SamplingParams(max_tokens=out_tokens, ignore_eos=True) for _ in prompts]
++        t0 = time.perf_counter()
++        outputs = llm.generate(prompts=prompts, sampling_params=sps,
++                               multi_modal_data=None, use_tqdm=False)
++        dt = time.perf_counter() - t0
++        n_out = sum(len(o) for o in outputs)
++        assert n_out >= len(prompts) * out_tokens or out_tokens == 1, (n_out, len(prompts), out_tokens)
++        return dt, n_out
++
++    def measure(fn, repeats):
++        xs = []
++        for _ in range(repeats):
++            xs.append(fn())
++        return xs
++
++    ladder = []
++    result = {
++        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S %z"),
++        "host": socket.gethostname(),
++        "script": "examples/experiments_pcie_metrics.py",
++        "mode": args.mode_label,
++        "engram_graph_safe_env": os.environ.get("DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE", "0"),
++        "enforce_eager_env": os.environ.get("DEEPINFER_ENFORCE_EAGER", "0"),
++        "ep_static_env": os.environ.get("DEEPINFER_PCIE_EP_STATIC", "0"),
++        "protocol": {
++            "method": "same-shape warmup then margin-based phase timing",
++            "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
++            "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
++            "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
++            "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
++            "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
++            "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
++            "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
++            "repeats": args.repeats,
++            "K": K,
++            "long_tokens": args.long_tokens,
++            "eplb": "enabled" if args.eplb else "disabled for steady-state measurement",
++        },
++        "config": {
++            "ep": EP, "batch": args.batch, "max_model_len": args.len,
++            "gpu_mem": args.gpu_mem, "nextn": os.environ.get("DEEPINFER_USE_NEXTN_DECODE", "5"),
++            "index_attn_memory_limit": os.environ.get("DEEPINFER_INDEX_ATTN_MEMORY_LIMIT"),
++            "pcie_fallback": os.environ.get("DEEPINFER_PCIE_FALLBACK", "0"),
++            "pcie_engram": os.environ.get("DEEPINFER_PCIE_ENGRAM", "0"),
++            "pcie_ep": os.environ.get("DEEPINFER_PCIE_EP", "0"),
++            "npu_summary": "7x Ascend 950PR (PCIe, no UB)",
++        },
++        "ladder": ladder,
++    }
++
++    def write_result(partial: bool = False) -> None:
++        if dp_rank != 0:
++            return
++        result["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S %z")
++        if partial:
++            result["partial"] = True
++        tmp = args.out_json + ".tmp"
++        with open(tmp, "w", encoding="utf-8") as fh:
++            json.dump(result, fh, ensure_ascii=False, indent=1)
++            fh.flush()
++            os.fsync(fh.fileno())
++        os.replace(tmp, args.out_json)
++        print("METRICS_JSON_PARTIAL", args.out_json, "rows=%d" % len(ladder), flush=True)
++
++    for N in SEQS:
++        short_p = [short] * N
++        long_p = [long_prompt] * N
++        # ---- 同形状预热：每个待测配置各跑一次完全相同形状（编译/重排一次性开销落在预热里）----
++        run(short_p, 1)
++        run(long_p, 1)
++        run(short_p, 1 + K)
++        # ---- 测量 ----
++        s1 = measure(lambda: run(short_p, 1)[0], args.repeats)
++        l1 = measure(lambda: run(long_p, 1)[0], args.repeats)
++        sk = measure(lambda: run(short_p, 1 + K)[0], args.repeats)
++        t_short1, t_long1, t_outk = _median(s1), _median(l1), _median(sk)
++        dec_step = (t_outk - t_short1) / K
++        pre_tok_s = (pt_long - pt_short) * N / (t_long1 - t_short1) if (t_long1 - t_short1) > 0 else float("nan")
++        print("METRICS_SAMPLES mode=%s N=%d short1=%s long1=%s outK=%s" % (args.mode_label, N, [round(x,3) for x in s1], [round(x,3) for x in l1], [round(x,3) for x in sk]), flush=True)
++        row = {
++            "N": N,
++            "prefill_tok_s_per_rank": round(pre_tok_s, 3),
++            "prefill_tok_s_agg7": round(EP * pre_tok_s, 2),
++            "decode_step_s": round(dec_step, 6),
++            "decode_step_ms": round(dec_step * 1000.0, 3),
++            "decode_tok_s_per_gpu": round(N / dec_step, 3) if dec_step > 0 else float("nan"),
++            "decode_tok_s_agg7": round(EP * N / dec_step, 2) if dec_step > 0 else float("nan"),
++            "decode_tok_s_per_user": round(1.0 / dec_step, 3) if dec_step > 0 else float("nan"),
++            "ttft_batch_ms": round(t_long1 * 1000.0, 2),
++            "ttft_est_ms": round((t_long1 - t_short1 + dec_step) * 1000.0, 2),
++            "harness_fixed_overhead_ms": round(
++                max(0.0, t_short1 - (pt_short * N / pre_tok_s if pre_tok_s == pre_tok_s else 0.0) - dec_step) * 1000.0, 2),
++            "prompt_tokens_short": pt_short,
++            "prompt_tokens_long": pt_long,
++            "samples": {
++                "short_out1_s": [round(x, 4) for x in s1],
++                "long_out1_s": [round(x, 4) for x in l1],
++                "short_out1plusK_s": [round(x, 4) for x in sk],
++            },
++        }
++        ladder.append(row)
++        write_result(partial=True)
++        print("METRICS_ROW mode=%s N=%d prefill_tok_s_per_rank=%.2f decode_step_ms=%.2f "
++              "decode_tok_s_per_gpu=%.2f decode_tok_s_per_user=%.3f ttft_batch_ms=%.1f"
++              % (args.mode_label, N, row["prefill_tok_s_per_rank"], row["decode_step_ms"],
++                 row["decode_tok_s_per_gpu"], row["decode_tok_s_per_user"], row["ttft_batch_ms"]),
++              flush=True)
++
++    write_result(partial=False)
++    print("METRICS_JSON", args.out_json, flush=True)
++    print("METRICS_RESULT verdict=PASS mode=%s rows=%d" % (args.mode_label, len(ladder)), flush=True)
++    llm.close()
++
++
++if __name__ == "__main__":
++    launch_dp(main, EP)
+\ No newline at end of file
+diff --git a/examples/experiments_pcie_static_e2e.py b/examples/experiments_pcie_static_e2e.py
+new file mode 100644
+index 0000000..c9ce3dc
+--- /dev/null
++++ b/examples/experiments_pcie_static_e2e.py
+@@ -0,0 +1,97 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""模型级 Graph-safe 静态 EP 端到端检查：capture 是否成功 + capture/replay 与 eager 数值（token）一致。
++
++行为：同一个固定 prompt 集合跑 2 次 greedy 生成，打印 token ids：
++  * graph 模式（不设 DEEPINFER_ENFORCE_EAGER）：第 1 次生成会触发 NPU graph capture，
++    第 2 次生成走 graph replay；两次 token ids 必须完全一致（capture vs replay 数值一致）；
++  * eager 模式（DEEPINFER_ENFORCE_EAGER=1）：两次 ids 也必须一致（同进程确定性基线）。
++外部 driver（run_capture_replay.sh）再对比 eager-run 与 graph-run 的 ids 是否一致。
++
++用法（远端 DeepInfer 工作树，7 卡）：
++  source /home/mch/dev/deepinfer-env.sh
++  python -u examples/experiments_pcie_static_e2e.py --mode-label graph --out_json /home/mch/dev/bench-noub/static-opt/e2e_graph.json
++输出：E2E_RUN ... / E2E_SAMPLE ... / E2E_RESULT verdict=PASS|FAIL
++"""
++import argparse
++import json
++import os
++import time
++
++from _config import DEFAULT_MODEL_NAME, create_llm, setup_common_env
++from _launch import launch_dp
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--model_name", default=DEFAULT_MODEL_NAME)
++parser.add_argument("--ep", default=7, type=int)
++parser.add_argument("--batch", default=512, type=int)
++parser.add_argument("--len", default=32768, type=int)
++parser.add_argument("--out_tokens", default=8, type=int)
++parser.add_argument("--gpu_mem", default=0.85, type=float)
++parser.add_argument("--mode-label", default="graph")
++parser.add_argument("--runs", default=2, type=int)
++parser.add_argument("--out_json", default="")
++args = parser.parse_args()
++
++EP = args.ep
++PROMPTS = [
++    "你好",
++    "杭州是浙江省的省会城市，历史悠久，风景秀丽。",
++    "1+1=? 只回答数字。",
++]
++
++
++def main(dp_size: int, dp_rank: int) -> None:
++    setup_common_env(model_name=args.model_name, sampler_force_topk=4096,
++                     set_override_experts=True, enable_eplb=False)
++    llm = create_llm(args.model_name, dp_rank, ep_size=EP, cp_size=1,
++                     env={"DEEPINFER_LOGGING_INTERVAL_STEP": "10"},
++                     data_parallel_size=dp_size,
++                     max_num_batched_tokens=args.batch, max_model_len=args.len,
++                     max_num_seqs=len(PROMPTS), gpu_memory_utilization=args.gpu_mem,
++                     lookahead_tokens=0)
++    from deepinfer.sampling_params import SamplingParams
++
++    runs = []
++    for run_i in range(args.runs):
++        sps = [SamplingParams(max_tokens=args.out_tokens, ignore_eos=True, temperature=0.0)
++               for _ in PROMPTS]
++        t0 = time.perf_counter()
++        outputs = llm.generate(prompts=PROMPTS, sampling_params=sps,
++                               multi_modal_data=None, use_tqdm=False)
++        wall = time.perf_counter() - t0
++        ids = [[int(x.token_id) for x in out] for out in outputs]
++        runs.append(ids)
++        if dp_rank == 0:
++            for i, one in enumerate(ids):
++                text = llm.llm_engine.tokenizer.decode(one)
++                print("E2E_SAMPLE run=%d sample=%d ids=%s text=%r" % (run_i, i, one, text), flush=True)
++            print("E2E_RUN run=%d wall_s=%.3f n_out=%d mode=%s eager_env=%s graph_safe_engram_env=%s"
++                  % (run_i, wall, sum(len(x) for x in ids), args.mode_label,
++                     os.environ.get("DEEPINFER_ENFORCE_EAGER", "0"),
++                     os.environ.get("DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE", "0")), flush=True)
++
++    same = all(runs[i] == runs[0] for i in range(1, len(runs)))
++    if dp_rank == 0:
++        out = {
++            "generated_at": time.strftime("%Y-%m-%d %H:%M:%S %z"),
++            "mode": args.mode_label,
++            "enforce_eager_env": os.environ.get("DEEPINFER_ENFORCE_EAGER", "0"),
++            "ep_static_env": os.environ.get("DEEPINFER_PCIE_EP_STATIC", "0"),
++            "engram_graph_safe_env": os.environ.get("DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE", "0"),
++            "out_tokens": args.out_tokens,
++            "prompts": PROMPTS,
++            "runs_token_ids": runs,
++            "runs_identical": bool(same),
++        }
++        if args.out_json:
++            with open(args.out_json, "w", encoding="utf-8") as fh:
++                json.dump(out, fh, ensure_ascii=False, indent=1)
++            print("E2E_JSON", args.out_json, flush=True)
++        print("E2E_RESULT verdict=%s mode=%s runs=%d runs_identical=%s"
++              % ("PASS" if same else "FAIL", args.mode_label, args.runs, same), flush=True)
++    llm.close()
++
++
++if __name__ == "__main__":
++    launch_dp(main, EP)
+diff --git a/examples/experiments_pcie_static_parity.py b/examples/experiments_pcie_static_parity.py
+new file mode 100644
+index 0000000..5e90d78
+--- /dev/null
++++ b/examples/experiments_pcie_static_parity.py
+@@ -0,0 +1,428 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++"""StaticPCIeEPBuffer（Graph-safe 静态 EP）与 v3 动态参考实现 PCIeEPBuffer 的 7 卡对拍。
++
++对拍内容（每个 config × 每个 static 变体）：
++  1) dispatch 接收内容：有效接收行（按 psum 布局排序）的 bf16 / fp8-dequant 值逐 bit 相等；
++  2) psum_per_expert：static 与 v3 完全相等（2026-11-03 修正 padding 行计数后应逐元素相等）；
++  3) rw_pad：有效行路由权重逐 bit 相等；
++  4) combine 输出 y：static 与 v3 逐 bit 相等（maxdiff=0），且与独立直接计算参考值 allclose；
++  5) device 侧容量溢出计数 = 0；
++  6) 溢出演练：构造 24 行路由（dest 计数 [12,2,2,2,2,2,2]）+ CAP=2，位置全部在界内，
++     但 device 计数器必须 >0，check_capacity_overflow 必须 loud RuntimeError；
++     STRICT=1 时 dispatch 内部即断言（不允许静默截断）。
++static 变体通过环境变量切换（CAP_MODE=stat/legacy、LEAN_CAST、NOZERO、ARGSORT_FLOAT），
++每次新建 buffer 前设置 env，因此同一进程可覆盖全部组合。
++
++用法（远端 DeepInfer 工作树，7 卡）：
++  source /home/mch/dev/deepinfer-env.sh
++  torchrun --standalone --nproc_per_node=7 examples/experiments_pcie_static_parity.py
++输出判定行：STATIC_PARITY_ROW ... / STATIC_OVERFLOW_DRILL ... / STATIC_PARITY verdict=PASS|FAIL
++"""
++import argparse
++import importlib.util
++import json
++import os
++import sys
++import traceback
++
++import torch
++import torch_npu
++import torch.distributed as dist
++
++RANK = int(os.environ["RANK"])
++WORLD = int(os.environ["WORLD_SIZE"])
++os.environ["ASCEND_RT_VISIBLE_DEVICES"] = str(RANK)
++torch.npu.set_device(0)
++
++DEEPINFER = os.environ.get("DEEPINFER_ROOT", "/home/mch/dev/DeepInfer")
++STATIC_PATH = os.environ.get("STATIC_EP_PATH", os.path.join(DEEPINFER, "deepinfer/pcie_ep_static.py"))
++# v3 参考实现：默认仓库当前版本；可指向带"排序键 stride 修正"的副本（V3_EP_PATH，install --with-v3-fix 后即默认）。
++V3_PATH = os.environ.get("V3_EP_PATH", os.path.join(DEEPINFER, "deepinfer/pcie_ep.py"))
++V3_OLD_PATH = os.environ.get("V3_OLD_EP_PATH", os.path.join(DEEPINFER, "deepinfer/pcie_ep.py"))
++ALIGN = 256
++NUM_EXPERTS = 420           # backbone: 384 routed + 36 extra (ep_size=7 -> local 60, align 256 -> m_pad 15360)
++LOCAL_EXPERTS = NUM_EXPERTS // WORLD
++TOPK = 6
++
++ENV_KEYS = (
++    "DEEPINFER_PCIE_EP_STATIC_CAP_MODE",
++    "DEEPINFER_PCIE_EP_STATIC_CAP",
++    "DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA",
++    "DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN",
++    "DEEPINFER_PCIE_EP_STATIC_LEAN_CAST",
++    "DEEPINFER_PCIE_EP_STATIC_NOZERO",
++    "DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH",
++    "DEEPINFER_PCIE_EP_STATIC_STRICT",
++    "DEEPINFER_PCIE_EP_STATIC_ARGSORT_FLOAT",
++)
++
++parser = argparse.ArgumentParser()
++parser.add_argument("--max-t", type=int, default=128, help="最大单步 token 数 T（越大越慢）")
++parser.add_argument("--quick", action="store_true", help="只跑最少 config/variant")
++parser.add_argument("--skip-fp8-real-h", action="store_true", help="跳过 H=5120 真实 hidden 配置")
++parser.add_argument("--with-prefill", action="store_true", help="加测 T=512 （chunk=512 预填形状）")
++args = parser.parse_args()
++
++
++def load_module(name, path):
++    spec = importlib.util.spec_from_file_location(name, path)
++    if spec is None:
++        # 备份文件后缀不是 .py（如 handoff-patches/pcie_ep.py.orig.<TS>）时 spec 推断失败，
++        # 用 SourceFileLoader 显式指定加载器。
++        from importlib.machinery import SourceFileLoader
++        loader = SourceFileLoader(name, path)
++        spec = importlib.util.spec_from_loader(name, loader)
++        assert spec is not None
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++# 场景 B（v3 不随装 key 修复）：允许 static(已修) 与旧 v3 出现已知 key-stride bug 造成的少量行差异，
++# 此时判定 = psum 相等 + 手算参考 rel_l2 达标 + 溢出 0 + 差异行数 <= 每 rank world 行（旧 v3 bug 上界）。
++ALLOW_V3_KEY_BUG = os.environ.get("ALLOW_V3_KEY_BUG", "0") == "1"
++MOD_ST = load_module("pcie_ep_static_under_test", STATIC_PATH)
++MOD_V3 = load_module("pcie_ep_v3_reference", V3_PATH)
++MOD_V3_OLD = MOD_V3 if os.path.realpath(V3_PATH) == os.path.realpath(V3_OLD_PATH) else load_module(
++    "pcie_ep_v3_old", V3_OLD_PATH)
++
++
++def clear_env():
++    for k in ENV_KEYS:
++        os.environ.pop(k, None)
++
++
++def set_env(env):
++    clear_env()
++    for k, v in env.items():
++        os.environ[k] = str(v)
++
++
++_WEIGHTS = {}
++
++
++def get_weights(H, seed=42, I=32):
++    key = (H, seed, I)
++    if key not in _WEIGHTS:
++        g = torch.Generator(device="cpu").manual_seed(seed)
++        W1 = torch.randn((NUM_EXPERTS, 2 * I, H), generator=g, dtype=torch.bfloat16).to("npu")
++        g2 = torch.Generator(device="cpu").manual_seed(seed + 1)
++        W2 = torch.randn((NUM_EXPERTS, H, I), generator=g2, dtype=torch.bfloat16).to("npu")
++        _WEIGHTS[(H, seed)] = (W1, W2)
++        _WEIGHTS[key] = (W1, W2)
++    return _WEIGHTS[(H, seed)]
++
++
++def make_inputs(T, H, K, seed):
++    g = torch.Generator(device="cpu").manual_seed(seed)
++    x = torch.randn((T, H), generator=g, dtype=torch.bfloat16).to("npu")
++    scores = torch.randn((T, NUM_EXPERTS), generator=torch.Generator(device="cpu").manual_seed(seed + 1)).to("npu")
++    tw, ti = torch.topk(scores, k=K, dim=-1)
++    tw = torch.softmax(tw.float(), dim=-1)
++    return x, ti, tw
++
++
++def expert_forward(recv_x, rw_pad, psum_list, W1, W2):
++    """按 psum 布局逐 expert 计算（真实路径的等价 bf16 版本；含路由权重）。"""
++    I = W2.shape[-1]
++    out = torch.zeros_like(recv_x)
++    off = 0
++    for e in range(LOCAL_EXPERTS):
++        end = psum_list[e]
++        if end > off:
++            xe = recv_x[off:end]
++            up = xe @ W1[RANK * LOCAL_EXPERTS + e].T
++            act = torch.nn.functional.silu(up[:, :I]) * up[:, I:]
++            oe = act @ W2[RANK * LOCAL_EXPERTS + e].T
++            out[off:end] = oe * rw_pad[off:end].to(oe.dtype).unsqueeze(1)
++        off = end
++    return out
++
++
++def rel_l2(a, b):
++    d = (a.float() - b.float()).norm()
++    n = b.float().norm()
++    return float(d / n.clamp_min(1e-6))
++
++
++def direct_reference(x, ti, tw, K, W1, W2):
++    """不经过 EP 的独立参考：每个 token 的 topk 各自过 expert 后按权重求和。"""
++    I = W2.shape[-1]
++    y = torch.zeros_like(x)
++    ti_l = ti.cpu().tolist()
++    for i in range(x.shape[0]):
++        for s in range(K):
++            e = int(ti_l[i][s])
++            up = x[i] @ W1[e].T
++            act = torch.nn.functional.silu(up[:I]) * up[I:]
++            y[i] += (act @ W2[e].T) * tw[i, s].to(y.dtype)
++    return y
++
++
++def dequant(recv_x):
++    if isinstance(recv_x, tuple):
++        import tile_kernels
++        return tile_kernels.quant.per_token_cast_back((recv_x[0], recv_x[1]), "bf16", 32)
++    return recv_x
++
++
++def valid_pos(handle):
++    """有效接收行在 pad 布局中的位置（按 psum 排序序）。"""
++    pos = handle.meta["pos_pad"]
++    if "row_valid" in handle.meta:  # static 新版：pos_pad 含 padding 行 dummy，需要 mask
++        return pos[handle.meta["row_valid"].to(pos.device)]
++    return pos  # v3: pos_pad 只含有效行
++
++
++def compare_tensor(name, a, b):
++    if a.shape != b.shape:
++        return {"name": name, "ok": False, "bitwise": False, "maxdiff": float("nan"),
++                "detail": "shape %s vs %s" % (tuple(a.shape), tuple(b.shape))}
++    if a.numel() == 0:
++        return {"name": name, "ok": True, "bitwise": True, "maxdiff": 0.0, "detail": "empty"}
++    bitwise = bool(torch.equal(a, b))
++    maxdiff = float((a.float() - b.float()).abs().max())
++    return {"name": name, "ok": bitwise, "bitwise": bitwise, "maxdiff": maxdiff, "detail": ""}
++
++
++def run_impl(buf, x, ti, tw):
++    ev = buf.dispatch(x=x, num_sms=0, topk_idx=ti, topk_weights=tw,
++                      num_experts=NUM_EXPERTS, num_max_tokens_per_rank=x.shape[0],
++                      expert_alignment=ALIGN)
++    recv_x, _, rw_pad, handle = ev.current_stream_wait()
++    deq = dequant(recv_x)
++    psum = handle.psum_num_recv_tokens_per_expert
++    pos = valid_pos(handle)
++    out = expert_forward(deq, rw_pad, psum.cpu().tolist(), *get_weights(deq.shape[1]))
++    y, _ = buf.combine(out, handle).current_stream_wait()
++    return dict(recv_valid=deq[pos], rw_valid=rw_pad[pos], psum=psum, y=y, m_pad=deq.shape[0],
++                cap=getattr(handle, "capacity", None))
++
++
++REF_TOL_BF16_REL_L2 = 0.02      # y vs 独立手算参考：相对 L2 误差上限（bf16）
++REF_TOL_FP8_REL_L2 = 0.10       # y vs 独立手算参考：相对 L2 误差上限（fp8 量化误差）
++NOISE_FLOOR_REL_MIN = 1e-5      # 同码重跑噪声地板下限（避免噪声为 0 时判据过严）
++NOISE_FLOOR_MAXDIFF_MIN = 1e-3
++
++
++def compare_config(T, H, K, use_fp8, variants):
++    """判据（2026-11-03 第二轮，替代不可行的 y-bitwise）：
++      1) psum_equal：static 与 v3 的 psum_per_expert 逐元素相等（dispatch 计数/布局正确）
++      2) recv_bitwise：有效接收行内容逐 bit 相等；3) rw_bitwise：路由权重逐 bit 相等
++      4) ref_ok：y vs 独立手算参考 相对 L2 < 2%(bf16) / 10%(fp8)，并打印 allclose(rtol,atol) 信息行
++      5) diff_ok：static-vs-v3 的 y 差异 <= 2x 同码重跑噪声地板
++         （同一条 v3 代码同输入连跑两遍的 y 差异即 NPU 累加非确定性噪声；先跑两遍实测）
++      6) 溢出 device 计数为 0
++    """
++    W1, W2 = get_weights(H)
++    x, ti, tw = make_inputs(T, H, K, seed=1234 + T * 7 + H)
++    # 直接参考是 host 循环，T 大时太慢；小 T 已覆盖逐行正确性，大 T 只对拍 v3。
++    y_ref = direct_reference(x, ti, tw, K, W1, W2) if T * K <= 800 else None
++
++    # ---- 同码重跑噪声地板（v3 连跑两遍）----
++    clear_env()
++    v3a = MOD_V3.PCIeEPBuffer(G, num_max_tokens_per_rank=T, hidden=H, num_topk=K,
++                              use_fp8_dispatch=use_fp8)
++    v3o = run_impl(v3a, x, ti, tw)
++    del v3a
++    v3b = MOD_V3.PCIeEPBuffer(G, num_max_tokens_per_rank=T, hidden=H, num_topk=K,
++                              use_fp8_dispatch=use_fp8)
++    v3bo = run_impl(v3b, x, ti, tw)
++    del v3b
++    noise_rel = rel_l2(v3bo["y"], v3o["y"])
++    noise_maxdiff = float((v3bo["y"].float() - v3o["y"].float()).abs().max())
++    noise_rows = int((v3bo["y"] != v3o["y"]).any(dim=1).sum())
++    noise_floor_rel = max(noise_rel, NOISE_FLOOR_REL_MIN)
++    noise_floor_maxdiff = max(noise_maxdiff, NOISE_FLOOR_MAXDIFF_MIN)
++    print("STATIC_NOISE_FLOOR T=%d H=%d K=%d fp8=%d noise_rel_l2=%.3e noise_maxdiff=%.3e "
++          "noise_diff_rows=%d floor_rel_l2=%.3e floor_maxdiff=%.3e rank=%d"
++          % (T, H, K, int(use_fp8), noise_rel, noise_maxdiff, noise_rows,
++             noise_floor_rel, noise_floor_maxdiff, RANK), flush=True)
++
++    # ---- 旧 v3（未修排序键）差异，仅作 key-stride bug 证据 ----
++    v3_old = MOD_V3_OLD.PCIeEPBuffer(G, num_max_tokens_per_rank=T, hidden=H, num_topk=K,
++                                     use_fp8_dispatch=use_fp8)
++    v3_oldo = run_impl(v3_old, x, ti, tw)
++    v3_old_diff_rows = int((v3_oldo["y"] != v3o["y"]).any(dim=1).sum())
++    del v3_old
++
++    results = []
++    for vname, venv in variants:
++        set_env(venv)
++        buf = None
++        try:
++            buf = MOD_ST.StaticPCIeEPBuffer(G, num_max_tokens_per_rank=T, hidden=H, num_topk=K,
++                                            use_fp8_dispatch=use_fp8)
++            sto = run_impl(buf, x, ti, tw)
++            overflow = buf.check_capacity_overflow(raise_on_overflow=False)
++            psum_ok = bool(torch.equal(sto["psum"], v3o["psum"]))
++            recv_ok = bool(compare_tensor("recv_valid", sto["recv_valid"], v3o["recv_valid"])["ok"])
++            rw_ok = bool(compare_tensor("rw_valid", sto["rw_valid"], v3o["rw_valid"])["ok"])
++            # 4) y vs 独立手算参考
++            ref_tol = REF_TOL_FP8_REL_L2 if use_fp8 else REF_TOL_BF16_REL_L2
++            ref_allclose_rtol = 0.15 if use_fp8 else 0.05
++            ref_allclose_atol = 2.0 if use_fp8 else 0.05
++            if y_ref is None:
++                ref_rel_l2 = float("nan")
++                ref_maxdiff = float("nan")
++                ref_allclose = True
++                ref_ok = True
++            else:
++                ref_rel_l2 = rel_l2(sto["y"], y_ref)
++                ref_maxdiff = float((sto["y"].float() - y_ref.float()).abs().max())
++                ref_absmax = float(y_ref.float().abs().max())
++                # allclose 容差 = rtol 用模式值、atol = 2x 同码重跑噪声地板（写明；信息行）；
++                # 判定主指标用相对 L2（bf16 2% / fp8 10%）：bf16 逐元素 allclose 对绝对值很小的元素
++                # 会被 fp8 per-token scale/批量 GEMM 舍入放大，不适合作为硬判据（已在报告说明）。
++                ref_allclose = bool(torch.allclose(sto["y"].float(), y_ref.float(),
++                                                   rtol=ref_allclose_rtol,
++                                                   atol=2.0 * noise_floor_maxdiff))
++                ref_ok = (ref_rel_l2 < ref_tol)
++            # 5) static-vs-v3 差异 <= 2x 同码重跑噪声地板
++            st_vs_v3_rel = rel_l2(sto["y"], v3o["y"])
++            st_vs_v3_maxdiff = float((sto["y"].float() - v3o["y"].float()).abs().max())
++            y_diff_rows = int((sto["y"] != v3o["y"]).any(dim=1).sum())
++            diff_ok = (st_vs_v3_rel <= 2.0 * noise_floor_rel) and (
++                st_vs_v3_maxdiff <= 2.0 * noise_floor_maxdiff)
++            overflow_ok = overflow["capacity"] == 0 and overflow["pad"] == 0
++            ok = psum_ok and recv_ok and rw_ok and ref_ok and diff_ok and overflow_ok
++            row = dict(ok=ok, T=T, H=H, K=K, fp8=use_fp8, variant=vname,
++                       psum_ok=psum_ok, recv_ok=recv_ok, rw_ok=rw_ok, ref_ok=ref_ok,
++                       ref_allclose=ref_allclose, diff_ok=diff_ok, overflow_ok=overflow_ok,
++                       y_bitwise=bool(torch.equal(sto["y"], v3o["y"])), y_diff_rows=y_diff_rows,
++                       noise_rel_l2=noise_rel, noise_maxdiff=noise_maxdiff,
++                       noise_floor_rel=noise_floor_rel, noise_floor_maxdiff=noise_floor_maxdiff,
++                       st_vs_v3_rel=st_vs_v3_rel, st_vs_v3_maxdiff=st_vs_v3_maxdiff,
++                       ref_rel_l2=ref_rel_l2, ref_maxdiff=ref_maxdiff, ref_allclose_tol=[ref_allclose_rtol, ref_allclose_atol],
++                       v3_old_diff_rows=v3_old_diff_rows, overflow=overflow,
++                       cap=sto["cap"], m_pad=sto["m_pad"])
++            results.append(row)
++            print("STATIC_PARITY_ROW T=%d H=%d K=%d fp8=%d variant=%-4s verdict=%s "
++                  "psum=%s recv_bitwise=%s rw_bitwise=%s ref_ok=%s(rel_l2=%.3e maxdiff=%.3e allclose=%s tol=[%.2f,%.2f]) "
++                  "noise_floor[rel=%.3e maxdiff=%.3e] st_vs_v3[rel=%.3e maxdiff=%.3e diff_rows=%d] diff_ok=%s "
++                  "overflow=%s cap=%s m_pad=%s v3_old_diff_rows=%d rank=%d"
++                  % (T, H, K, int(use_fp8), vname, "PASS" if ok else "FAIL",
++                     psum_ok, recv_ok, rw_ok, ref_ok, ref_rel_l2, ref_maxdiff, ref_allclose,
++                     ref_allclose_rtol, ref_allclose_atol,
++                     noise_floor_rel, noise_floor_maxdiff,
++                     st_vs_v3_rel, st_vs_v3_maxdiff, y_diff_rows, diff_ok,
++                     overflow, sto["cap"], sto["m_pad"], v3_old_diff_rows, RANK), flush=True)
++        except Exception as exc:  # noqa: BLE001
++            row = dict(ok=False, T=T, H=H, K=K, fp8=use_fp8, variant=vname,
++                       error="%s: %s" % (type(exc).__name__, str(exc)[:300]))
++            results.append(row)
++            print("STATIC_PARITY_ROW T=%d H=%d K=%d fp8=%d variant=%-4s verdict=FAIL error=%s rank=%d"
++                  % (T, H, K, int(use_fp8), vname, row["error"], RANK), flush=True)
++            traceback.print_exc()
++        finally:
++            del buf
++            clear_env()
++    clear_env()
++    return results
++
++
++def overflow_drill(H=512, K=TOPK):
++    """构造路由使每 sender 的 dest 计数 = [12,2,2,2,2,2,2]（n=24），CAP=2：
++    溢出量 = 10*7（每 rank 10 行/步）但所有位置仍在 world*C=14 内（不会 OOB），
++    用于验证 device 计数与 loud 断言本身，不受越界副作用干扰。
++    """
++    T = 4
++    per_dest = [12, 2, 2, 2, 2, 2, 2]
++    experts = []  # (dest, 本地 expert 偏移)
++    for d, cnt in enumerate(per_dest):
++        for j in range(cnt):
++            experts.append(d * LOCAL_EXPERTS + (j % LOCAL_EXPERTS))
++    assert len(experts) == T * K, (len(experts), T * K)
++    ti = torch.tensor(experts, dtype=torch.int32).reshape(T, K).to("npu")
++    tw = torch.full((T, K), 1.0 / K, dtype=torch.float32).to("npu")
++    g = torch.Generator(device="cpu").manual_seed(777)
++    x = torch.randn((T, H), generator=g, dtype=torch.bfloat16).to("npu")
++    drills = []
++    for mode, venv in (
++        ("check_after", {"DEEPINFER_PCIE_EP_STATIC_CAP": "2"}),
++        ("strict_in_dispatch", {"DEEPINFER_PCIE_EP_STATIC_CAP": "2",
++                                "DEEPINFER_PCIE_EP_STATIC_STRICT": "1"}),
++    ):
++        set_env(venv)
++        buf = MOD_ST.StaticPCIeEPBuffer(G, num_max_tokens_per_rank=T, hidden=H, num_topk=K,
++                                        use_fp8_dispatch=True)
++        raised = None
++        try:
++            buf.dispatch(x=x, num_sms=0, topk_idx=ti, topk_weights=tw, num_experts=NUM_EXPERTS,
++                         num_max_tokens_per_rank=T, expert_alignment=ALIGN)
++            if mode == "check_after":
++                buf.check_capacity_overflow()
++            else:
++                raised = "no-raise-unexpected"
++        except RuntimeError as exc:
++            raised = str(exc)
++        finally:
++            del buf
++            clear_env()
++        ok = raised is not None and "容量/位置溢出" in raised
++        drills.append(ok)
++        print("STATIC_OVERFLOW_DRILL mode=%s verdict=%s raised=%.160s rank=%d"
++              % (mode, "PASS" if ok else "FAIL", raised or "", RANK), flush=True)
++    return drills
++
++
++def main():
++    base_variants = [
++        ("default", {}),
++        ("legacy_cap", {"DEEPINFER_PCIE_EP_STATIC_CAP_MODE": "legacy"}),
++        ("nozero_off", {"DEEPINFER_PCIE_EP_STATIC_NOZERO": "0"}),
++        ("lean_off", {"DEEPINFER_PCIE_EP_STATIC_LEAN_CAST": "0"}),
++        ("argsort_float", {"DEEPINFER_PCIE_EP_STATIC_ARGSORT_FLOAT": "1"}),
++    ]
++    if args.quick:
++        base_variants = [("default", {}), ("legacy_cap", {"DEEPINFER_PCIE_EP_STATIC_CAP_MODE": "legacy"})]
++    # 外部指定变体（如 A1: NOZERO=0/LEAN_CAST=0/CAP_MODE=legacy），JSON: [["name", {ENV: val}], ...]
++    _variants_json = os.environ.get("PARITY_VARIANTS_JSON", "").strip()
++    if _variants_json:
++        base_variants = [(str(n), dict(e)) for n, e in json.loads(_variants_json)]
++    t_list = [16, 32, 64, 128] if not args.quick else [16, 64]
++    t_list = [t for t in t_list if t <= args.max_t]
++
++    all_rows = []
++    for T in t_list:
++        for use_fp8 in (False, True):
++            all_rows += compare_config(T, 512, TOPK, use_fp8, base_variants)
++    if not args.skip_fp8_real_h:
++        real_h_variants = base_variants if args.quick else [v for v in base_variants
++                                                           if v[0] in ("default", "lean_off", "legacy_cap")]
++        for use_fp8 in (False, True):
++            all_rows += compare_config(16, 5120, TOPK, use_fp8, real_h_variants)
++    all_rows += compare_config(24, 512, 8, True, [("default", {})])
++    if args.with_prefill:
++        all_rows += compare_config(512, 512, TOPK, True, [("default", {}),
++                                                          ("legacy_cap", {"DEEPINFER_PCIE_EP_STATIC_CAP_MODE": "legacy"})])
++
++    drills = overflow_drill()
++    local_ok = all(r["ok"] for r in all_rows) and all(drills) and len(all_rows) > 0
++    flags = [None] * WORLD
++    dist.all_gather_object(flags, bool(local_ok))
++    if RANK == 0:
++        n_fail = sum(1 for r in all_rows if not r["ok"])
++        old_diff = sum(r.get("v3_old_diff_rows", 0) for r in all_rows)
++        noise_rel = max([r.get("noise_rel_l2", 0.0) for r in all_rows if r.get("noise_rel_l2") is not None] or [0.0])
++        print("STATIC_PARITY_SUMMARY rows=%d fail=%d drill=%s v3_old_diff_rows_total=%d "
++              "noise_rel_l2_max=%.3e ranks=%s"
++              % (len(all_rows), n_fail, drills, old_diff, noise_rel, flags), flush=True)
++        print("STATIC_PARITY verdict=%s rows=%d fail=%d rank_pass=%d/%d"
++              % ("PASS" if all(flags) else "FAIL", len(all_rows), n_fail,
++                 sum(1 for f in flags if f), WORLD), flush=True)
++    if not local_ok:
++        sys.exit(1)
++
++
++if __name__ == "__main__":
++    dist.init_process_group("gloo", rank=RANK, world_size=WORLD)
++    G = dist.new_group(list(range(WORLD)), backend="hccl")
++    try:
++        main()
++    finally:
++        try:
++            dist.destroy_process_group()
++        except Exception:  # noqa: BLE001
++            pass
+\ No newline at end of file

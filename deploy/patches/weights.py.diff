@@ -1,0 +1,95 @@
+--- /home/mch/dev/handoff-patches/weights.py.orig	2026-10-31 23:28:55.388760421 +0800
++++ /home/mch/dev/DeepInfer/deepinfer/hugging_face/weights.py	2026-10-31 23:28:55.392760421 +0800
+@@ -34,6 +34,7 @@
+ from deepinfer.hugging_face.names import hf_layer_module_prefix, hf_to_model, resolve_hf_name, scale_name
+ from deepinfer.hugging_face.parameters import model_params, set_ue8m0_sf
+ from deepinfer.logger import init_logger
++from deepinfer.npu_memcpy import copy_into, fill_, to_device
+ 
+ logger = init_logger(__name__)
+ 
+@@ -237,12 +238,18 @@
+             filled += n
+         with torch.device("cpu"):
+             tensor = torch.frombuffer(data, dtype=dtype).reshape(shape)
+-        return tensor.to(device=device)
++        return to_device(tensor, device)
+ 
+     def read_concat(self, names: Iterable[str], device: torch.device) -> torch.Tensor:
+-        """Read one tensor or concatenate multiple tensors along dim 0."""
+-        parts = [self.read(name, device) for name in names]
+-        return parts[0] if len(parts) == 1 else torch.cat(parts, dim=0)
++        """Read one tensor or concatenate multiple tensors along dim 0.
++
++        The concatenation stays on the host: device-side ``torch.cat`` is an
++        aclnn operator and is unavailable here (see ``npu_memcpy``), so the
++        merged tensor is moved with a single ACL copy instead.
++        """
++        parts = [self.read(name, torch.device("cpu")) for name in names]
++        tensor = parts[0] if len(parts) == 1 else torch.cat(parts, dim=0)
++        return to_device(tensor, device)
+ 
+ 
+ def _local_expert_ids(model: Any, params: dict[str, torch.nn.Parameter]) -> dict[str, tuple[int, ...]]:
+@@ -311,16 +318,16 @@
+         with _TensorReader(hf_dir, index) as reader:
+             for local, expert in enumerate(ids):
+                 names = per_expert[expert]
+-                weight = reader.read_concat(names, param.device)
+-                scale = reader.read_concat((scale_name(name) for name in names), param.device)
++                weight = reader.read_concat(names, torch.device("cpu"))
++                scale = reader.read_concat((scale_name(name) for name in names), torch.device("cpu"))
+                 want = tuple(param.data[local].shape)
+                 assert tuple(weight.shape) == want, f"{model_name}[{local}]: HF weight {tuple(weight.shape)} != runtime {want}"
+                 assert scale.dtype == torch.float8_e8m0fnu, f"{model_name}: expected UE8M0 scale, got {scale.dtype}"
+                 packed_sf = scale.view(param.sf.dtype)
+                 want_sf = tuple(param.sf[local].shape)
+                 assert tuple(packed_sf.shape) == want_sf, f"{model_name}[{local}]: incompatible HF scale"
+-                param.data[local].copy_(weight)
+-                param.sf[local].copy_(packed_sf)
++                copy_into(param.data[local], weight)
++                copy_into(param.sf[local], packed_sf)
+                 experts_loaded += 1
+         param.mxfp4 = True  # expert sf is already packed ue8m0, so the generic FP8 scale conversion must be skipped
+         params_loaded += 1
+@@ -371,15 +378,15 @@
+                 stop = min(start + rows_per_chunk, valid_rows)
+                 source = row_start + start
+                 weight = weight_view[source : source + (stop - start)]
+-                param.data[start:stop].copy_(weight)
+-                # Transfer compact E8M0 bytes, then decode on the scale's device.
+-                # Keep the global table slice itself on CPU to bound staging.
+-                sf = _ue8m0_to_fp32(scale_view[source : source + (stop - start)].to(device=param.sf.device))
+-                param.sf.data[start:stop].copy_(sf)
++                # Decode the compact E8M0 bytes on the host, then copy both slices in:
++                # device-side casts/ldexp are aclnn operators on this CANN build.
++                sf = _ue8m0_to_fp32(scale_view[source : source + (stop - start)])
++                copy_into(param.data[start:stop], weight)
++                copy_into(param.sf.data[start:stop], sf)
+             if valid_rows < param.data.shape[0]:
+                 # HF does not store alignment rows; empty destinations need both.
+-                param.data[valid_rows:].zero_()
+-                param.sf.data[valid_rows:].fill_(1)
++                fill_(param.data[valid_rows:], 0)
++                fill_(param.sf.data[valid_rows:], 1)
+         rows_loaded += valid_rows
+         tables_loaded += 1
+ 
+@@ -411,13 +418,13 @@
+             assert not getattr(param, "is_engram", False) and not getattr(param, "mxfp4", False), (
+                 f"{model_name}: the ordinary loading path does not support Engram or MXFP4 expert parameters"
+             )
+-            weight = reader.read_concat(names, param.device)
++            weight = reader.read_concat(names, torch.device("cpu"))
+             if tuple(weight.shape) != tuple(param.data.shape):
+                 raise ValueError(f"{model_name}: HF shape {tuple(weight.shape)} != model shape {tuple(param.data.shape)}")
+-            param.data.copy_(weight)
++            copy_into(param.data, weight)
+             if param.data.element_size() == 1:
+-                sf = reader.read_concat((scale_name(name) for name in names), param.device)
+-                param.sf = _ue8m0_to_fp32(sf).contiguous()
++                sf = reader.read_concat((scale_name(name) for name in names), torch.device("cpu"))
++                param.sf = to_device(_ue8m0_to_fp32(sf).contiguous(), param.device)
+                 fp8_params.append(param)
+                 del sf
+             del weight

@@ -1,0 +1,104 @@
+{
+ "generated_at": "2026-11-03 10:29:18 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "eager_static_real",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "1",
+ "ep_static_env": "1",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K with K=64",
+  "prefill_tok_s": "NOT MEASURED for eager arm (jitter-dominated)",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 2,
+  "K": 64,
+  "long_tokens": 200,
+  "eplb": "disabled for steady-state measurement"
+ },
+ "config": {
+  "ep": 7,
+  "batch": 512,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "1",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+ },
+ "ladder": [
+  {
+   "N": 4,
+   "prefill_tok_s_per_rank": null,
+   "prefill_tok_s_agg7": null,
+   "decode_step_s": 0.126334,
+   "decode_step_ms": 126.334,
+   "decode_tok_s_per_gpu": 31.662,
+   "decode_tok_s_agg7": 221.63,
+   "decode_tok_s_per_user": 7.916,
+   "ttft_batch_ms": null,
+   "ttft_est_ms": null,
+   "harness_fixed_overhead_ms": 4574.58,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     0.7553,
+     8.8445
+    ],
+    "long_out1_s": [
+     9.4979,
+     9.4981
+    ],
+    "short_out1plusK_s": [
+     16.9299,
+     8.855
+    ]
+   },
+   "prefill_measured": false,
+   "ttft_measured": false,
+   "eager_estimator": "K=64 long-margin (fixed engine overhead ~9s/jitter cancelled by /K)"
+  },
+  {
+   "N": 16,
+   "prefill_tok_s_per_rank": null,
+   "prefill_tok_s_agg7": null,
+   "decode_step_s": 0.127498,
+   "decode_step_ms": 127.498,
+   "decode_tok_s_per_gpu": 125.492,
+   "decode_tok_s_agg7": 878.44,
+   "decode_tok_s_per_user": 7.843,
+   "ttft_batch_ms": null,
+   "ttft_est_ms": null,
+   "harness_fixed_overhead_ms": 4506.49,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     0.7602,
+     8.8159
+    ],
+    "long_out1_s": [
+     12.214,
+     12.016
+    ],
+    "short_out1plusK_s": [
+     16.9758,
+     8.8913
+    ]
+   },
+   "prefill_measured": false,
+   "ttft_measured": false,
+   "eager_estimator": "K=64 long-margin (fixed engine overhead ~9s/jitter cancelled by /K)"
+  }
+ ],
+ "updated_at": "2026-11-03 10:32:19 +0800",
+ "note": "eager-static 对照：decode 每步用 K=64 长边际估计（每 generate 约 9s 固定占位开销，K=16 差分会被抖动淹没）；prefill/TTFT 在 eager 模式下同被固定开销抖动污染，标记未测，不入表。",
+ "rows": 2
+}

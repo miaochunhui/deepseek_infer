@@ -1,0 +1,103 @@
+{
+ "verdict": "PASS",
+ "ranks": 7,
+ "rank_flags": [
+  1,
+  1,
+  1,
+  1,
+  1,
+  1,
+  1
+ ],
+ "elapsed_s": 1.25,
+ "cases": [
+  {
+   "name": "fp8_t16",
+   "tokens": 16,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_t32",
+   "tokens": 32,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_t4_no_tma_sf",
+   "tokens": 4,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_route_chain",
+   "tokens": 16,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_forced_overflow",
+   "tokens": 2,
+   "layers": 2,
+   "entries": [
+    256,
+    256
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "bf16_t8",
+   "tokens": 8,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "all_invalid_t8",
+   "tokens": 8,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  }
+ ],
+ "graph_enabled": false,
+ "host_fetch": "oracle",
+ "device_fetch": "fetch_graph_safe"
+}
