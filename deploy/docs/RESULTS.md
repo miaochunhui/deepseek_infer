@@ -1,3 +1,6 @@
+> WARNING 更正（2026-11-04）：v13 数据不可引用（decode 容量溢出态），以 v13.1 重测为准。
+> 详见根目录 CORRECTION-20261104-v13-capacity-overflow.md。
+
 # RESULTS —— round3（v9 数据口径）实测结果
 
 > 来源：`benchmarks/` 下 JSON（sha256 见根 `MANIFEST.json`）；口径与已知限制见 `GRAPHSAFE.md`。

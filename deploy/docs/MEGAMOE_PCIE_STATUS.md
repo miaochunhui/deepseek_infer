@@ -79,3 +79,8 @@
 
 - N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；N=32 prefill 1294.2 tok/s/rank、decode 435.8 tok/s/GPU。
 - 口径：prefill 动态 per-peer count + invalid 行均衡；decode stat 容量 6σ+16；loud 安全网；环境档 refbench；5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。与 v11 差异：v11 为容量溢出态（prefill 99.8%/decode 1.2% dispatch 溢出），其数字仅历史/不可引用；v13 为修复后安全容量数据，可引用。
+
+## EPLB/容量研究暂停（2026-11-04）
+
+- guard 证实 v13 生产配置 decode 存在真实容量溢出（cap_diag NONCAP n=192 C=73 slack 21；guard_prod 累计溢出 29）。v13 数字不可引用。
+- v13.1（安全容量 C=n）重测因设备 FlashMLA 图捕获故障（ACLRT 107027）暂缓；EPLB/容量研究暂停，待设备恢复后先 smoke（overflow=0、graph 7/7）再重测。

@@ -29,3 +29,8 @@
 
 - metrics_graph_sweep.json = v13 正式发布 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned，sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e，partial=false）——安全容量正确数据，可引用。
 - metrics_graph_sweep_v11_17pt_evidence.json = v11 17 点历史扫描（仅证据，不可引用；容量溢出态）。
+
+## v13 数据失效（2026-11-04 更正）
+
+- metrics_graph_sweep.json（v13 5 点）与全部 v13 性能数字：INVALID / 不可引用（decode 容量溢出态；见根目录 CORRECTION-20261104-v13-capacity-overflow.md）。
+- 保留为证据，不删除；v13.1 安全容量 C=n 重测数据到件后替换。

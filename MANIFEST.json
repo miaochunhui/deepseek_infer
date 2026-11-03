@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 22:41:47 +0800",
+ "generated_at": "2026-11-04 01:44:01 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -261,8 +261,13 @@
   },
   {
    "path": "CORRECTION-20261103-capacity-overflow.md",
-   "sha256": "552552189fa4e241f3956d88acf26a3289914ebb283c555e1bbe99127fa88420",
-   "bytes": 4947
+   "sha256": "417d905c17da83c069399d68ed2e7f55c7aa4fe07afbdf1240e0d53e8fd316d5",
+   "bytes": 5015
+  },
+  {
+   "path": "CORRECTION-20261104-v13-capacity-overflow.md",
+   "sha256": "bd5fc57daf20d8f8071cd901396e46d9187693792d8d31db80f7b6e5835a1670",
+   "bytes": 2637
   },
   {
    "path": "LICENSE-NOTES.md",
@@ -271,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "88c2c2be5cb391527982a753857a750bc3a4c0d9e4a6b51f94f68b56bdfe5547",
-   "bytes": 6731
+   "sha256": "5ad8ae7eccc744bef67ef91e403390def213148eecf159e7f7f176edeeb8a75e",
+   "bytes": 6957
   },
   {
    "path": "deploy/README.md",
@@ -406,18 +411,18 @@
   },
   {
    "path": "deploy/docs/MEGAMOE_PCIE_STATUS.md",
-   "sha256": "b65ab0e8ba1ee489783f43797c4859cb8b224155bb8b49b9a4f190418934764d",
-   "bytes": 7112
+   "sha256": "b7eeed91d3304032020cc0d4f73050d6bc468528adb54b92edd130766d2963d9",
+   "bytes": 7509
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "c496f9fb211ec2b064be5f9bddf474f0bf01d6881567cc8fdcaac54124bb1b99",
-   "bytes": 2590
+   "sha256": "7f00e0c05419747c204fce328f349f3313cdcc06a208f2bf7852ff40c7dd1d96",
+   "bytes": 2771
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "4efcab21ebcf15f3d832e6f8633a3c13ab1990cf705f6be93ac4e38f698a5472",
-   "bytes": 2576
+   "sha256": "eee3b15fc7374aaed67fae1dd1018afcfe7e97b37366e17e83aed9dd008c60a2",
+   "bytes": 2757
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -561,8 +566,8 @@
   },
   {
    "path": "benchmarks/NOTES.md",
-   "sha256": "a741dfef91b8476936ef0fbc725d8c0a6740aa06476c33665743e81283573eb5",
-   "bytes": 2226
+   "sha256": "5bb365e191b0d729fbd17b3be91fd93f421d08fd687c1cd2eacbff03fb156ba5",
+   "bytes": 2541
   },
   {
    "path": "benchmarks/metrics_eager_static_real.json",
@@ -665,7 +670,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 84,
+ "file_count": 85,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -751,7 +756,7 @@
   "note": "P1 已验证事实 + P2 最终负结果；不含未验证性能数字。"
  },
  "v13": {
-  "status": "released",
+  "status": "INVALID (decode capacity overflow; do not cite)",
   "sweep_file": "benchmarks/metrics_graph_sweep.json",
   "sweep_sha256": "a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e",
   "points": 5,
@@ -776,7 +781,8 @@
   },
   "safe_capacity": "prefill 动态 per-peer + invalid 行均衡；decode stat 6σ+16；loud 安全网；环境档 refbench",
   "v11_evidence": "benchmarks/metrics_graph_sweep_v11_17pt_evidence.json",
-  "note": "v13 安全容量正确数据可引用；v11 数字历史/不可引用。"
+  "note": "v13 数据保留为证据，不可引用；v13.1 C=n 重测后取代。",
+  "invalid_reason": "guard_prod STATIC_EP_OVERFLOW capacity 29; cap_diag NONCAP n=192 C=73 slack 21"
  },
  "v13_static_ep_safe": {
   "deployed_md5": "33aa04d849295847c91aa52d10119302",
@@ -796,5 +802,29 @@
   },
   "rollback": "restore handoff-patches/static_safe_bak/pcie_ep_static.py.prod_before_v13adopt (md5 af6d5723)",
   "doc": "deploy/docs/V13_STATIC_EP_SAFE.md"
+ },
+ "corrections": [
+  {
+   "file": "CORRECTION-20261103-capacity-overflow.md",
+   "status": "SUPERSEDED",
+   "superseded_by": "CORRECTION-20261104-v13-capacity-overflow.md"
+  },
+  {
+   "file": "CORRECTION-20261104-v13-capacity-overflow.md",
+   "status": "ACTIVE",
+   "safe_to_cite": "none (v6 historical only; v13 invalid)",
+   "v131_status": "pending (device FlashMLA ACLRT 107027; V131_GRAPH=0)"
+  }
+ ],
+ "correction_20261104": {
+  "file": "CORRECTION-20261104-v13-capacity-overflow.md",
+  "status": "ACTIVE",
+  "safe_to_cite": "none (v6 historical only; v13 invalid)",
+  "evidence": {
+   "cap_diag": "bench-noub/megamoe-pcie/p4/cap_diag/diag.log (STATIC_CAP_NONCAP n=192 C=73 slack=21)",
+   "guard_prod": "bench-noub/megamoe-pcie/p4/guard_prod/guard.log (STATIC_EP_OVERFLOW capacity 28/29, loud abort)",
+   "v131_measure2": "bench-noub/megamoe-pcie/p4/v131_measure2/v131b.log (ACLRT 107027 FlashMLA capture failed; V131_GRAPH=0)"
+  },
+  "v131": "pending (safe capacity C=n retest after device recovery)"
  }
 }

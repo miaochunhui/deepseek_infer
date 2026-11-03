@@ -4,12 +4,13 @@
 ---
 correction_id: 2026-11-03-capacity-overflow
 status: SUPERSEDED
-safe_to_cite: v13_only (v11 remains non-citable)
+superseded_by: CORRECTION-20261104-v13-capacity-overflow.md
+safe_to_cite: none (v13 invalid; see 2026-11-04 correction)
 v13_update_status: applied
 auto_update: deploy/scripts/update_v13_benchmarks.py --repo . --sweep <v13_sweep.json> --apply
 checklist: deploy/docs/V13_UPDATE_CHECKLIST.md
 ---
-CORRECTION_STATUS: superseded (v13 released)
+CORRECTION_STATUS: superseded-by-20261104
 <!-- CORRECTION-STATUS-END -->
 
 
