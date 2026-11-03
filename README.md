@@ -1,5 +1,4 @@
-> ⚠️ **更正（2026-11-03）：本仓 v11 基准数字在容量溢出态测得，不可引用；以修复后重测（v12）为准。**
-> 详见根目录 `CORRECTION-20261103-capacity-overflow.md`。
+> ✅ v13 已正式发布（2026-11-03）：v13 为安全容量正确数据，可引用；v11 数字为容量溢出态历史数据，不可引用（见 CORRECTION 文档）。
 
 # DeepSeek-V4.1-Flash × 7×昇腾950PR（PCIe，无 UB）· EP7 回退推理 · Graph-safe
 
@@ -88,7 +87,7 @@ benchmarks/  # 小而可复现的最终 JSON/报告（大日志在 3FS，见 ben
 ## 在线页面
 
 - 开源项目索引：https://docs.ai4everyone.top/projects/opensource/
-- ~~在线页 v11 数字（已作废，不可引用；见 CORRECTION-20261103-capacity-overflow.md）~~ 原始记录（仅证据）：17 点 sweep，与仓内 \`benchmarks/metrics_graph_sweep.json\` 同源 sha \`92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd\`）：N=16 prefill **1584.1 tok/s/rank**、decode **283.4 tok/s/GPU**（17.71 tok/s/user）、TTFT_est **1016 ms**、缓存 N/A。
+- 在线页 v13（正式发布；同源 sha a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e）：N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；5 点典型工况（N=1,4,8,16,32），安全容量口径见 deploy/docs/RESULTS.md。
 - 昇腾 950PR · DeepSeek-V4.1-Flash 推理部署（面向用户）：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
 - 面向开发者版：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-v1.html
 

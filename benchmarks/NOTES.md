@@ -24,3 +24,8 @@
 大件（119MB raw evidence、完整日志、handoff 备份）在内部 3FS：
 `/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/`（manifest.json + SHA256SUMS 可追溯）；
 需要时按 `raw/manifest.json` 的条目核对 sha256 后取用。
+
+## v13 正式发布（2026-11-03）
+
+- metrics_graph_sweep.json = v13 正式发布 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned，sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e，partial=false）——安全容量正确数据，可引用。
+- metrics_graph_sweep_v11_17pt_evidence.json = v11 17 点历史扫描（仅证据，不可引用；容量溢出态）。

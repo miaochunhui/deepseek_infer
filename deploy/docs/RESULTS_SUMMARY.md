@@ -1,5 +1,4 @@
-> ⚠️ **更正（2026-11-03）：本仓 v11 基准数字在容量溢出态测得，不可引用；以修复后重测（v12）为准。**
-> 详见根目录 `CORRECTION-20261103-capacity-overflow.md`。
+> ✅ v13 已正式发布（2026-11-03）：v13 为安全容量正确数据，可引用；v11 数字为容量溢出态历史数据，不可引用。
 
 # RESULTS SUMMARY（一页）
 
@@ -11,6 +10,13 @@
 - **已知限制**：N=64 capture HCCL 250s 超时；e2e token 对比 inconclusive；7 卡 PCIe 特定机型。
 - **复现**：`deploy/docs/RESULTS.md` + `deploy/scripts/`；原始日志/证据在内部 3FS（指针见 `benchmarks/NOTES.md`）。
 - **在线页面**：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
+
+## v13（正式发布，安全容量正确数据，当前口径）
+
+- 数据：benchmarks/metrics_graph_sweep.json（v13；sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e；5 点典型工况，variant=5pt_bucket_aligned；partial=false）。
+- N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；缓存 N/A。
+- N=32 prefill 1294.2 tok/s/rank、decode 435.8 tok/s/GPU。
+- 口径：prefill 动态 per-peer count + invalid 行均衡；decode stat 容量 6σ+16；loud 安全网；环境档 refbench；5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。与 v11 差异：v11 为容量溢出态（prefill 99.8%/decode 1.2% dispatch 溢出），其数字仅历史/不可引用；v13 为修复后安全容量数据，可引用。
 
 ## v11 sweep（17 点，与在线页同一份 JSON）——⚠️ 已作废，数字不可引用（容量溢出态）
 

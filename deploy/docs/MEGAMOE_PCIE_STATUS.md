@@ -1,6 +1,6 @@
 # MegaMoE-PCIe 状态（P1/P2 可行性，2026-11-03）
 
-> **STATUS: PRE-V13 / 待数据**。本页只记录**已验证事实**，不含未验证性能数字；v13 修复与模型级验证前不构成性能宣称。
+> **STATUS: V13 / 已发布（安全容量正确数据）**。本页只记录**已验证事实**，不含未验证性能数字；v13 修复与模型级验证前不构成性能宣称。
 > 关联：根目录 `CORRECTION-20261103-capacity-overflow.md`（容量溢出事件）、`ADOPTED_ENV.md`（当前 graph-safe 主线）。
 
 ## P1 —— 28 核单卡：设备可运行 + 数值一致（PASS）
@@ -74,3 +74,8 @@
   write 0/3（AICPU SIGSEGV、AIV rc=1 parameter error、AICPU_TS 仅 HcclBuffer）、receive_check 全 0。
   结论：CANN 9.2.1 + 纯 PCIe 公开 API 无法完成单边写+notify 传输层，P2 不启动；P1 交付不受影响。
   3 条 CANN/华为缺口见原文件。
+
+## v13 发布（2026-11-03）
+
+- N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；N=32 prefill 1294.2 tok/s/rank、decode 435.8 tok/s/GPU。
+- 口径：prefill 动态 per-peer count + invalid 行均衡；decode stat 容量 6σ+16；loud 安全网；环境档 refbench；5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。与 v11 差异：v11 为容量溢出态（prefill 99.8%/decode 1.2% dispatch 溢出），其数字仅历史/不可引用；v13 为修复后安全容量数据，可引用。

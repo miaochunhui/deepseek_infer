@@ -3,18 +3,18 @@
 <!-- CORRECTION-STATUS-BEGIN -->
 ---
 correction_id: 2026-11-03-capacity-overflow
-status: ACTIVE
-safe_to_cite: false
-v13_update_status: pending
+status: SUPERSEDED
+safe_to_cite: v13_only (v11 remains non-citable)
+v13_update_status: applied
 auto_update: deploy/scripts/update_v13_benchmarks.py --repo . --sweep <v13_sweep.json> --apply
 checklist: deploy/docs/V13_UPDATE_CHECKLIST.md
 ---
-CORRECTION_STATUS: active
+CORRECTION_STATUS: superseded (v13 released)
 <!-- CORRECTION-STATUS-END -->
 
 
 
-> 状态：**已确认（无 GPU 复核 + 运行时 loud 报错 + CAP_IMPACT 分析）**。本仓 v11 相关性能数字（含
+> 状态：**SUPERSEDED（v13 已发布；v11 数字仅历史/不可引用）。原记录：**已确认（无 GPU 复核 + 运行时 loud 报错 + CAP_IMPACT 分析）**。本仓 v11 相关性能数字（含
 > `metrics_graph_sweep.json` / `RESULTS.md` / `RESULTS_SUMMARY.md` / README 中的 prefill、decode、TTFT 数字）
 > **不可引用**；对外以修复后重测（v12 更正页）为准。
 
@@ -65,3 +65,9 @@ CORRECTION_STATUS: active
 - 诊断日志/事件：`/home/mch/dev/bench-noub/megamoe-pcie/p4/g2f/`（`strict*.log`、`ev_*/`、`capimpact_*.log`）
 - 触发代码：`examples/p4_capimpact_strict.py`（7 rank）；运行时检查：`deepinfer/mega_moe_pcie.py:243`
 - 本仓 v11 数据：`benchmarks/metrics_graph_sweep.json` 等——**仅证据，不作发布**。
+
+## v13 取代记录（2026-11-03 正式发布）
+
+- v13 sweep：benchmarks/metrics_graph_sweep.json，sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e（5 点典型工况，variant=5pt_bucket_aligned，partial=false）。
+- N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；N=32 prefill 1294.2 tok/s/rank、decode 435.8 tok/s/GPU。
+- 口径：prefill 动态 per-peer count + invalid 行均衡；decode stat 容量 6σ+16；loud 安全网；环境档 refbench；5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。与 v11 差异：v11 为容量溢出态（prefill 99.8%/decode 1.2% dispatch 溢出），其数字仅历史/不可引用；v13 为修复后安全容量数据，可引用。
