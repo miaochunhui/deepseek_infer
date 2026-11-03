@@ -1,5 +1,4 @@
-> WARNING 更正（2026-11-04）：v13 数据不可引用（decode 容量溢出态），以 v13.1 重测为准。
-> 详见根目录 CORRECTION-20261104-v13-capacity-overflow.md。
+> v13.1 已正式发布（2026-11-04）：v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数字为容量溢出态历史证据，不可引用。
 
 > ✅ v13 已正式发布（2026-11-03）：v13 为安全容量正确数据，可引用；v11 数字为容量溢出态历史数据，不可引用。
 
@@ -14,7 +13,14 @@
 - **复现**：`deploy/docs/RESULTS.md` + `deploy/scripts/`；原始日志/证据在内部 3FS（指针见 `benchmarks/NOTES.md`）。
 - **在线页面**：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
 
-## v13（正式发布，安全容量正确数据，当前口径）
+## v13.1（正式发布，安全容量 C=n，当前口径）
+
+- 数据：benchmarks/metrics_graph_sweep.json（v13.1；sha256 3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef；5 点典型工况，variant=5pt_bucket_aligned；partial=false）。
+- N=16 prefill 1288.0 tok/s/rank、decode 240.0 tok/s/GPU（15.00 tok/s/user）、TTFT_est 1247 ms；缓存 N/A。
+- N=32 prefill 1290.0 tok/s/rank、decode 300.4 tok/s/GPU。
+- 口径：安全容量 decode C=n（legacy 容量模式）+ prefill 动态 per-peer + 变长 a2a + invalid 行修复 + loud guard （zero overflow）+ 环境档 refbench fast + 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。
+
+## v13（已失效，仅历史证据），安全容量正确数据，当前口径）
 
 - 数据：benchmarks/metrics_graph_sweep.json（v13；sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e；5 点典型工况，variant=5pt_bucket_aligned；partial=false）。
 - N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；缓存 N/A。

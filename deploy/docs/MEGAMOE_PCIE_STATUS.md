@@ -83,4 +83,10 @@
 ## EPLB/容量研究暂停（2026-11-04）
 
 - guard 证实 v13 生产配置 decode 存在真实容量溢出（cap_diag NONCAP n=192 C=73 slack 21；guard_prod 累计溢出 29）。v13 数字不可引用。
-- v13.1（安全容量 C=n）重测因设备 FlashMLA 图捕获故障（ACLRT 107027）暂缓；EPLB/容量研究暂停，待设备恢复后先 smoke（overflow=0、graph 7/7）再重测。
+- v13.1（安全容量 C=n）已于 2026-11-04 发布：zero overflow、graph 7/7；此前 107027 暂缓已解除。EPLB/容量研究暂停，待设备恢复后先 smoke（overflow=0、graph 7/7）再重测。
+
+## v13.1 发布（2026-11-04）
+
+- N=16 prefill 1288.0 tok/s/rank、decode 240.0 tok/s/GPU（15.00 tok/s/user）、TTFT_est 1247 ms；N=32 prefill 1290.0 tok/s/rank、decode 300.4 tok/s/GPU。
+- 口径：安全容量 decode C=n（legacy 容量模式）+ prefill 动态 per-peer + 变长 a2a + invalid 行修复 + loud guard （zero overflow）+ 环境档 refbench fast + 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。
+- EPLB/容量研究恢复条件：v13.1 数据为安全容量 C=n，可引用；后续优化另行立项。

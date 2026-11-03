@@ -1,5 +1,4 @@
-> WARNING 更正（2026-11-04）：v13 数据不可引用（decode 容量溢出态），以 v13.1 重测为准。
-> 详见根目录 CORRECTION-20261104-v13-capacity-overflow.md。
+> v13.1 已正式发布（2026-11-04）：v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数据为容量溢出态历史证据，不可引用。
 
 # RESULTS —— round3（v9 数据口径）实测结果
 
@@ -19,19 +18,21 @@
   decode 回归消除（round2 N16 −9.4% → +8.7%）、N32 接近/达线、prefill 3.2x、TTFT 减半、parity/capture 全 PASS。
 - 正确性：`STATIC_PARITY verdict=PASS rows=7 fail=0 rank_pass=7/7`；溢出 loud drill PASS；capture 7/0。
 
-## Graph sweep（v13 正式发布：5 点典型工况 N=1,4,8,16,32）
+## Graph sweep（v13.1 正式发布：安全容量 C=n，5 点典型工况）
 
 | N | decode tok/s/GPU | decode tok/s/user | prefill tok/s/rank | TTFT_est ms |
 |---|---|---|---|---|
-| 1 | 77.3 | 77.29 | 1651.9 | 70 |
-| 4 | 137.7 | 34.41 | 2656.7 | 172 |
-| 8 | 195.1 | 24.38 | 1591.1 | 519 |
-| 16 | 290.7 | 18.17 | 1287.9 | 1235 |
-| 32 | 435.8 | 13.62 | 1294.2 | 2422 |
+| 1 | 78.2 | 78.22 | 1822.9 | 65 |
+| 4 | 132.3 | 33.07 | 2662.0 | 173 |
+| 8 | 183.2 | 22.89 | 1579.8 | 525 |
+| 16 | 240.0 | 15.00 | 1288.0 | 1247 |
+| 32 | 300.4 | 9.39 | 1290.0 | 2463 |
 
-源：benchmarks/metrics_graph_sweep.json（v13；sha256 a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e；variant=5pt_bucket_aligned；partial=false；repeats=3，out_tokens=16，eplb=0）。
+源：benchmarks/metrics_graph_sweep.json（v13.1；sha256 3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef；variant=5pt_bucket_aligned；partial=false；mode=v131_safe_5pt）。
 
-口径：prefill 动态 per-peer count + invalid 行均衡；decode stat 容量 6σ+16；loud 安全网；环境档 refbench；5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。与 v11 差异：v11 为容量溢出态（prefill 99.8%/decode 1.2% dispatch 溢出），其数字仅历史/不可引用；v13 为修复后安全容量数据，可引用。
+口径：安全容量 decode C=n（legacy 容量模式）+ prefill 动态 per-peer + 变长 a2a + invalid 行修复 + loud guard （zero overflow）+ 环境档 refbench fast + 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned）。
+
+v13 数据（decode 容量溢出态）已标为 invalid 历史证据（benchmarks/metrics_graph_sweep_v13_invalid_evidence.json），不可引用。
 
 
 ## eplb=1 对照（N=16 单点，非稳态）

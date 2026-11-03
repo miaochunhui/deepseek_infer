@@ -1,5 +1,4 @@
-> WARNING 更正（2026-11-04）：v13 数据不可引用（decode 容量溢出态），以 v13.1 重测为准。
-> 详见根目录 CORRECTION-20261104-v13-capacity-overflow.md。
+> v13.1 已正式发布（2026-11-04）：v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数字为容量溢出态历史证据，不可引用。
 
 > ✅ v13 已正式发布（2026-11-03）：v13 为安全容量正确数据，可引用；v11 数字为容量溢出态历史数据，不可引用（见 CORRECTION 文档）。
 
@@ -91,7 +90,7 @@ benchmarks/  # 小而可复现的最终 JSON/报告（大日志在 3FS，见 ben
 
 - 开源项目索引：https://docs.ai4everyone.top/projects/opensource/
 - 生产部署口径 v13：静态 EP 安全版 pcie_ep_static.py md5 33aa04d8（补丁 deploy/patches/v13-static-ep-safe.patch；默认 prefill_dyn=1、decode cap mode=stat、loud 溢出检查；安装/回滚见 deploy/docs/V13_STATIC_EP_SAFE.md）。
-- 在线页 v13（已失效，见 2026-11-04 更正；数字不可引用）；同源 sha a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e）：N=16 prefill 1287.9 tok/s/rank、decode 290.7 tok/s/GPU（18.17 tok/s/user）、TTFT_est 1235 ms；5 点典型工况（N=1,4,8,16,32），安全容量口径见 deploy/docs/RESULTS.md。
+- 在线页 v13.1（正式发布；同源 sha 3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef）：N=16 prefill 1288.0 tok/s/rank、decode 240.0 tok/s/GPU（15.00 tok/s/user）、TTFT_est 1247 ms；5 点典型工况（N=1,4,8,16,32）；安全容量 C=n + prefill dyn + guard 口径见 deploy/docs/RESULTS.md。
 - 昇腾 950PR · DeepSeek-V4.1-Flash 推理部署（面向用户）：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
 - 面向开发者版：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-v1.html
 
