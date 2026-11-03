@@ -18,7 +18,8 @@
   "repeats": 3,
   "K": 16,
   "long_tokens": 200,
-  "eplb": "disabled for steady-state measurement"
+  "eplb": "disabled for steady-state measurement",
+  "static_ep": "optimized capacity (stat) + lean cast + v3 key-stride fix; NOZERO=0; graph batch interval=4 (sweep N aligned to captured buckets)"
  },
  "config": {
   "ep": 7,
@@ -30,7 +31,19 @@
   "pcie_fallback": "1",
   "pcie_engram": "1",
   "pcie_ep": "1",
-  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)",
+  "static_ep_optimized": true,
+  "static_ep_capacity_mode": "stat",
+  "static_ep_capacity_formula": "C=ceil(mean+6*std)+16, mean=n/world; N16 C=51, N32 C=73, prefill chunk=512 C=572",
+  "lean_cast": true,
+  "nozero": false,
+  "overflow_watch": "reduced",
+  "cap_sigma": 6,
+  "cap_margin": 16,
+  "static_ep_round": 3,
+  "v3_key_stride_fixed": true,
+  "static_ep_note": "静态 EP round3（Lead override 采纳）：统计安全容量 C=6σ+16（N16 C=51 / N32 C=73）+ overflow-watch kernel 减半 + combine rev 省 memset；相对旧基线 prefill 约 3.2x、TTFT 批墙钟 -47~-55%，decode N16 +8.7%、N32 +13.8%（median）/ +15.2%（min）",
+  "engram": "device_only_real"
  },
  "ladder": [
   {
@@ -227,35 +240,36 @@
   },
   {
    "N": 12,
-   "prefill_tok_s_per_rank": 1770.584,
-   "prefill_tok_s_agg7": 12394.09,
-   "decode_step_s": 0.061065,
-   "decode_step_ms": 61.065,
-   "decode_tok_s_per_gpu": 196.51,
-   "decode_tok_s_agg7": 1375.57,
-   "decode_tok_s_per_user": 16.376,
-   "ttft_batch_ms": 2847.78,
-   "ttft_est_ms": 704.92,
-   "harness_fixed_overhead_ms": 2129.31,
+   "prefill_tok_s_per_rank": 1771.654,
+   "prefill_tok_s_agg7": 12401.57,
+   "decode_step_s": 0.049879,
+   "decode_step_ms": 49.879,
+   "decode_tok_s_per_gpu": 240.582,
+   "decode_tok_s_agg7": 1684.07,
+   "decode_tok_s_per_user": 20.048,
+   "ttft_batch_ms": 2853.85,
+   "ttft_est_ms": 693.35,
+   "harness_fixed_overhead_ms": 2146.96,
    "prompt_tokens_short": 2,
    "prompt_tokens_long": 97,
    "samples": {
     "short_out1_s": [
-     1.7038,
-     2.2039,
-     2.2042
+     1.7096,
+     2.2128,
+     2.2104
     ],
     "long_out1_s": [
-     2.8463,
-     2.8478,
-     2.848
+     2.8558,
+     2.8539,
+     2.8533
     ],
     "short_out1plusK_s": [
-     3.5039,
-     2.9976,
-     3.181
+     3.4918,
+     2.9951,
+     3.0085
     ]
-   }
+   },
+   "mode": "graph_sweep"
   },
   {
    "N": 14,
@@ -451,35 +465,36 @@
   },
   {
    "N": 26,
-   "prefill_tok_s_per_rank": 1706.287,
-   "prefill_tok_s_agg7": 11944.01,
-   "decode_step_s": 0.083625,
-   "decode_step_ms": 83.625,
-   "decode_tok_s_per_gpu": 310.911,
-   "decode_tok_s_agg7": 2176.37,
-   "decode_tok_s_per_user": 11.958,
-   "ttft_batch_ms": 3652.96,
-   "ttft_est_ms": 1531.21,
-   "harness_fixed_overhead_ms": 2091.27,
+   "prefill_tok_s_per_rank": 1712.556,
+   "prefill_tok_s_agg7": 11987.89,
+   "decode_step_s": 0.073242,
+   "decode_step_ms": 73.242,
+   "decode_tok_s_per_gpu": 354.986,
+   "decode_tok_s_agg7": 2484.9,
+   "decode_tok_s_per_user": 13.653,
+   "ttft_batch_ms": 3655.54,
+   "ttft_est_ms": 1515.53,
+   "harness_fixed_overhead_ms": 2109.65,
    "prompt_tokens_short": 2,
    "prompt_tokens_long": 97,
    "samples": {
     "short_out1_s": [
-     1.7061,
-     2.2062,
-     2.2054
+     1.7132,
+     2.2149,
+     2.2133
     ],
     "long_out1_s": [
-     3.6509,
-     3.6538,
-     3.653
+     3.6566,
+     3.6555,
+     3.6534
     ],
     "short_out1plusK_s": [
-     3.883,
-     3.4033,
-     3.5434
+     3.8889,
+     3.3851,
+     3.3774
     ]
-   }
+   },
+   "mode": "graph_sweep"
   },
   {
    "N": 28,
@@ -579,5 +594,6 @@
   }
  ],
  "updated_at": "2026-11-03 14:16:30 +0800",
- "partial": true
+ "rows": 17,
+ "sweep_variant": "17pt_bucket_aligned"
 }

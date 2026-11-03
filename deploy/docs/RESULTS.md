@@ -14,7 +14,7 @@
   decode 回归消除（round2 N16 −9.4% → +8.7%）、N32 接近/达线、prefill 3.2x、TTFT 减半、parity/capture 全 PASS。
 - 正确性：`STATIC_PARITY verdict=PASS rows=7 fail=0 rank_pass=7/7`；溢出 loud drill PASS；capture 7/0。
 
-## Graph sweep（round3 采纳后，graph 模式，N=1..18 十点，repeats=3，out_tokens=16）
+## Graph sweep（round3 采纳后，v11 口径：N=1..32 步进 2 共 17 点，repeats=3，out_tokens=16）
 
 | N | decode tok/s/GPU | decode tok/s/user | prefill tok/s/rank | TTFT_est ms |
 |---|---|---|---|---|
@@ -24,20 +24,19 @@
 | 6 | 158.1 | 26.35 | 1770 | 360.0 |
 | 8 | 192.8 | 24.11 | 1978 | 425.7 |
 | 10 | 217.5 | 21.75 | 1987 | 524.0 |
-| 12 | 196.5 | 16.38 | 1771 | 704.9 |
+| 12 | 240.6 | 20.05 | 1772 | 693.4 |
 | 14 | 273.8 | 19.56 | 1803 | 788.9 |
 | 16 | 283.4 | 17.71 | 1584 | 1016.0 |
 | 18 | 306.6 | 17.03 | 1713 | 1056.7 |
 | 20 | 320.1 | 16.00 | 1741 | 1153.8 |
 | 22 | 328.9 | 14.95 | 1623 | 1354.5 |
 | 24 | 341.3 | 14.22 | 1692 | 1417.5 |
-| 26 | 310.9 | 11.96 | 1706 | 1531.2 |
+| 26 | 355.0 | 13.65 | 1713 | 1515.5 |
 | 28 | 374.7 | 13.38 | 1645 | 1691.8 |
 | 30 | 377.4 | 12.58 | 1672 | 1784.4 |
 | 32 | 379.1 | 11.85 | 1578 | 2011.5 |
 
-源：\`benchmarks/metrics_graph_sweep.json\`（mode=graph_sweep，generated_at=2026-11-03 14:06:45 +0800，repeats=3，N=[1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32]）
-
+源：\`benchmarks/metrics_graph_sweep.json\`（sha256 92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd；mode=graph_sweep；generated_at=2026-11-03 14:06:45 +0800；repeats=3；N=[1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32] 共 17 点；与 v11 在线页同一份 JSON）
 ## eplb=1 对照（N=16 单点，非稳态）
 
 见 `benchmarks/metrics_graph_eplb1_n16.json`（稳态 eplb=0 为发布口径；eplb=1 仅对照）。

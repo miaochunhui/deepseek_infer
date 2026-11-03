@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 14:17:02 +0800",
+ "generated_at": "2026-11-03 14:34:45 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -196,7 +196,7 @@
   },
   {
    "path": "benchmarks/metrics_graph_sweep.json",
-   "sha256": "785ffa0d2cba9b9c81e088d3c6e9b8c71e3e78fd8d40025ae1e76aa134e8895a"
+   "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd"
   },
   {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
@@ -266,8 +266,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "a7a69afebf86387e16b5525f6aefabd12c77210684f4785cf8a1f02beb16ff72",
-   "bytes": 6002
+   "sha256": "9486e0d6bd19b0aaecc1af990391893756ecccd8c55428bcede5c8a734d6a4ad",
+   "bytes": 6295
   },
   {
    "path": "deploy/README.md",
@@ -396,13 +396,13 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "f9d396989ad4d69c5cdcb8ef71b643cf9b32fe62d839dd7799320f7f776a9f5e",
-   "bytes": 2613
+   "sha256": "dce5d9b343fe8f2efe9ffcd92c2e17725ec6d1ad2653deeeaaee2874b1283983",
+   "bytes": 2742
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "a3d47dfea11b8d4f3426aebbe1af87eb5e5e6ad1263f50b9fc0bf629dcf47f47",
-   "bytes": 964
+   "sha256": "538430b377485167f732a2c5f7916f260111041e49042801a2fa45a599a80b47",
+   "bytes": 1549
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -506,8 +506,8 @@
   },
   {
    "path": "benchmarks/NOTES.md",
-   "sha256": "cc1ed777d33f1f9b5a990ad70ecb3cebc4259b6ba6ab7e2236d2e936b9219d16",
-   "bytes": 1121
+   "sha256": "1f13831cd356412c2faaf1df33db1212ae698a910f36322fd4f11046386eaeba",
+   "bytes": 1238
   },
   {
    "path": "benchmarks/metrics_eager_static_real.json",
@@ -526,8 +526,8 @@
   },
   {
    "path": "benchmarks/metrics_graph_sweep.json",
-   "sha256": "785ffa0d2cba9b9c81e088d3c6e9b8c71e3e78fd8d40025ae1e76aa134e8895a",
-   "bytes": 12342
+   "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd",
+   "bytes": 13261
   },
   {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
@@ -599,5 +599,12 @@
   ],
   "hits": [],
   "verdict": "PASS"
+ },
+ "sweep_update": {
+  "version": "v11",
+  "points": 17,
+  "file": "benchmarks/metrics_graph_sweep.json",
+  "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd",
+  "note": "17 点（N=1..32 步进 2；N=12/26 重测修正），与 v11 在线页同一份 JSON。"
  }
 }

@@ -85,6 +85,7 @@ benchmarks/  # 小而可复现的最终 JSON/报告（大日志在 3FS，见 ben
 ## 在线页面
 
 - 开源项目索引：https://docs.ai4everyone.top/projects/opensource/
+- 在线页 v11（17 点 sweep，与仓内 \`benchmarks/metrics_graph_sweep.json\` 同源 sha \`92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd\`）：N=16 prefill **1584.1 tok/s/rank**、decode **283.4 tok/s/GPU**（17.71 tok/s/user）、TTFT_est **1016 ms**、缓存 N/A。
 - 昇腾 950PR · DeepSeek-V4.1-Flash 推理部署（面向用户）：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
 - 面向开发者版：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-v1.html
 

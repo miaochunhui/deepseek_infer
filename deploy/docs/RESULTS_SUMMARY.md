@@ -8,3 +8,9 @@
 - **已知限制**：N=64 capture HCCL 250s 超时；e2e token 对比 inconclusive；7 卡 PCIe 特定机型。
 - **复现**：`deploy/docs/RESULTS.md` + `deploy/scripts/`；原始日志/证据在内部 3FS（指针见 `benchmarks/NOTES.md`）。
 - **在线页面**：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html
+
+## v11 sweep（17 点，与在线页同一份 JSON）
+
+- 数据：\`benchmarks/metrics_graph_sweep.json\`（sha256 \`92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd\`；N=1..32 步进 2 共 17 点；N=12/26 已重测修正；repeats=3，out_tokens=16，eplb=0）。
+- **N=16 现算值**：prefill **1584.1 tok/s/rank**（agg7 11088.5）；decode **283.4 tok/s/GPU**（agg7 1983.7）、decode 吐字 **17.71 tok/s/user**；TTFT_est（推导）**1016 ms**；缓存命中率 N/A。
+- 口径与在线页 v11 一致（页面 user 版 17 点；dev 版无性能数字）。
