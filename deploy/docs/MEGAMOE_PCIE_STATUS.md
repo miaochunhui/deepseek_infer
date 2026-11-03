@@ -28,14 +28,14 @@
 - 矩阵汇总：`p2matrix/matrix.json` **verdict=FAIL, cells=12/12 FAIL, best=null**。
 - 证据：`/home/mch/dev/bench-noub/vendor-kernel/{p2probe/,p2matrix/,p2_hcomm_native_probe.py,p2_hccl_pcie_probe.py}`。
 
-## alignment32 探针（待模型级验证）
+## alignment32 探针（待模型级验证；模型级验证与 v13 均按 5 点典型工况）
 
 - 7 卡层内 alignment 探针（`p4/p5align/summary.json`）：arm=256 `layer_ms=2.919` → arm=32 `layer_ms=1.898`
   = **1.54x/层**（`diff256=0, graphdiff=0, graph=True, pass=True`；arm=128 异常为 FAIL，按无效处理）。
 - L1 cast 微探针：align 256→64/32 从 `0.4725 ms → 0.0890 ms`（**5.3x**）。
-- **结论：待静态 EP 全链路/模型级验证后再采用；本页不写吞吐数字。**
+- **结论：待静态 EP 全链路/模型级验证后再采用；本页不写吞吐数字。模型级验证与 v13 数据统一采用 5 点典型工况（N=1,4,8,16,32，variant=5pt_bucket_aligned），不再使用 17 点扫描口径。**
 
-## 容量溢出事件与 P0 修复方向
+## 容量溢出事件与 P0 修复方向（P0 修复的模型级验证与 v13 按 5 点典型工况）
 
 - 事件：长 prefill `tokens=512, topk=6 → n=3072`、`world=7`、`C=572` 下 dispatch 溢出（`cnt_max=747`，超 175 行；
   `capacity_overflow=80..175`）；CAP_IMPACT `OVERFLOW_FOUND 22/22`（prefill 99.8%、decode 1.2%）。
@@ -43,7 +43,7 @@
 - **P0 修复方向（未安装上线）**：按实测 `cnt_max` 分位构**分形状容量表**（`cap_table_v4`：
   `C=min(n, ceil(p9999*1.2)+16)`，未测 n 用 `C/n` 线性插值、缺层用 per-n max）+ P0 分支文件
   （`megamoe-pcie/p0/{mega_moe_pcie.p0.py,mlp.p0.py,model_runner.p0.py}`、`p0_install.sh`/`p0_revert.sh`、manifest）。
-  需模型级 parity + 图捕获 + v13 数据验证后才可发布。
+  需模型级 parity + 图捕获 + **v13 5 点典型工况**数据验证后才可发布。
 
 ## 状态汇总
 

@@ -25,7 +25,8 @@ python3 deploy/scripts/update_v13_benchmarks.py --repo . --sweep <v13_sweep.json
 # 1) apply + 本地校验
 python3 deploy/scripts/update_v13_benchmarks.py --repo . --sweep <v13_sweep.json> --apply
 python3 -c "import json;m=json.load(open('MANIFEST.json'));print(m['v13_update'])"
-grep -n "v13" README.md deploy/docs/RESULTS_SUMMARY.md CORRECTION-20261103-capacity-overflow.md
+grep -n "v13\|5 点典型工况\|5pt_bucket_aligned" README.md deploy/docs/RESULTS_SUMMARY.md CORRECTION-20261103-capacity-overflow.md
+python3 -c "import json;d=json.load(open(\"benchmarks/metrics_graph_sweep.json\"));assert len(d[\"ladder\"])==5;assert d.get(\"variant\")==\"5pt_bucket_aligned\";print(\"SWEEP_5PT ok\")"
 # 2) commit + push（正常 commit，不 force）
 git add -A && git commit -m "data(v13): ..." && git push origin main
 # 3) 远程/匿名 clone 校验
@@ -33,7 +34,8 @@ git ls-remote origin refs/heads/main
 TMPH=$(mktemp -d); TMPD=$(mktemp -d)
 env -i PATH=/usr/bin:/bin HOME=$TMPH GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0 \
   git clone -q https://gitlab.ai4everyone.top/mch/deepseek_v41f_ascend.git $TMPD/c
-sha256sum $TMPD/c/benchmarks/metrics_graph_sweep.json       # 必须 = v13 sweep sha
+sha256sum $TMPD/c/benchmarks/metrics_graph_sweep.json       # 必须 = v13 5 点 sweep sha
+python3 -c "import json;d=json.load(open(\"$TMPD/c/benchmarks/metrics_graph_sweep.json\"));assert len(d[\"ladder\"])==5 and d.get(\"variant\")==\"5pt_bucket_aligned\""
 grep -h "v13" $TMPD/c/README.md $TMPD/c/deploy/docs/RESULTS_SUMMARY.md | head
 grep -h "SUPERSEDED\|superseded" $TMPD/c/CORRECTION-20261103-capacity-overflow.md
 rm -rf $TMPD $TMPH
@@ -42,7 +44,7 @@ rm -rf $TMPD $TMPH
 ## 判定行模板
 
 ```
-V13_UPDATE verdict=PASS sweep_sha256=<sha> N16_decode_tok_s_per_gpu=<v> N16_prefill_tok_s_per_rank=<v>
+V13_UPDATE verdict=PASS points=5 variant=5pt_bucket_aligned sweep_sha256=<sha> N16_decode_tok_s_per_gpu=<v> N16_prefill_tok_s_per_rank=<v>
 REPO_LOCAL_EQUALS_REMOTE verdict=PASS
 REPO_PUBLIC_CLONE verdict=PASS clone_sweep_sha256=<sha>
 CORRECTION_STATUS superseded v13=<sha>

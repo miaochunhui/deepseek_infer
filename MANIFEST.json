@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-03 19:55:07 +0800",
+ "generated_at": "2026-11-03 19:59:26 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -376,8 +376,8 @@
   },
   {
    "path": "deploy/scripts/update_v13_benchmarks.py",
-   "sha256": "718ab55a42fc24da701fb85b490cc0726fdc6744810f4fa2a9530cfe6a601333",
-   "bytes": 7067
+   "sha256": "15bc02c2726ae6193f5b1294b294d94480e42fb26443adbeaae64e2e602a3289",
+   "bytes": 7598
   },
   {
    "path": "deploy/scripts/verify-env.py",
@@ -406,8 +406,8 @@
   },
   {
    "path": "deploy/docs/MEGAMOE_PCIE_STATUS.md",
-   "sha256": "060d77aff8751f7231799f1f04360c156a9a84235820e7f322086f8cfcb15925",
-   "bytes": 4611
+   "sha256": "c7fbef68b64dc89160102d921125ee2e1e7c1d7ec79ad09a699edac3b68eb8a2",
+   "bytes": 4888
   },
   {
    "path": "deploy/docs/RESULTS.md",
@@ -426,8 +426,8 @@
   },
   {
    "path": "deploy/docs/V13_UPDATE_CHECKLIST.md",
-   "sha256": "9e0e60b4a123090e10274c41e8c9bcad8bf29574a624cec83fdda7bebbc6739c",
-   "bytes": 2788
+   "sha256": "b08ddebacad127a4b746870cb2b27b3d86d27bec1a335769f6ad9c5e47910b0f",
+   "bytes": 3224
   },
   {
    "path": "deploy/tools/download_model.py",
@@ -652,13 +652,22 @@
   "note": "v11 性能数字不可引用；数据文件仅作证据保留；以 v12 修复后重测为准。"
  },
  "v13_prep": {
-  "status": "PREPARED (waiting v13 data)",
+  "status": "PREPARED (waiting v13 5-point data)",
+  "sweep_points": 5,
+  "sweep_n_values": [
+   1,
+   4,
+   8,
+   16,
+   32
+  ],
+  "variant": "5pt_bucket_aligned",
   "docs": [
    "deploy/docs/MEGAMOE_PCIE_STATUS.md",
    "deploy/docs/V13_UPDATE_CHECKLIST.md"
   ],
   "tool": "deploy/scripts/update_v13_benchmarks.py",
   "correction_status": "ACTIVE",
-  "note": "v13 数据到件后按 V13_UPDATE_CHECKLIST 执行；本仓当前数字仍不可引用。"
+  "note": "v13 口径 = 5 点典型工况（N=1,4,8,16,32），不再用 17 点；当前仓内数字仍不可引用。"
  }
 }
