@@ -18,6 +18,15 @@
   decode 回归消除（round2 N16 −9.4% → +8.7%）、N32 接近/达线、prefill 3.2x、TTFT 减半、parity/capture 全 PASS。
 - 正确性：`STATIC_PARITY verdict=PASS rows=7 fail=0 rank_pass=7/7`；溢出 loud drill PASS；capture 7/0。
 
+## 版本化页面（版本族）
+
+- 当前 = **v13.4**（batch2048 主表）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-4.html
+- v13.3（dispatch-only NOZERO 配对）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-3.html
+- v13.1（batch512，历史对照）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-1.html
+- 页面均需 infra 鉴权（401）；各页图表已标版本 + 固定坐标 + 窗口/refbench 标注；不同窗口的绝对值不可混比（只可各自引用或按同窗配对 delta 比较）。
+- 版本真源：benchmarks/versions.json（family=ascend-950pr-dsv41f-versions，order=['v134', 'v133', 'v131']，latest=v134；页面口径称“当前”而非“当前”）。
+- 数据文件：benchmarks/v134_batch2048.json / v133_nzdo_paired.json / v131_5pt.json（sha256 见 versions.json）。
+
 ## v13.4：prefill batch 2048（当前主表口径）
 
 - 配置：max_num_batched_tokens=2048（batch 512 为对照基线）；5 点典型工况 N=1,4,8,16,32，sweep_variant=5pt_bucket_aligned，partial=false。

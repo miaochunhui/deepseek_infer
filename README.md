@@ -102,6 +102,15 @@ export DEEPINFER_DISABLE_SYNC_GUARD=1 ASCEND_GLOBAL_LOG_LEVEL=2
 - 数据源：benchmarks/v133_nzdo_paired.json（sha256 bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a，页面同源）。
 - v13 invalid 历史与既有 CORRECTION 状态不变（v13 仍仅历史证据）。
 
+## 版本化页面（版本族）
+
+- 当前 = **v13.4**（batch2048 主表）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-4.html
+- v13.3（dispatch-only NOZERO 配对）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-3.html
+- v13.1（batch512，历史对照）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-1.html
+- 页面均需 infra 鉴权（401）；各页图表已标版本 + 固定坐标 + 窗口/refbench 标注；不同窗口的绝对值不可混比（只可各自引用或按同窗配对 delta 比较）。
+- 版本真源：benchmarks/versions.json（family=ascend-950pr-dsv41f-versions，order=['v134', 'v133', 'v131']，latest=v134；页面口径称“当前”而非“当前”）。
+- 数据文件：benchmarks/v134_batch2048.json / v133_nzdo_paired.json / v131_5pt.json（sha256 见 versions.json）。
+
 ## 已知限制
 
 1. **N=64 decode graph capture 会触发 HCCL 250s 超时**，当前扫描止于 N=32（N=64 取消）。

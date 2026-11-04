@@ -1,0 +1,48 @@
+{
+  "_doc": [
+    "昇腾 950PR · DSv41f 版本族真源（唯一一份）：版本菜单/版本页/发布清单全部现读本件。",
+    "file 为仓根相对路径（schema A）；id 必须是 v<数字>（版本菜单门要求）；latest 供主页面菜单选中。"
+  ],
+  "family": "ascend-950pr-dsv41f-versions",
+  "latest": "v134",
+  "order": [
+    "v134",
+    "v133",
+    "v131"
+  ],
+  "versions": [
+    {
+      "id": "v134",
+      "label": "v134（v13.4 · batch 2048 · 当前）",
+      "file": "docs/external/domains/ascend-950pr-dsv41f-vers13-4.html",
+      "date": "2026-11-04",
+      "display": "v13.4",
+      "summary": "prefill batch 2048 调优",
+      "window": "同窗口 batch 2048（配对调用）",
+      "data_file": "data/v134_batch2048.json",
+      "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db"
+    },
+    {
+      "id": "v133",
+      "label": "v133（v13.3 · dispatch-only NOZERO 配对）",
+      "file": "docs/external/domains/ascend-950pr-dsv41f-vers13-3.html",
+      "date": "2026-11-04",
+      "display": "v13.3",
+      "summary": "dispatch-only NOZERO 配对 delta（无独立 5pt，沿用 v13.1 主表）",
+      "window": "慢档配对窗口（probe 135 tok/s）",
+      "data_file": "data/v133_nzdo_paired.json",
+      "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a"
+    },
+    {
+      "id": "v131",
+      "label": "v131（v13.1 · batch 512 · safe C=n）",
+      "file": "docs/external/domains/ascend-950pr-dsv41f-vers13-1.html",
+      "date": "2026-11-04",
+      "display": "v13.1",
+      "summary": "batch 512，decode C=n 安全容量",
+      "window": "快档窗口（refbench gemm4096≈0.379-0.380ms / hbm_copy≈0.183-0.185ms）",
+      "data_file": "data/v131_5pt.json",
+      "data_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+    }
+  ]
+}

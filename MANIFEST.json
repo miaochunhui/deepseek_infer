@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-04 22:06:27 +0800",
+ "generated_at": "2026-11-04 23:20:20 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "8f693f6ea65cf4258ae20f9763f5fd62b55fb027bc998840f335945582a80a90",
-   "bytes": 9538
+   "sha256": "fe3d7ed832d946442dabd5e37457acf9349c9865fc536b4976fb143ae1364567",
+   "bytes": 10540
   },
   {
    "path": "deploy/README.md",
@@ -416,13 +416,13 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "f147264d422ad6fab9b34a5ddd0553f7813758b156b75fb64c431773c153911b",
-   "bytes": 5341
+   "sha256": "10db9acf9656e468d63e8cd341cf0724131dd62637f09513eae5df3e036123dd",
+   "bytes": 6343
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "579c05c2491e10c8a210da0fbbcfa279bc525ee51bfa295de9a3e108118c08f1",
-   "bytes": 6041
+   "sha256": "2dd30b6cefeda5808e3660bba4e4a845e7beb7c392e31da4353c15e0d020d996",
+   "bytes": 7043
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -600,6 +600,11 @@
    "bytes": 5736
   },
   {
+   "path": "benchmarks/v131_5pt.json",
+   "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef",
+   "bytes": 5622
+  },
+  {
    "path": "benchmarks/v133_nzdo_paired.json",
    "sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
    "bytes": 1134
@@ -608,6 +613,11 @@
    "path": "benchmarks/v134_batch2048.json",
    "sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
    "bytes": 5220
+  },
+  {
+   "path": "benchmarks/versions.json",
+   "sha256": "4571db956ba6b844fe40958a4b450af6bde073922533265b27613f09df078dbc",
+   "bytes": 1891
   },
   {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
@@ -685,7 +695,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 88,
+ "file_count": 90,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -1024,5 +1034,51 @@
    "readback": "3/3"
   },
   "note": "v13.4 batch2048 为当前主表；v13.1 batch512 仅历史对照；v13.3 delta 保留；v13 invalid/CORRECTION 不变。"
+ },
+ "versioned_pages": {
+  "family": "ascend-950pr-dsv41f-versions",
+  "order": [
+   "v134",
+   "v133",
+   "v131"
+  ],
+  "latest_page_id": "v134",
+  "wording": "当前（页面口径；避免“最新”误读）",
+  "registry": "benchmarks/versions.json",
+  "registry_sha256": "4571db956ba6b844fe40958a4b450af6bde073922533265b27613f09df078dbc",
+  "pages": [
+   {
+    "id": "v134",
+    "label": "v134（v13.4 · batch 2048 · 当前）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-4.html",
+    "window": "同窗口 batch 2048（配对调用）",
+    "data_file": "benchmarks/v134_batch2048.json",
+    "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db"
+   },
+   {
+    "id": "v133",
+    "label": "v133（v13.3 · dispatch-only NOZERO 配对）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-3.html",
+    "window": "慢档配对窗口（probe 135 tok/s）",
+    "data_file": "benchmarks/v133_nzdo_paired.json",
+    "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a"
+   },
+   {
+    "id": "v131",
+    "label": "v131（v13.1 · batch 512 · safe C=n）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-1.html",
+    "window": "快档窗口（refbench gemm4096≈0.379-0.380ms / hbm_copy≈0.183-0.185ms）",
+    "data_file": "benchmarks/v131_5pt.json",
+    "data_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+   }
+  ],
+  "auth": "infra 鉴权（401）",
+  "note": "图表已标版本+固定坐标+窗口/refbench；不同窗口绝对值不可混比。",
+  "v131_5pt": {
+   "file": "benchmarks/v131_5pt.json",
+   "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+  },
+  "v133_data": "benchmarks/v133_nzdo_paired.json",
+  "v134_data": "benchmarks/v134_batch2048.json"
  }
 }
