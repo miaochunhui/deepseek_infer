@@ -43,3 +43,21 @@ v13 数据（decode 容量溢出态）已标为 invalid 历史证据（benchmark
 
 完整 raw evidence / 日志 / handoff 在内部 3FS：`/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/`
 （按 `raw/manifest.json` + `SHA256SUMS` 追溯）。本仓只保留小而可复现的最终数据。
+
+## v13.3 优化（dispatch-only NOZERO，配对 A/B）
+
+- 优化：dispatch-only NOZERO（staged patch pcie_ep_static.nzdo.py md5 8683b36f310d843eea9cfa58310fb1b3）；dispatch rx_pad 走 empty、combine zeros 语义不变；cap_mode=legacy(C=n)。
+- 配对 delta 表（同窗同配置 5 点，正=prefill 提升、负=decode/TTFT 下降）：
+
+| N | prefill 变化 | decode_step 变化 | TTFT_batch 变化 |
+|---|---|---|---|
+| 1 | +19.6% | -13.0% | -17.7% |
+| 4 | +10.3% | -8.5% | -15.9% |
+| 8 | +7.5% | -6.0% | -14.8% |
+| 16 | +1.1% | -4.9% | -10.8% |
+| 32 | +1.5% | -3.2% | -8.3% |
+
+- 主表绝对数仍为 v13.1（N16 TTFT_est 1247 ms / prefill 1288.0 / per_user 15.00 / decode 240.0；N32 1290.0 / 300.4）；v13.3 本窗为慢档（probe 135 tok/s；快档曾 230+），**delta 可引用、绝对数待快档重测**。
+- 门证据：component dispatch parity bitwise-equal；guard_overflow=0；graph_capture=7/7；同窗配对 5pt（慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测）。
+- 数据源：benchmarks/v133_nzdo_paired.json（sha256 bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a，页面同源）。
+- v13 invalid 历史与既有 CORRECTION 状态不变（v13 仍仅历史证据）。

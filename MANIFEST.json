@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-04 02:02:31 +0800",
+ "generated_at": "2026-11-04 15:45:11 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "68c0b8473a15a9ee55e210b349ed04bd1790de3b4f4fc0ed7d45f3ef08e012bd",
-   "bytes": 6915
+   "sha256": "2c96ae1bc0960093a669841ae9b10cf31149b7a26ecf2ef0ace6f5e4650c49bf",
+   "bytes": 8215
   },
   {
    "path": "deploy/README.md",
@@ -416,13 +416,13 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "5598e4687744d747988333d10c5113f86601721d6f8a650ec139c2f8f3511f93",
-   "bytes": 2789
+   "sha256": "0acc3e85c7308d4a57f41c4c292f1e65a5bc777e3fc6ac0b78be0e1d2f9df62d",
+   "bytes": 4089
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "bae52cc79b1223ae563c654b15b040c086bd30a0bfa5cf6c7f01fb732b2be882",
-   "bytes": 3438
+   "sha256": "c818c59bff7251621fed73fab8f424da9a877029f3896b1c93ae29655b904eed",
+   "bytes": 4738
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -600,6 +600,11 @@
    "bytes": 5736
   },
   {
+   "path": "benchmarks/v133_nzdo_paired.json",
+   "sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
+   "bytes": 1134
+  },
+  {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
    "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93",
    "bytes": 15439
@@ -675,7 +680,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 86,
+ "file_count": 87,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -878,5 +883,66 @@
   },
   "v13_invalid_evidence": "benchmarks/metrics_graph_sweep_v13_invalid_evidence.json",
   "note": "v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数字不可引用。"
+ },
+ "v13.3": {
+  "status": "optimization-preview (paired deltas citable; absolute numbers remain v13.1)",
+  "kind": "dispatch-only NOZERO",
+  "staged_patch_md5": "8683b36f310d843eea9cfa58310fb1b3",
+  "combine_semantics": "zeros unchanged",
+  "cap_mode": "legacy(C=n)",
+  "data_file": "benchmarks/v133_nzdo_paired.json",
+  "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
+  "paired_deltas": {
+   "1": {
+    "prefill_pct": 19.6,
+    "decode_ms_pct": -13,
+    "ttft_batch_pct": -17.7
+   },
+   "4": {
+    "prefill_pct": 10.3,
+    "decode_ms_pct": -8.5,
+    "ttft_batch_pct": -15.9
+   },
+   "8": {
+    "prefill_pct": 7.5,
+    "decode_ms_pct": -6,
+    "ttft_batch_pct": -14.8
+   },
+   "16": {
+    "prefill_pct": 1.1,
+    "decode_ms_pct": -4.9,
+    "ttft_batch_pct": -10.8
+   },
+   "32": {
+    "prefill_pct": 1.5,
+    "decode_ms_pct": -3.2,
+    "ttft_batch_pct": -8.3
+   }
+  },
+  "gates": {
+   "component_dispatch_parity": "bitwise-equal",
+   "guard_overflow": 0,
+   "graph_capture": "7/7",
+   "paired_5pt_same_window": true
+  },
+  "window_note": "慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测",
+  "absolute_numbers": "unchanged: v13.1 (N16 TTFT_est 1247ms / prefill 1288.0 / per_user 15.00 / decode 240.0; N32 1290.0 / 300.4)",
+  "online_pages": {
+   "user": {
+    "bytes": 41008,
+    "sha256": "cae34fbc…"
+   },
+   "dev": {
+    "bytes": 14870,
+    "sha256": "4a402c1d…"
+   }
+  },
+  "publish": {
+   "PUBLISH_LATEST": "PASS",
+   "candidate": "c0b8dc1a",
+   "mirror_generation": "20261104T081404604383Z-82e705d397a7",
+   "readback": "3/3"
+  },
+  "note": "v13.3 本窗慢档：delta 可引用；绝对数待快档重测。v13 invalid 历史与 CORRECTION 状态不变。"
  }
 }
