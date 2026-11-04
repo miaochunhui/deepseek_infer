@@ -20,6 +20,7 @@
 
 ## 版本化页面（版本族）
 
+- 版本页（vers13-4 / vers13-3 / vers13-1）现含结构化「详细分析」（数据驱动：版本定位/核心改动/数据解读/适用场景与部署建议/限制与未决 共 5 节，含窗口/refbench/配对 delta）；opensource 索引只保留《面向用户》《面向开发者》两个入口，版本切换在页内版本菜单。
 - 当前 = **v13.4**（batch2048 主表）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-4.html
 - v13.3（dispatch-only NOZERO 配对）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-3.html
 - v13.1（batch512，历史对照）页面：https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-1.html

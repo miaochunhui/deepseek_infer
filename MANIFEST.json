@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-04 23:20:20 +0800",
+ "generated_at": "2026-11-05 00:46:18 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "fe3d7ed832d946442dabd5e37457acf9349c9865fc536b4976fb143ae1364567",
-   "bytes": 10540
+   "sha256": "120241cfafe390580b9488d9b893ade4bd0b02112e1b70885d7f15870ede9bcb",
+   "bytes": 10887
   },
   {
    "path": "deploy/README.md",
@@ -416,8 +416,8 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "10db9acf9656e468d63e8cd341cf0724131dd62637f09513eae5df3e036123dd",
-   "bytes": 6343
+   "sha256": "e181e9e2d061851a2cdfdd35a6cfc955137fbac701a7f54551a229b72bf7e18b",
+   "bytes": 6690
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
@@ -616,8 +616,8 @@
   },
   {
    "path": "benchmarks/versions.json",
-   "sha256": "4571db956ba6b844fe40958a4b450af6bde073922533265b27613f09df078dbc",
-   "bytes": 1891
+   "sha256": "a55a94c8e45aa13ef8ed95b3627522c204e027aad158e82855e1e77b4c8d9eb4",
+   "bytes": 10175
   },
   {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
@@ -1045,7 +1045,7 @@
   "latest_page_id": "v134",
   "wording": "当前（页面口径；避免“最新”误读）",
   "registry": "benchmarks/versions.json",
-  "registry_sha256": "4571db956ba6b844fe40958a4b450af6bde073922533265b27613f09df078dbc",
+  "registry_sha256": "a55a94c8e45aa13ef8ed95b3627522c204e027aad158e82855e1e77b4c8d9eb4",
   "pages": [
    {
     "id": "v134",
@@ -1079,6 +1079,31 @@
    "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
   },
   "v133_data": "benchmarks/v133_nzdo_paired.json",
-  "v134_data": "benchmarks/v134_batch2048.json"
+  "v134_data": "benchmarks/v134_batch2048.json",
+  "analysis": {
+   "per_version_sections": 5,
+   "sections": [
+    "版本定位",
+    "核心改动",
+    "数据解读",
+    "适用场景与部署建议",
+    "限制与未决"
+   ],
+   "contains": [
+    "窗口",
+    "refbench",
+    "配对 delta",
+    "部署建议",
+    "限制与未决"
+   ],
+   "note": "数据驱动；页面 HTML 不进公开仓（仓内只放数据/README）。"
+  },
+  "opensource_index": {
+   "entries": [
+    "面向用户",
+    "面向开发者"
+   ],
+   "version_switch": "页内版本菜单（vers13-4/-3/-1）"
+  }
  }
 }

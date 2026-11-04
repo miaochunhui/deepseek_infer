@@ -1,7 +1,8 @@
 {
   "_doc": [
-    "昇腾 950PR · DSv41f 版本族真源（唯一一份）：版本菜单/版本页/发布清单全部现读本件。",
-    "file 为仓根相对路径（schema A）；id 必须是 v<数字>（版本菜单门要求）；latest 供主页面菜单选中。"
+    "昇腾 950PR · DSv41f 版本族真源（唯一一份）：版本菜单/版本页/发布清单/详细分析全部现读本件。",
+    "file 为仓根相对路径（schema A）；id 必须是 v<数字>（版本菜单门要求）；latest 供主页面菜单选中。",
+    "analysis[].title/body 为版本页详细分析；body 内 {token} 由生成器从对应数据文件现算替换（见 gen 的 _analysis_placeholders），不手写数字。"
   ],
   "family": "ascend-950pr-dsv41f-versions",
   "latest": "v134",
@@ -20,7 +21,48 @@
       "summary": "prefill batch 2048 调优",
       "window": "同窗口 batch 2048（配对调用）",
       "data_file": "data/v134_batch2048.json",
-      "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db"
+      "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
+      "sources": [
+        "data/v134_batch2048.json（sha256 43bd0f6e…，ladder/5pt + config.paired_delta_vs_batch512_pct + guard_evidence + refbench）",
+        "data/v131_5pt.json（batch {baseline} 基线，配对对照）",
+        "versions.json 的 date/window 元数据"
+      ],
+      "analysis": [
+        {
+          "title": "版本定位",
+          "body": [
+            "v13.4 在 v13.1（batch {baseline}，安全容量 C=n）的基础上，把 prefill 批量口径从 {baseline} 提到 {batch}；目标是降低长 prompt / 高并发 prefill 下单位 token 的调度与 EP 通信摊销，而不是改 dispatch 实现（dispatch 侧沿用 v13.3 候选的 NOZERO 语义）。",
+            "与上一版关系：v13.3 用同窗配对证明 dispatch-only NOZERO 的收益；v13.4 换的是 batch/分块口径，二者收益可叠加、但本页只发布 v13.4 自己的配对 delta。"
+          ]
+        },
+        {
+          "title": "核心改动",
+          "body": [
+            "机制：prefill 以 max_num_batched_tokens={batch} 为一次分块，减少 chunk 次数与 EP dispatch/combine 轮次；选择理由是配对实测 prefill {paired_prefill}、TTFT_batch {paired_ttft}，收益集中在 prefill 侧，而 decode 只随 batch 扩容轻微变化。",
+            "相对 v13.1：batch {baseline}→{batch}；相对 v13.3：不改变 combine 语义，只改 batch 口径。"
+          ]
+        },
+        {
+          "title": "数据解读",
+          "body": [
+            "上图/上表 N=16：prefill {n16_prefill} tok/s/rank、decode {n16_decode_gpu} tok/s/GPU（{n16_decode_user} tok/s/user）、TTFT_est {n16_ttft} ms。同窗配对（batch {batch} vs {baseline}）：prefill {paired_prefill}、TTFT_batch {paired_ttft}、decode_step {paired_decode}{paired_decode_note}。",
+            "收益与代价：收益主要来自 prefill 分块；代价是更大的 batch 带来更高瞬时 KV/显存占用，decode_step {paired_decode} 略慢可由 batch 扩容后单步计算量增加解释，需按 serving 的实际 batch 分布权衡。窗口：{window}；refbench gemm4096={refbench_gemm} / hbm_copy={refbench_hbm}。"
+          ]
+        },
+        {
+          "title": "适用场景与部署建议",
+          "body": [
+            "适合长 prompt、高并发 prefill、批处理吞吐优先的 serving（如离线批量生成、长上下文 RAG 预填）；单请求低延迟或小 batch 场景收益有限，不必为此承担大 batch 内存。",
+            "部署按 batch={batch} 重估 serving 内存/KV 预算（gpu_mem 与 max_model_len 见数据 config），上线前按目标 batch 回归 guard：本窗口 overflow={guard_overflow}、graph {graph}。"
+          ]
+        },
+        {
+          "title": "限制与未决",
+          "body": [
+            "不同窗口/不同 batch 口径的绝对值不可跨版本混比；batch/chunk 归约顺序可能变化、引擎非确定 ⇒ 本页只声明精度同级而非 bitwise；本窗口为配对调用窗口，KV 容量口径与快档绝对数待复核，refbench 仅作环境健康参考。"
+          ]
+        }
+      ]
     },
     {
       "id": "v133",
@@ -31,7 +73,48 @@
       "summary": "dispatch-only NOZERO 配对 delta（无独立 5pt，沿用 v13.1 主表）",
       "window": "慢档配对窗口（probe 135 tok/s）",
       "data_file": "data/v133_nzdo_paired.json",
-      "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a"
+      "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
+      "sources": [
+        "data/v133_nzdo_paired.json（sha256 bc0e822d…，paired_deltas + config + evidence）",
+        "data/v131_5pt.json（本页主表沿用 batch {baseline} 数据）",
+        "versions.json 的 date/window 元数据"
+      ],
+      "analysis": [
+        {
+          "title": "版本定位",
+          "body": [
+            "v13.3 是 dispatch-only NOZERO 优化候选：相对 v13.1 主表（batch {baseline}）它不产生独立 5pt，只用同窗配对 delta 表达收益；相对 v13.4 它优化的是 dispatch 清零开销而不是 batch 口径。",
+            "因此本页只作为机制/收益参考页，不替换 v13.1 的历史 5pt 表，也不与 v13.4 的 batch 2048 绝对值混比。"
+          ]
+        },
+        {
+          "title": "核心改动",
+          "body": [
+            "机制：dispatch 的 rx_pad 用 empty 代替 zeros，跳过 dispatch 前 padding 清零；combine 路径保持 zeros 语义不变。选择理由是只触碰 dispatch 清零、不改通信量与 combine，风险面最小。",
+            "组件 parity：dispatch 功能输出（recv_x/rw_pad/rtok）nozero 0/1 bitwise-equal；CAP_MODE={cap_mode}。"
+          ]
+        },
+        {
+          "title": "数据解读",
+          "body": [
+            "本页无独立 5pt，主表沿用 v13.1（batch {baseline}）；同窗配对 N=16：prefill {paired_prefill}、TTFT_batch {paired_ttft}、decode_step {paired_decode}。全 5pt 配对 prefill 收益范围 {paired_prefill_range}——N 越大收益越小：batch 增大后 dispatch 占总时间比例下降，省掉的清零时间被摊薄。",
+            "窗口：{window}；refbench gemm4096={refbench_gemm} / hbm_copy={refbench_hbm}；同窗配对可引用，绝对数不可当 v13.1 主表更新。"
+          ]
+        },
+        {
+          "title": "适用场景与部署建议",
+          "body": [
+            "适合 dispatch 占比高的中小 batch、多轮短请求场景；N 越大收益越接近噪声，是否启用需按目标 N 回归 guard：本窗口 overflow={guard_overflow}、graph {graph}。",
+            "部署无需改 combine/通信配置，但需保证 patch 版本与 CANN/引擎匹配；上线前按目标 batch 分布回归 guard 与组件 parity。"
+          ]
+        },
+        {
+          "title": "限制与未决",
+          "body": [
+            "只改 dispatch 清零，combine 与通信量不变；本窗为慢档配对窗口，绝对数不作为 v13.1 主表更新；不同窗口/版本不可混比；引擎非确定 ⇒ 不承诺 bitwise。"
+          ]
+        }
+      ]
     },
     {
       "id": "v131",
@@ -42,7 +125,47 @@
       "summary": "batch 512，decode C=n 安全容量",
       "window": "快档窗口（refbench gemm4096≈0.379-0.380ms / hbm_copy≈0.183-0.185ms）",
       "data_file": "data/v131_5pt.json",
-      "data_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+      "data_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef",
+      "sources": [
+        "data/v131_5pt.json（sha256 3a99aab6…，5pt ladder + config.refbench/静态容量字段）",
+        "versions.json 的 date/window 元数据"
+      ],
+      "analysis": [
+        {
+          "title": "版本定位",
+          "body": [
+            "v13.1 是 batch {batch}、decode C=n 安全容量的基线版：decode 容量固定为 C=n 以避免动态容量在长上下文下的抖动，是 v13.3（dispatch-only NOZERO 配对）与 v13.4（batch 2048）的对照基准。",
+            "v13.4 主表切到 batch 2048 后，本页保留 batch {batch} 口径历史值，供同口径追溯，不与 batch 2048 绝对值直接比较。"
+          ]
+        },
+        {
+          "title": "核心改动",
+          "body": [
+            "机制：decode 按 C=n（CAP_MODE={cap_mode}）固定安全容量，batch 固定 {batch}；选择理由是用可复核的安全容量换取稳定性，避免容量动态调整导致的抖动与 guard 风险。",
+            "相对 v13.0：加入安全容量与 guard 复测；相对 v13.3/v13.4：不含 dispatch NOZERO 与 batch 2048 改动。"
+          ]
+        },
+        {
+          "title": "数据解读",
+          "body": [
+            "上表/上图 N=16：prefill {n16_prefill} tok/s/rank、decode {n16_decode_gpu} tok/s/GPU（{n16_decode_user} tok/s/user）、TTFT_est {n16_ttft} ms；5pt 点 N=1/4/8/16/32 见表。",
+            "窗口：{window}；refbench gemm4096={refbench_gemm} / hbm_copy={refbench_hbm}；本页为快档窗口的绝对数，用于同口径历史对照。"
+          ]
+        },
+        {
+          "title": "适用场景与部署建议",
+          "body": [
+            "适合 batch {batch}、容量稳定优先的 serving，或作为 v13.3/v13.4 的对照基线；需要更高 prefill 吞吐时优先评估 v13.4（batch 2048），需要 dispatch 清零优化时评估 v13.3。",
+            "部署按 batch {batch} 配 KV/显存预算；C=n 为安全容量口径，上线前按目标 batch 回归 guard 与容量口径。"
+          ]
+        },
+        {
+          "title": "限制与未决",
+          "body": [
+            "绝对值与本页窗口绑定，不可跨版本/跨窗口混比；C=n 为安全容量策略，KV 容量口径与长期稳定性待复核；引擎非确定 ⇒ 不承诺 bitwise。"
+          ]
+        }
+      ]
     }
   ]
 }
