@@ -1,4 +1,4 @@
-> v13.1 已正式发布（2026-11-04）：v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数字为容量溢出态历史证据，不可引用。
+> v13.4 已正式发布（2026-11-04）：prefill batch 2048 为当前主表口径（可引用，精度同级/非 bitwise）；v13.1 为 batch512 历史对照；v13 数据仍为容量溢出态历史证据，不可引用。
 
 > v13（2026-11-03 发布）数据已失效（decode 容量溢出），v13 数字改为历史证据、不可引用；v13.1 为当前可引用口径。
 
@@ -30,6 +30,25 @@
 - 门证据：component dispatch parity bitwise-equal；guard_overflow=0；graph_capture=7/7；同窗配对 5pt（慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测）。
 - 数据源：benchmarks/v133_nzdo_paired.json（sha256 bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a，页面同源）。
 - v13 invalid 历史与既有 CORRECTION 状态不变（v13 仍仅历史证据）。
+
+## v13.4：prefill batch 2048（当前主表口径）
+
+- 配置：max_num_batched_tokens=2048（batch 512 为对照基线）；5 点典型工况 N=1,4,8,16,32，sweep_variant=5pt_bucket_aligned，partial=false。
+- 5pt 主表（v13.4，batch2048）：
+
+| N | prefill tok/s/rank | decode tok/s/GPU | tok/s/user | TTFT_est ms |
+|---|---|---|---|---|
+| 1 | 381.5 | 26.43 | 26.43 | 287 |
+| 4 | 805.9 | 72.29 | 18.07 | 527 |
+| 8 | 1431.5 | 114.28 | 14.29 | 601 |
+| 16 | 1505.9 | 169.28 | 10.58 | 1104 |
+| 32 | 1475.2 | 239.05 | 7.47 | 2195 |
+
+- 同窗配对 delta vs batch512（N=16）：prefill **+31.9%**、TTFT_batch **-10.8%**、decode_step **+1.7%（略慢）**。
+- guard evidence：batch2048 **overflow=0**、**graph capture 7/7**（窗口 batch_publish/guard）。
+- 口径：**精度同级**（无量化；相同 dtype/ops，batch/chunk 顺序可能变化；引擎非确定性 -> 非 bitwise 可验证）。
+- 历史口径：v13.1 = batch512（仅历史对照）；v13.3 = dispatch-only NOZERO（配对 delta）；v13 invalid 历史与 CORRECTION 状态不变。
+- 数据源：benchmarks/v134_batch2048.json（sha256 43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db，页面同源）。
 
 ## v13.1（正式发布，安全容量 C=n，当前口径）
 

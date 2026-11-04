@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-04 15:45:11 +0800",
+ "generated_at": "2026-11-04 22:06:16 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "2c96ae1bc0960093a669841ae9b10cf31149b7a26ecf2ef0ace6f5e4650c49bf",
-   "bytes": 8215
+   "sha256": "6a99ad1bdeaf15a3cb621b95efb5e3b7f75cd79c094bfef7c3f9ca40699e6d50",
+   "bytes": 9487
   },
   {
    "path": "deploy/README.md",
@@ -416,13 +416,13 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "0acc3e85c7308d4a57f41c4c292f1e65a5bc777e3fc6ac0b78be0e1d2f9df62d",
-   "bytes": 4089
+   "sha256": "f147264d422ad6fab9b34a5ddd0553f7813758b156b75fb64c431773c153911b",
+   "bytes": 5341
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "c818c59bff7251621fed73fab8f424da9a877029f3896b1c93ae29655b904eed",
-   "bytes": 4738
+   "sha256": "de5aace48a9f06bb98d22168b68aa79afdf29203341f9f894a61d9b21f40b4d9",
+   "bytes": 5990
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -605,6 +605,11 @@
    "bytes": 1134
   },
   {
+   "path": "benchmarks/v134_batch2048.json",
+   "sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
+   "bytes": 5220
+  },
+  {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
    "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93",
    "bytes": 15439
@@ -680,7 +685,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 87,
+ "file_count": 88,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -944,5 +949,80 @@
    "readback": "3/3"
   },
   "note": "v13.3 本窗慢档：delta 可引用；绝对数待快档重测。v13 invalid 历史与 CORRECTION 状态不变。"
+ },
+ "v13.4": {
+  "status": "released (2026-11-04); current main-table 口径",
+  "config": {
+   "max_num_batched_tokens": 2048,
+   "batch_baseline": 512
+  },
+  "data_file": "benchmarks/v134_batch2048.json",
+  "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
+  "five_pt": {
+   "1": {
+    "prefill_tok_s_per_rank": 381.538,
+    "decode_tok_s_per_gpu": 26.435,
+    "decode_tok_s_per_user": 26.435,
+    "ttft_est_ms": 286.82
+   },
+   "4": {
+    "prefill_tok_s_per_rank": 805.933,
+    "decode_tok_s_per_gpu": 72.292,
+    "decode_tok_s_per_user": 18.073,
+    "ttft_est_ms": 526.83
+   },
+   "8": {
+    "prefill_tok_s_per_rank": 1431.536,
+    "decode_tok_s_per_gpu": 114.28,
+    "decode_tok_s_per_user": 14.285,
+    "ttft_est_ms": 600.9
+   },
+   "16": {
+    "prefill_tok_s_per_rank": 1505.851,
+    "decode_tok_s_per_gpu": 169.279,
+    "decode_tok_s_per_user": 10.58,
+    "ttft_est_ms": 1103.91
+   },
+   "32": {
+    "prefill_tok_s_per_rank": 1475.231,
+    "decode_tok_s_per_gpu": 239.05,
+    "decode_tok_s_per_user": 7.47,
+    "ttft_est_ms": 2194.56
+   }
+  },
+  "paired_delta_N16_vs_batch512": {
+   "prefill": 31.9,
+   "decode_step": 1.71,
+   "ttft_batch": -10.84
+  },
+  "guard_evidence": {
+   "window": "batch_publish/guard",
+   "overflow": 0,
+   "graph_capture": "7/7",
+   "batch": 2048
+  },
+  "precision_class": "no-quantization (same dtype/ops; batch/chunk order may vary; bitwise not verifiable due engine nondeterminism)",
+  "history": {
+   "v13.1": "batch512 historical reference",
+   "v13.3": "dispatch-only NOZERO paired deltas",
+   "v13": "invalid (capacity overflow) history"
+  },
+  "online_pages": {
+   "user": {
+    "bytes": 42211,
+    "sha256": "47882fb6…"
+   },
+   "dev": {
+    "bytes": 14936,
+    "sha256": "bdbd308d…"
+   }
+  },
+  "publish": {
+   "PUBLISH_LATEST": "PASS",
+   "candidate": "9ebb2aee",
+   "mirror_generation": "20261104T143634671572Z-fcb921f0e8f9",
+   "readback": "3/3"
+  },
+  "note": "v13.4 batch2048 为当前主表；v13.1 batch512 仅历史对照；v13.3 delta 保留；v13 invalid/CORRECTION 不变。"
  }
 }
