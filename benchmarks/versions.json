@@ -5,13 +5,68 @@
     "analysis[].title/body 为版本页详细分析；body 内 {token} 由生成器从对应数据文件现算替换（见 gen 的 _analysis_placeholders），不手写数字。"
   ],
   "family": "ascend-950pr-dsv41f-versions",
-  "latest": "v134",
+  "latest": "v135",
   "order": [
+    "v135",
     "v134",
     "v133",
     "v131"
   ],
   "versions": [
+    {
+      "id": "v135",
+      "label": "v135（v13.5 · AIV 通信展开 + graph-int1 · 当前）",
+      "file": "docs/external/domains/ascend-950pr-dsv41f-vers13-5.html",
+      "date": "2026-11-05",
+      "display": "v13.5",
+      "summary": "AIV 通信展开 + graph-int1",
+      "window": "同窗配对（base×2 均值 vs cand；AIV on/off）",
+      "data_file": "data/v135_aiv_g1.json",
+      "data_sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe",
+      "history_note": "v13.4=batch 2048/AIV off、v13.1=batch 512 为历史口径",
+      "sources": [
+        "data/v135_aiv_g1.json（sha256 67ab5c6d…，ladder/5pt + config.paired_delta_vs_base_same_window_pct + guard_evidence + refbench + design_limit_context）",
+        "data/v134_batch2048.json（v13.4 batch 2048 / AIV off 基线对照）",
+        "versions.json 的 date/window 元数据"
+      ],
+      "analysis": [
+        {
+          "title": "版本定位",
+          "body": [
+            "v13.5 在 v13.4（batch {batch}，AIV off）基础上启用 AIV 通信展开（HCCL_OP_EXPANSION_MODE={aiv_mode}）与 graph-int {graph_int}；目标是在同一 batch 口径下压缩 EP 通信开销，而不是继续放大 batch。",
+            "与上一版关系：v13.3 证明 dispatch-only NOZERO 的收益，v13.4 把 prefill batch 提到 {batch}；v13.5 在二者之上叠加通信展开与更小图捕获粒度，形成当前主表口径。"
+          ]
+        },
+        {
+          "title": "核心改动",
+          "body": [
+            "机制：HCCL all_to_all 走 AIV 展开（HCCL_OP_EXPANSION_MODE={aiv_mode}），大消息（31.5MB）带宽 {aiv_gbps_315mb} GB/s，达到 host 中继上限 {host_relay_ceiling} GB/s 的 {aiv_pct_ceiling}%；graph-int 设为 {graph_int}，把捕获 batch 粒度调小以覆盖目标 batch 形状。",
+            "选择理由：batch {batch} 下模型已非带宽受限——prefill MFU {prefill_mfu}、decode MFU {decode_mfu}（相对 GEMM roof {gemm_roof_tflops} TFLOPS）；通信展开 + 小图粒度主要降低 dispatch 等待与启动开销，且 AIV 只是传输实现替换，不改 all_to_all 数值语义。"
+          ]
+        },
+        {
+          "title": "数据解读",
+          "body": [
+            "5pt 表/图见上：N=16 prefill {n16_prefill} tok/s/rank、decode {n16_decode_gpu} tok/s/GPU（{n16_decode_user} tok/s/user）、TTFT_est {n16_ttft} ms、TTFT_batch {n16_ttft_batch} ms；同窗配对 N16：prefill {paired_n16_prefill}、decode_step {paired_n16_decode2}、TTFT_batch {paired_n16_ttft}。",
+            "全 5pt 配对见上表；N32 decode_step 仅 {paired_n32_decode2}（趋零）：N 越大单步计算/launch 占比越高，AIV 省下的通信等待被摊薄，收益自然收敛。设计上限对照：AIV 31.5MB 消息 {aiv_gbps_315mb} GB/s vs host 中继 {host_relay_ceiling} GB/s（{aiv_pct_ceiling}%）；GEMM roof {gemm_roof_tflops} TFLOPS 下 prefill MFU {prefill_mfu}、decode MFU {decode_mfu}。窗口：{window}；refbench gemm4096={refbench_gemm} / hbm_copy={refbench_hbm}。"
+          ]
+        },
+        {
+          "title": "适用场景与部署建议",
+          "body": [
+            "适合 batch {batch}、EP7、通信等待明显的 prefill/长 prompt serving；serving 环境变量：HCCL_OP_EXPANSION_MODE={aiv_mode}、CUDAGRAPH_BATCH_SIZE_INTERVAL={graph_int}。",
+            "batch>2048（3072/4096）已测无收益，不建议仅靠放大 batch 提升；上线前按目标 batch/形状回归 guard：本窗 overflow={guard_overflow}、graph {graph}、SAFETY=1。"
+          ]
+        },
+        {
+          "title": "限制与未决",
+          "body": [
+            "AIV 仅是传输实现：all_to_all 输出 sha256 与默认模式相同（传输等价），不改数值语义；不同窗口/不同版本的绝对值不可混比；引擎非确定 ⇒ 精度同级而非 bitwise。",
+            "batch>2048 无收益、AIV 大消息收益随 batch 增大趋平，更多 serving 形状与长期稳定性待复核。"
+          ]
+        }
+      ]
+    },
     {
       "id": "v134",
       "label": "v134（v13.4 · batch 2048 · 当前）",
@@ -62,7 +117,8 @@
             "不同窗口/不同 batch 口径的绝对值不可跨版本混比；batch/chunk 归约顺序可能变化、引擎非确定 ⇒ 本页只声明精度同级而非 bitwise；本窗口为配对调用窗口，KV 容量口径与快档绝对数待复核，refbench 仅作环境健康参考。"
           ]
         }
-      ]
+      ],
+      "history_note": "v13.1=batch 512 为历史口径"
     },
     {
       "id": "v133",

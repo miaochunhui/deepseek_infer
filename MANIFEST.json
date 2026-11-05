@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-05 00:46:18 +0800",
+ "generated_at": "2026-11-05 13:22:00 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -276,8 +276,8 @@
   },
   {
    "path": "README.md",
-   "sha256": "120241cfafe390580b9488d9b893ade4bd0b02112e1b70885d7f15870ede9bcb",
-   "bytes": 10887
+   "sha256": "cfafe6f11912c417d04123dc8590d1262dc78e1e958c8f67e713483ab7a54940",
+   "bytes": 13146
   },
   {
    "path": "deploy/README.md",
@@ -416,13 +416,13 @@
   },
   {
    "path": "deploy/docs/RESULTS.md",
-   "sha256": "e181e9e2d061851a2cdfdd35a6cfc955137fbac701a7f54551a229b72bf7e18b",
-   "bytes": 6690
+   "sha256": "a516a8905971391c5be33a085eab6020475b2425be413717fe8ec81bf40979b6",
+   "bytes": 8826
   },
   {
    "path": "deploy/docs/RESULTS_SUMMARY.md",
-   "sha256": "2dd30b6cefeda5808e3660bba4e4a845e7beb7c392e31da4353c15e0d020d996",
-   "bytes": 7043
+   "sha256": "0d1d63d596897d23c4afcdc4179900a31c9f1188b2f2e63cfe60ffd5418906e8",
+   "bytes": 9179
   },
   {
    "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
@@ -615,9 +615,14 @@
    "bytes": 5220
   },
   {
+   "path": "benchmarks/v135_aiv_g1.json",
+   "sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe",
+   "bytes": 6484
+  },
+  {
    "path": "benchmarks/versions.json",
-   "sha256": "a55a94c8e45aa13ef8ed95b3627522c204e027aad158e82855e1e77b4c8d9eb4",
-   "bytes": 10175
+   "sha256": "3516249d7384c95e88c00e62fbefe47d9723cec98368ca9f6c8294b3431cf259",
+   "bytes": 14317
   },
   {
    "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
@@ -695,7 +700,7 @@
    "bytes": 1752
   }
  ],
- "file_count": 90,
+ "file_count": 91,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -1038,15 +1043,24 @@
  "versioned_pages": {
   "family": "ascend-950pr-dsv41f-versions",
   "order": [
+   "v135",
    "v134",
    "v133",
    "v131"
   ],
-  "latest_page_id": "v134",
+  "latest_page_id": "v135",
   "wording": "当前（页面口径；避免“最新”误读）",
   "registry": "benchmarks/versions.json",
-  "registry_sha256": "a55a94c8e45aa13ef8ed95b3627522c204e027aad158e82855e1e77b4c8d9eb4",
+  "registry_sha256": "3516249d7384c95e88c00e62fbefe47d9723cec98368ca9f6c8294b3431cf259",
   "pages": [
+   {
+    "id": "v135",
+    "label": "v135（v13.5 · AIV + graph-int1 · 当前）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+    "window": "同窗配对（base 两次均值；refbench 0.378-0.379/0.183）",
+    "data_file": "benchmarks/v135_aiv_g1.json",
+    "data_sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe"
+   },
    {
     "id": "v134",
     "label": "v134（v13.4 · batch 2048 · 当前）",
@@ -1105,5 +1119,94 @@
    ],
    "version_switch": "页内版本菜单（vers13-4/-3/-1）"
   }
+ },
+ "v13.5": {
+  "status": "released (2026-11-05); current main-table",
+  "config": {
+   "max_num_batched_tokens": 2048,
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)",
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_PCIE_EP_STATIC_SAFETY": 1
+  },
+  "data_file": "benchmarks/v135_aiv_g1.json",
+  "data_sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe",
+  "paired_delta_vs_base_same_window_pct": {
+   "1": {
+    "prefill_pct": 6.22,
+    "decode_step_pct": -3.14,
+    "ttft_batch_pct": -3.25
+   },
+   "4": {
+    "prefill_pct": 1.91,
+    "decode_step_pct": -3.17,
+    "ttft_batch_pct": -1.1
+   },
+   "8": {
+    "prefill_pct": 12.05,
+    "decode_step_pct": -3.16,
+    "ttft_batch_pct": -4.68
+   },
+   "16": {
+    "prefill_pct": 10.12,
+    "decode_step_pct": -1.65,
+    "ttft_batch_pct": -5.24
+   },
+   "32": {
+    "prefill_pct": 8.94,
+    "decode_step_pct": -0.07,
+    "ttft_batch_pct": -5.9
+   }
+  },
+  "n16": {
+   "prefill_tok_s_per_rank": 1674.524,
+   "decode_step_ms": 91.534,
+   "decode_tok_s_per_gpu": 174.799,
+   "decode_tok_s_per_user": 10.925,
+   "ttft_batch_ms": 2526.13,
+   "ttft_est_ms": 999.25
+  },
+  "design_limit_context": {
+   "hccl_all_to_all_AIV_gbps": {
+    "1MB": 16.85,
+    "6.9MB": 25.2,
+    "31.5MB": 25.92
+   },
+   "hccl_host_relay_ceiling_gbps": 31.5,
+   "aiv_large_msg_pct_of_ceiling": 82.3,
+   "hbm_copy_GBs": 734,
+   "gemm_4096_bf16_TFLOPS": 363.6,
+   "model_prefill_mfu_pct_estimate": "~10-11% of GEMM roof (compute-bound by grouped MoE/kernels, not bandwidth)",
+   "model_decode_mfu_pct_estimate": "~1.2-1.6% of GEMM roof (kernel/launch floors dominate)"
+  },
+  "guard_evidence": {
+   "window": "v135_measure/guard",
+   "overflow": 0,
+   "graph_capture": "7/7",
+   "batch": 2048,
+   "safety": "DEEPINFER_PCIE_EP_STATIC_SAFETY=1",
+   "result": "GUARD_EXIT=0, no OVERFLOW exception"
+  },
+  "precision_class": "no-quantization; AIV is transport implementation only (all_to_all output sha256 identical to default mode)",
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+  "online_pages": {
+   "opensource_user_page": {
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+    "http": 200
+   },
+   "publish": {
+    "PUBLISH_LATEST": "PASS",
+    "candidate": "4a824397",
+    "readback": "match/401"
+   }
+  },
+  "history": {
+   "v13.4": "batch2048 previous main-table",
+   "v13.3": "dispatch-only NOZERO",
+   "v13.1": "batch512 historical",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "v13.5 当前主表；v13 invalid/CORRECTION 不变。"
  }
 }

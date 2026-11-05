@@ -1,4 +1,4 @@
-> v13.4 已正式发布（2026-11-04）：prefill batch 2048 为当前主表口径（可引用，精度同级/非 bitwise）；v13.1 为 batch512 历史对照；v13 数据仍为容量溢出态历史证据，不可引用。
+> v13.5 已正式发布（2026-11-05）：AIV 通信展开 + graph-int1 为当前主表口径（可引用，精度同级/非 bitwise）；v13.4 为上一版主表；v13.1 为 batch512 历史；v13 数据仍为容量溢出态历史证据，不可引用。
 
 > v13（2026-11-03 发布）数据已失效（decode 容量溢出），v13 数字改为历史证据、不可引用；v13.4（batch2048）为当前主表口径，v13.1（batch512）仅为历史对照。
 
@@ -30,6 +30,27 @@
 - 门证据：component dispatch parity bitwise-equal；guard_overflow=0；graph_capture=7/7；同窗配对 5pt（慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测）。
 - 数据源：benchmarks/v133_nzdo_paired.json（sha256 bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a，页面同源）。
 - v13 invalid 历史与既有 CORRECTION 状态不变（v13 仍仅历史证据）。
+
+## v13.5：AIV 通信展开 + graph-int1（当前主表）
+
+- 配置：batch 2048 + NOZERO dispatch-only + cap legacy(C=n) + **HCCL_OP_EXPANSION_MODE=AIV** + **CUDAGRAPH_BATCH_SIZE_INTERVAL=1**；5 点典型工况。
+- 同窗配对 delta（base = 安装态 33aa04d8 + NOZERO + graph-int2 + 默认 HCCL；candidate 追加 AIV + graph-int1；base 测两次取均值，refbench gemm4096 0.378-0.379ms / hbm_copy 0.183ms）：
+
+| N | prefill 变化 | decode_step 变化 | TTFT_batch 变化 |
+|---|---|---|---|
+| 1 | +6.22% | -3.14% | -3.25% |
+| 4 | +1.91% | -3.17% | -1.10% |
+| 8 | +12.05% | -3.16% | -4.68% |
+| 16 | +10.12% | -1.65% | -5.24% |
+| 32 | +8.94% | -0.07% | -5.90% |
+
+- N=16 候选绝对数：prefill **1674.5 tok/s/rank**、decode_step **91.53 ms**（**174.8 tok/s/GPU**、**10.925 tok/s/user**）、TTFT_batch **2526.1 ms**（原始批墙钟，含 harness 固定开销；推导 TTFT_est 999 ms）。
+- 设计上限：AIV all_to_all 31.5MB **25.92 GB/s** = host 中继模型 31.5 GB/s 的 **82.3%**；HBM copy 734 GB/s；GEMM roof **363.6 TFLOPS**；prefill MFU **~10-11% of GEMM roof (compute-bound by grouped MoE/kernels, not bandwidth)**、decode MFU **~1.2-1.6% of GEMM roof (kernel/launch floors dominate)**；batch 3072/4096 已测无收益（瓶颈在 kernel/engine，不在带宽/峰值）。
+- 精度与 guard：无量化（AIV 仅是传输实现，all_to_all 输出 sha256 与默认一致）；DEEPINFER_PCIE_EP_STATIC_SAFETY=1 -> overflow=**0**、graph **7/7**、GUARD_EXIT=0。
+- 部署 env：DEEPINFER_PCIE_EP_STATIC_SAFETY=1、HCCL_OP_EXPANSION_MODE=AIV、CUDAGRAPH_BATCH_SIZE_INTERVAL=1、max_num_batched_tokens=2048、dispatch-only NOZERO、decode cap legacy(C=n)。
+- 页面：https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html（opensource 200；infra 版本页 vers13-5）。
+- 历史：v13.4=batch2048（上一版主表）；v13.3=NOZERO 配对；v13.1=batch512 历史；v13 invalid 历史与 CORRECTION 状态不变。
+- 数据源：benchmarks/v135_aiv_g1.json（sha256 67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe）。
 
 ## 版本化页面（版本族）
 

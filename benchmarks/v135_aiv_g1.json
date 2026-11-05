@@ -1,0 +1,252 @@
+{
+ "generated_at": "2026-11-05 12:56:19 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "v135_cand_aiv_g1",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "0",
+ "ep_static_env": "1",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
+  "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 2,
+  "K": 16,
+  "long_tokens": 200,
+  "eplb": "disabled for steady-state measurement"
+ },
+ "config": {
+  "ep": 7,
+  "batch": 2048,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "1",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)",
+  "static_ep_optimized": true,
+  "dispatch_nozero_only": true,
+  "decode_cap_mode": "legacy(C=n)",
+  "max_num_batched_tokens": 2048,
+  "hccl_op_expansion_mode": "AIV",
+  "cudagraph_batch_size_interval": 1,
+  "precision_class": "no-quantization; AIV is transport implementation only (all_to_all output sha256 identical to default mode)",
+  "paired_arm": "base = installed 33aa04d8, NOZERO dispatch-only, graph-int 2, default HCCL expansion; candidate adds AIV + graph-int 1",
+  "paired_delta_vs_base_same_window_pct": {
+   "1": {
+    "prefill_pct": 6.22,
+    "decode_step_pct": -3.14,
+    "ttft_batch_pct": -3.25
+   },
+   "4": {
+    "prefill_pct": 1.91,
+    "decode_step_pct": -3.17,
+    "ttft_batch_pct": -1.1
+   },
+   "8": {
+    "prefill_pct": 12.05,
+    "decode_step_pct": -3.16,
+    "ttft_batch_pct": -4.68
+   },
+   "16": {
+    "prefill_pct": 10.12,
+    "decode_step_pct": -1.65,
+    "ttft_batch_pct": -5.24
+   },
+   "32": {
+    "prefill_pct": 8.94,
+    "decode_step_pct": -0.07,
+    "ttft_batch_pct": -5.9
+   }
+  },
+  "extra_windows": "base measured twice (base_a/base_b) to bracket drift; delta uses mean",
+  "guard_evidence": {
+   "window": "v135_measure/guard",
+   "overflow": 0,
+   "graph_capture": "7/7",
+   "batch": 2048,
+   "safety": "DEEPINFER_PCIE_EP_STATIC_SAFETY=1",
+   "result": "GUARD_EXIT=0, no OVERFLOW exception"
+  },
+  "refbench": {
+   "gemm4096_ms": [
+    0.378,
+    0.379
+   ],
+   "hbm_copy128MB_ms": [
+    0.183,
+    0.183
+   ]
+  },
+  "design_limit_context": {
+   "hccl_all_to_all_AIV_gbps": {
+    "1MB": 16.85,
+    "6.9MB": 25.2,
+    "31.5MB": 25.92
+   },
+   "hccl_host_relay_ceiling_gbps": 31.5,
+   "aiv_large_msg_pct_of_ceiling": 82.3,
+   "hbm_copy_GBs": 734,
+   "gemm_4096_bf16_TFLOPS": 363.6,
+   "model_prefill_mfu_pct_estimate": "~10-11% of GEMM roof (compute-bound by grouped MoE/kernels, not bandwidth)",
+   "model_decode_mfu_pct_estimate": "~1.2-1.6% of GEMM roof (kernel/launch floors dominate)"
+  }
+ },
+ "ladder": [
+  {
+   "N": 1,
+   "prefill_tok_s_per_rank": 406.96,
+   "prefill_tok_s_agg7": 2848.72,
+   "decode_step_s": 0.036795,
+   "decode_step_ms": 36.795,
+   "decode_tok_s_per_gpu": 27.177,
+   "decode_tok_s_agg7": 190.24,
+   "decode_tok_s_per_user": 27.177,
+   "ttft_batch_ms": 1805.35,
+   "ttft_est_ms": 270.23,
+   "harness_fixed_overhead_ms": 1530.2,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.3785,
+     1.7653
+    ],
+    "long_out1_s": [
+     1.8073,
+     1.8034
+    ],
+    "short_out1plusK_s": [
+     2.3583,
+     1.963
+    ]
+   }
+  },
+  {
+   "N": 4,
+   "prefill_tok_s_per_rank": 786.968,
+   "prefill_tok_s_agg7": 5508.78,
+   "decode_step_s": 0.05285,
+   "decode_step_ms": 52.85,
+   "decode_tok_s_per_gpu": 75.686,
+   "decode_tok_s_agg7": 529.8,
+   "decode_tok_s_per_user": 18.921,
+   "ttft_batch_ms": 2092.73,
+   "ttft_est_ms": 535.72,
+   "harness_fixed_overhead_ms": 1546.85,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.4144,
+     1.8053
+    ],
+    "long_out1_s": [
+     2.2567,
+     1.9288
+    ],
+    "short_out1plusK_s": [
+     2.6501,
+     2.2609
+    ]
+   }
+  },
+  {
+   "N": 8,
+   "prefill_tok_s_per_rank": 1594.011,
+   "prefill_tok_s_agg7": 11158.07,
+   "decode_step_s": 0.067284,
+   "decode_step_ms": 67.284,
+   "decode_tok_s_per_gpu": 118.899,
+   "decode_tok_s_agg7": 832.29,
+   "decode_tok_s_per_user": 14.862,
+   "ttft_batch_ms": 2090.43,
+   "ttft_est_ms": 544.07,
+   "harness_fixed_overhead_ms": 1536.33,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.419,
+     1.8083
+    ],
+    "long_out1_s": [
+     2.0915,
+     2.0894
+    ],
+    "short_out1plusK_s": [
+     2.8822,
+     2.4982
+    ]
+   }
+  },
+  {
+   "N": 16,
+   "prefill_tok_s_per_rank": 1674.524,
+   "prefill_tok_s_agg7": 11721.67,
+   "decode_step_s": 0.091534,
+   "decode_step_ms": 91.534,
+   "decode_tok_s_per_gpu": 174.799,
+   "decode_tok_s_agg7": 1223.59,
+   "decode_tok_s_per_user": 10.925,
+   "ttft_batch_ms": 2526.13,
+   "ttft_est_ms": 999.25,
+   "harness_fixed_overhead_ms": 1507.76,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.4234,
+     1.8135
+    ],
+    "long_out1_s": [
+     2.5415,
+     2.5107
+    ],
+    "short_out1plusK_s": [
+     3.2859,
+     2.88
+    ]
+   }
+  },
+  {
+   "N": 32,
+   "prefill_tok_s_per_rank": 1599.546,
+   "prefill_tok_s_agg7": 11196.82,
+   "decode_step_s": 0.132624,
+   "decode_step_ms": 132.624,
+   "decode_tok_s_per_gpu": 241.284,
+   "decode_tok_s_agg7": 1688.99,
+   "decode_tok_s_per_user": 7.54,
+   "ttft_batch_ms": 3526.56,
+   "ttft_est_ms": 2033.16,
+   "harness_fixed_overhead_ms": 1453.38,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.4306,
+     1.8214
+    ],
+    "long_out1_s": [
+     3.3763,
+     3.6768
+    ],
+    "short_out1plusK_s": [
+     3.9403,
+     3.5557
+    ]
+   }
+  }
+ ],
+ "updated_at": "2026-11-05 12:58:02 +0800",
+ "partial": false,
+ "sweep_variant": "5pt_bucket_aligned"
+}
