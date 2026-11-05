@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-05 17:26:35 +0800",
+ "generated_at": "2026-11-05 21:12:50 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -713,9 +713,39 @@
    "path": "deploy/patches/kernel-trim-candidate.patch",
    "sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
    "bytes": 13548
+  },
+  {
+   "path": "benchmarks/V137_KERNEL_ASYNC_CANDIDATE.md",
+   "sha256": "3457d0c6ad3ac38f9ed2f6c499834da995060e2c89245ea5b9d9ae0bb91de803",
+   "bytes": 3963
+  },
+  {
+   "path": "benchmarks/v137_kernel_async.json",
+   "sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+   "bytes": 6494
+  },
+  {
+   "path": "deploy/candidates/v137/mlp_gate.py",
+   "sha256": "e6103f12a3ff5cdad86387d41341a713e3ed33673edb0520c2fe459d73486f42",
+   "bytes": 29258
+  },
+  {
+   "path": "deploy/candidates/v137/pcie_ep_static.trim_async.py",
+   "sha256": "a7402992acbd437d9b70d5f5f05bbfffa75e6df6687ea3eae64c916831314c06",
+   "bytes": 52321
+  },
+  {
+   "path": "deploy/patches/mlp-gate-2chunk-v137.patch",
+   "sha256": "1d2a0a4645ab9eec7a4f0e9c7c6fabe66f2fc84ec7c0a75c604731e1d08c1175",
+   "bytes": 29993
+  },
+  {
+   "path": "deploy/patches/pcie-trim-async-v137.patch",
+   "sha256": "46b1ca5345be82344171b55332681167eac0765765fa0b70a3eb04737cdabc90",
+   "bytes": 25645
   }
  ],
- "file_count": 94,
+ "file_count": 100,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -1136,6 +1166,40 @@
   },
   "candidate_pages": [
    {
+    "id": "v137",
+    "version": "v13.7-candidate",
+    "label": "v137（v13.7 候选 · kernel_trim + async 2-chunk · staged 未安装）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-7.html",
+    "status": "staged_candidate_not_installed",
+    "data_file": "benchmarks/v137_kernel_async.json",
+    "data_sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+    "patch_files": [
+     "deploy/patches/pcie-trim-async-v137.patch",
+     "deploy/patches/mlp-gate-2chunk-v137.patch"
+    ],
+    "patch_md5s": [
+     "cbd3addd2325ff7725f931f2539b52d0",
+     "6be695b47e6a34777715d1fcb7b13dcf"
+    ],
+    "window": "interleaved 5pt：base1 -> cand -> base2 括号对照，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05）",
+    "gates": {
+     "interleaved_5pt": "PASS",
+     "graph": "7/7",
+     "graph_note": "base/cand both 7/7 graph capture finished",
+     "overflow": 0,
+     "overflow_note": "0 lines both arms",
+     "component_trim_parity": "PASS",
+     "component_async_dyn_parity": "PASS",
+     "parity_note": "async dyn parity world1+world7：structural tensors bitwise；y within sync-control noise",
+     "async_component_wall": {
+      "serial_s": 0.1145,
+      "async_s": 0.0808,
+      "speedup_x": 1.417,
+      "setup": "dummy expert GEMM + dyn a2a, tokens=2048"
+     }
+    }
+   },
+   {
     "id": "v136",
     "version": "v13.6-candidate",
     "label": "v136（v13.6 候选 · kernel_trim · staged 未安装）",
@@ -1355,5 +1419,130 @@
    "v13": "invalid capacity-overflow history"
   },
   "note": "candidate 未安装；历史 v13.1–v13.5 文件与 versioned_pages.order/latest/pages 不变。"
+ },
+ "v13.7_candidate": {
+  "status": "staged candidate; production installed unchanged (production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51))",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+   "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+   "defaults": "all flags default 0/off => serial byte-identical paths",
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+   {
+    "role": "pcie",
+    "file": "deploy/patches/pcie-trim-async-v137.patch",
+    "md5": "cbd3addd2325ff7725f931f2539b52d0",
+    "sha256": "a7402992acbd437d9b70d5f5f05bbfffa75e6df6687ea3eae64c916831314c06",
+    "base_installed_md5": "33aa04d849295847c91aa52d10119302"
+   },
+   {
+    "role": "mlp",
+    "file": "deploy/patches/mlp-gate-2chunk-v137.patch",
+    "md5": "6be695b47e6a34777715d1fcb7b13dcf",
+    "sha256": "e6103f12a3ff5cdad86387d41341a713e3ed33673edb0520c2fe459d73486f42",
+    "base_installed_md5": "98938b51e83f54c4c41bc93274bda3c1"
+   }
+  ],
+  "data_file": "benchmarks/v137_kernel_async.json",
+  "data_sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+  "paired_delta_pct": {
+   "1": {
+    "prefill_pct": 6.7,
+    "decode_pct": -4.2,
+    "ttft_pct": -6.0
+   },
+   "4": {
+    "prefill_pct": 18.9,
+    "decode_pct": -2.7,
+    "ttft_pct": -14.6
+   },
+   "8": {
+    "prefill_pct": 12.2,
+    "decode_pct": -3.2,
+    "ttft_pct": -9.9
+   },
+   "16": {
+    "prefill_pct": 19.1,
+    "decode_pct": -1.7,
+    "ttft_pct": -14.7
+   },
+   "32": {
+    "prefill_pct": 7.7,
+    "decode_pct": -1.9,
+    "ttft_pct": -6.8
+   }
+  },
+  "gates": {
+   "interleaved_5pt": "PASS",
+   "graph": "7/7",
+   "graph_note": "base/cand both 7/7 graph capture finished",
+   "overflow": 0,
+   "overflow_note": "0 lines both arms",
+   "component_trim_parity": "PASS",
+   "component_async_dyn_parity": "PASS",
+   "parity_note": "async dyn parity world1+world7：structural tensors bitwise；y within sync-control noise",
+   "async_component_wall": {
+    "serial_s": 0.1145,
+    "async_s": 0.0808,
+    "speedup_x": 1.417,
+    "setup": "dummy expert GEMM + dyn a2a, tokens=2048"
+   }
+  },
+  "root_cause": {
+   "title": "MIN_TOKENS 阈值错误导致流水被关闭",
+   "detail": "per-step prefill tokens at N16 < 512，MIN_TOKENS=512 会关闭 pipeline 而杀掉收益；改为 InputMetadata.num_reqs>=4 后恢复并超过原收益。",
+   "no_threshold_arm": {
+    "N16": {
+     "prefill_pct": 19.2,
+     "ttft_pct": -15.0
+    },
+    "N32": {
+     "prefill_pct": 7.9,
+     "ttft_pct": -6.7
+    },
+    "decode_pct_range": "-2.2~-2.5"
+   },
+   "n1_note": "N1 pipeline-off，仍由 trim 得到 +6.7% prefill / -4.2% decode"
+  },
+  "limits": [
+   "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51），本页不是已安装版本。",
+   "所有 flag 默认关（serial byte-identical 路径）；收益来自显式开 TRIM/ASYNC_COMM/CHUNK2_OVERLAP + MIN_REQS=4。",
+   "单窗口 interleaved 5pt（base1→cand→base2，repeats=2）；引擎非确定 => 精度同级非 bitwise，绝对值不可跨窗口/跨版本混比。",
+   "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM 363.6 TFLOPS roof、prefill MFU ~10-11%、HBM 734 GB/s 未饱和（未变）。",
+   "async 组件 wall 1.417x 是组件级（dummy expert GEMM + dyn a2a）证据，不等于端到端 1.417x。"
+  ],
+  "install_rollback": {
+   "executed": false,
+   "steps": {
+    "install": [
+     "cp pcie_ep_static.trim_async.py deepinfer/pcie_ep_static.py",
+     "cp mlp_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+     "launch with flags: DEEPINFER_KERNEL_TRIM=1 DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM=1 DEEPINFER_PREFILL_CHUNK2_OVERLAP=1 DEEPINFER_PREFILL_CHUNK2_MIN_REQS=4 DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS=0"
+    ],
+    "rollback": [
+     "restore backups /home/mch/dev/handoff-patches/*/pcie_ep_static.py.bak + mlp.py.bak",
+     "verify md5 33aa04d849295847c91aa52d10119302 / 98938b51e83f54c4c41bc93274bda3c1"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-7.html",
+  "precision_class": "语义等价；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.6": "kernel_trim candidate",
+   "v13.5": "AIV + graph-int1 current main-table",
+   "v13.4": "batch2048 previous",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "candidate 未安装；历史 v13.1–v13.6 文件与 versioned_pages.order/latest/pages 不变。"
  }
 }
