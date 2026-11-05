@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-05 13:22:00 +0800",
+ "generated_at": "2026-11-05 17:26:35 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -698,9 +698,24 @@
    "path": "benchmarks/static-opt/ab3_report.json",
    "sha256": "9415026084754ed63c4e21ad18878301aff0892bc87eb3e55165b05ebf5a66d9",
    "bytes": 1752
+  },
+  {
+   "path": "benchmarks/V136_KERNEL_TRIM_CANDIDATE.md",
+   "sha256": "cc5720bf6ed4f6e8ff718fbbd6d9e9aa08dc360c3668b72c76b0242166e53fcd",
+   "bytes": 3295
+  },
+  {
+   "path": "benchmarks/v136_kernel_trim.json",
+   "sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+   "bytes": 6720
+  },
+  {
+   "path": "deploy/patches/kernel-trim-candidate.patch",
+   "sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
+   "bytes": 13548
   }
  ],
- "file_count": 91,
+ "file_count": 94,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -1118,7 +1133,29 @@
     "面向开发者"
    ],
    "version_switch": "页内版本菜单（vers13-4/-3/-1）"
-  }
+  },
+  "candidate_pages": [
+   {
+    "id": "v136",
+    "version": "v13.6-candidate",
+    "label": "v136（v13.6 候选 · kernel_trim · staged 未安装）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-6.html",
+    "status": "staged_candidate_not_installed",
+    "data_file": "benchmarks/v136_kernel_trim.json",
+    "data_sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+    "patch_file": "deploy/patches/kernel-trim-candidate.patch",
+    "patch_md5": "fb51beb08f1c38054fe304c0506498ae",
+    "window": "同窗口 AIV + CUDAGRAPH_BATCH_SIZE_INTERVAL=1 + batch 2048，5pt 配对 kt0/kt1（repeats=2，2026-11-05 16:29–16:39）",
+    "gates": {
+     "component_parity": "PASS",
+     "component_parity_note": "no-model 7-rank static EP dispatch+combine: pos/psum/rw/mask/valid-row xpad bitwise equal; y maxdiff 0.0625–0.125 vs trim0-vs-trim0 control noise (same class)",
+     "five_pt_paired": "PASS",
+     "graph": "7/7",
+     "overflow": 0,
+     "graph_note": "both arms 7/7 All graph capturing finished x7; MEGA_MOE_PCIE_OVERFLOW 0 lines both arms"
+    }
+   }
+  ]
  },
  "v13.5": {
   "status": "released (2026-11-05); current main-table",
@@ -1208,5 +1245,115 @@
    "v13": "invalid capacity-overflow history"
   },
   "note": "v13.5 当前主表；v13 invalid/CORRECTION 不变。"
+ },
+ "v13.6_candidate": {
+  "status": "staged candidate; production installed unchanged (production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd))",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_KERNEL_TRIM_default": 0,
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)",
+   "DEEPINFER_PCIE_EP_STATIC_SAFETY": 1
+  },
+  "patch": {
+   "file": "deploy/patches/kernel-trim-candidate.patch",
+   "md5": "fb51beb08f1c38054fe304c0506498ae",
+   "sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
+   "flag": "DEEPINFER_KERNEL_TRIM=1",
+   "base_installed_md5": "33aa04d849295847c91aa52d10119302"
+  },
+  "data_file": "benchmarks/v136_kernel_trim.json",
+  "data_sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+  "expected": {
+   "kernels_per_step_delta": -880,
+   "kernels_total_reference": 9900,
+   "kernels_reduction_pct": -8.9,
+   "memset_mb_per_step": -276
+  },
+  "paired_delta_pct": {
+   "1": {
+    "prefill_pct": 5.84,
+    "decode_step_pct": -6.1,
+    "ttft_batch_pct": -5.21
+   },
+   "4": {
+    "prefill_pct": 2.67,
+    "decode_step_pct": -2.8,
+    "ttft_batch_pct": -4.49
+   },
+   "8": {
+    "prefill_pct": 1.75,
+    "decode_step_pct": -2.47,
+    "ttft_batch_pct": -4.23
+   },
+   "16": {
+    "prefill_pct": 1.66,
+    "decode_step_pct": -1.71,
+    "ttft_batch_pct": -3.78
+   },
+   "32": {
+    "prefill_pct": 0.61,
+    "decode_step_pct": -2.29,
+    "ttft_batch_pct": -2.77
+   }
+  },
+  "gates": {
+   "component_parity": "PASS",
+   "component_parity_note": "no-model 7-rank static EP dispatch+combine: pos/psum/rw/mask/valid-row xpad bitwise equal; y maxdiff 0.0625–0.125 vs trim0-vs-trim0 control noise (same class)",
+   "five_pt_paired": "PASS",
+   "graph": "7/7",
+   "overflow": 0,
+   "graph_note": "both arms 7/7 All graph capturing finished x7; MEGA_MOE_PCIE_OVERFLOW 0 lines both arms"
+  },
+  "limits": [
+   "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd），本页不是已安装版本。",
+   "单窗口、5pt 配对（kt0/kt1，repeats=2）；引擎非确定 ⇒ 精度同级而非 bitwise，绝对值不可跨窗口/跨版本混比。",
+   "收益随 batch 增大收敛（N32 decode_step −2.29%），kernel 地板下移是当前主要杠杆；comm/compute overlap 仍未落地。",
+   "组件 parity 只覆盖 no-model 静态 EP dispatch+combine；模型级 token parity 受引擎非确定性限制（既有结论）。"
+  ],
+  "negative_results": [
+   {
+    "item": "fastdyn（EP dyn host trim）",
+    "result": "interleaved −0.26% / −0.24% ⇒ no gain"
+   },
+   {
+    "item": "pipeline v1（stream 包整次）",
+    "result": "prefill +1.5% 但 TTFT +3.2% 更差 ⇒ rejected"
+   },
+   {
+    "item": "align=128",
+    "result": "deep_gemm 组件 valid 行 bitwise 不等（maxdiff 212992 vs align=256 control bitwise） ⇒ align<256 不可用"
+   },
+   {
+    "item": "async codegen v1/v2",
+    "result": "生成文件 SyntaxError/缩进错误 ⇒ 停止通用 codegen，手写闭包拆分待办"
+   }
+  ],
+  "install_rollback": {
+   "executed": false,
+   "steps": {
+    "install": [
+     "cp pcie_ep_static.trim.py /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+     "launch with DEEPINFER_KERNEL_TRIM=1（其它 env 沿用 v13.5 recipe）"
+    ],
+    "rollback": [
+     "cp /home/mch/dev/handoff-patches/<backup> /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+     "verify md5 = 33aa04d849295847c91aa52d10119302"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-6.html",
+  "precision_class": "语义等价；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.5": "AIV + graph-int1 current main-table",
+   "v13.4": "batch2048 previous",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "candidate 未安装；历史 v13.1–v13.5 文件与 versioned_pages.order/latest/pages 不变。"
  }
 }

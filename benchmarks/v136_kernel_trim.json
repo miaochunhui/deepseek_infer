@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "id": "v136",
+  "version": "v13.6-candidate",
+  "display": "v13.6",
+  "date": "2026-11-05",
+  "status": "staged_candidate",
+  "install_state": "production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd)",
+  "title": "昇腾 950PR · DSv41f 推理部署 · v13.6 候选（kernel_trim）",
+  "summary": "kernel_trim：decode kernel 地板下移（K1–K4，约 −880 kernels/step）",
+  "window": "同窗口 AIV + CUDAGRAPH_BATCH_SIZE_INTERVAL=1 + batch 2048，5pt 配对 kt0/kt1（repeats=2，2026-11-05 16:29–16:39）",
+  "config": {
+    "batch": 2048,
+    "HCCL_OP_EXPANSION_MODE": "AIV",
+    "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+    "DEEPINFER_KERNEL_TRIM": 1,
+    "DEEPINFER_KERNEL_TRIM_default": 0,
+    "dispatch_nozero_only": true,
+    "decode_cap_mode": "legacy(C=n)",
+    "DEEPINFER_PCIE_EP_STATIC_SAFETY": 1
+  },
+  "patch": {
+    "file": "pcie_ep_static.trim.py",
+    "md5": "fb51beb08f1c38054fe304c0506498ae",
+    "sha256": "7aa84bcde52b56c64d3a7df8569da1e0ab2adfc2055dd5c6dddce6ff9c45bbe2",
+    "diff_file": "kernel_trim.diff.patch",
+    "diff_md5": "c49de099c3ba1a0302223a859834a0b6",
+    "diff_sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
+    "diff_lines": 213,
+    "flag": "DEEPINFER_KERNEL_TRIM=1",
+    "base_installed_md5": "33aa04d849295847c91aa52d10119302",
+    "model_runner_md5": "9c028acd9b17f521e3a6602a7b2626ae"
+  },
+  "changes": [
+    {"id": "K1", "desc": "cache per-shape constants (src_tok/spec/_ar_n/ar/ones)", "kernels_per_step": -320},
+    {"id": "K2", "desc": "dispatch packed buffer zeros -> empty (fully overwritten invariant + first-eager assert)", "kernels_per_step": -40, "memset_mb_per_step": -276},
+    {"id": "K3", "desc": "combine tok identity / otok int32 view", "kernels_per_step": -160},
+    {"id": "K4", "desc": "remove redundant masks (dest clamp_min, aligned, mm cols, pos_pad fill)", "kernels_per_step": -360}
+  ],
+  "expected": {
+    "kernels_per_step_delta": -880,
+    "kernels_total_reference": 9900,
+    "kernels_reduction_pct": -8.9,
+    "memset_mb_per_step": -276
+  },
+  "base_ladder": [
+    {"N": 1, "prefill_tok_s_per_rank": 402.9, "decode_step_ms": 37.19, "decode_tok_s_per_gpu": 26.89, "ttft_batch_ms": 1811.0, "decode_tok_s_per_user": 26.89},
+    {"N": 4, "prefill_tok_s_per_rank": 789.5, "decode_step_ms": 53.24, "decode_tok_s_per_gpu": 75.14, "ttft_batch_ms": 2095.7, "decode_tok_s_per_user": 18.78},
+    {"N": 8, "prefill_tok_s_per_rank": 1602.0, "decode_step_ms": 66.88, "decode_tok_s_per_gpu": 119.61, "ttft_batch_ms": 2092.8, "decode_tok_s_per_user": 14.95},
+    {"N": 16, "prefill_tok_s_per_rank": 1692.3, "decode_step_ms": 91.65, "decode_tok_s_per_gpu": 174.57, "ttft_batch_ms": 2521.4, "decode_tok_s_per_user": 10.91},
+    {"N": 32, "prefill_tok_s_per_rank": 1604.7, "decode_step_ms": 133.09, "decode_tok_s_per_gpu": 240.44, "ttft_batch_ms": 3526.6, "decode_tok_s_per_user": 7.514}
+  ],
+  "ladder": [
+    {"N": 1, "prefill_tok_s_per_rank": 426.4, "decode_step_ms": 34.92, "decode_tok_s_per_gpu": 28.64, "ttft_batch_ms": 1716.6, "decode_tok_s_per_user": 28.64},
+    {"N": 4, "prefill_tok_s_per_rank": 810.6, "decode_step_ms": 51.75, "decode_tok_s_per_gpu": 77.30, "ttft_batch_ms": 2001.7, "decode_tok_s_per_user": 19.32},
+    {"N": 8, "prefill_tok_s_per_rank": 1630.0, "decode_step_ms": 65.23, "decode_tok_s_per_gpu": 122.64, "ttft_batch_ms": 2004.3, "decode_tok_s_per_user": 15.33},
+    {"N": 16, "prefill_tok_s_per_rank": 1720.4, "decode_step_ms": 90.08, "decode_tok_s_per_gpu": 177.61, "ttft_batch_ms": 2426.1, "decode_tok_s_per_user": 11.10},
+    {"N": 32, "prefill_tok_s_per_rank": 1614.4, "decode_step_ms": 130.05, "decode_tok_s_per_gpu": 246.05, "ttft_batch_ms": 3429.0, "decode_tok_s_per_user": 7.689}
+  ],
+  "paired_delta_pct": {
+    "1": {"prefill_pct": 5.84, "decode_step_pct": -6.10, "ttft_batch_pct": -5.21},
+    "4": {"prefill_pct": 2.67, "decode_step_pct": -2.80, "ttft_batch_pct": -4.49},
+    "8": {"prefill_pct": 1.75, "decode_step_pct": -2.47, "ttft_batch_pct": -4.23},
+    "16": {"prefill_pct": 1.66, "decode_step_pct": -1.71, "ttft_batch_pct": -3.78},
+    "32": {"prefill_pct": 0.61, "decode_step_pct": -2.29, "ttft_batch_pct": -2.77}
+  },
+  "gates": {
+    "component_parity": "PASS",
+    "component_parity_note": "no-model 7-rank static EP dispatch+combine: pos/psum/rw/mask/valid-row xpad bitwise equal; y maxdiff 0.0625–0.125 vs trim0-vs-trim0 control noise (same class)",
+    "five_pt_paired": "PASS",
+    "graph": "7/7",
+    "overflow": 0,
+    "graph_note": "both arms 7/7 All graph capturing finished x7; MEGA_MOE_PCIE_OVERFLOW 0 lines both arms"
+  },
+  "negative_results": [
+    {"item": "fastdyn（EP dyn host trim）", "result": "interleaved −0.26% / −0.24% ⇒ no gain"},
+    {"item": "pipeline v1（stream 包整次）", "result": "prefill +1.5% 但 TTFT +3.2% 更差 ⇒ rejected"},
+    {"item": "align=128", "result": "deep_gemm 组件 valid 行 bitwise 不等（maxdiff 212992 vs align=256 control bitwise） ⇒ align<256 不可用"},
+    {"item": "async codegen v1/v2", "result": "生成文件 SyntaxError/缩进错误 ⇒ 停止通用 codegen，手写闭包拆分待办"}
+  ],
+  "limits": [
+    "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd），本页不是已安装版本。",
+    "单窗口、5pt 配对（kt0/kt1，repeats=2）；引擎非确定 ⇒ 精度同级而非 bitwise，绝对值不可跨窗口/跨版本混比。",
+    "收益随 batch 增大收敛（N32 decode_step −2.29%），kernel 地板下移是当前主要杠杆；comm/compute overlap 仍未落地。",
+    "组件 parity 只覆盖 no-model 静态 EP dispatch+combine；模型级 token parity 受引擎非确定性限制（既有结论）。"
+  ],
+  "install_rollback": {
+    "install": [
+      "cp pcie_ep_static.trim.py /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+      "launch with DEEPINFER_KERNEL_TRIM=1（其它 env 沿用 v13.5 recipe）"
+    ],
+    "rollback": [
+      "cp /home/mch/dev/handoff-patches/<backup> /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+      "verify md5 = 33aa04d849295847c91aa52d10119302"
+    ]
+  },
+  "source": {
+    "release_dir": "/data/tmp/v41f-profile/v136_release/",
+    "candidate_md": "/data/tmp/v41f-profile/KERNEL_TRIM_V136_CANDIDATE.md",
+    "candidate_md_md5": "2f7ebc7f80b7f7ebad17062a0834d8c5",
+    "release_notes": {"file": "RELEASE_NOTES.md", "md5": "7fbc32cb932bf0248517a9165ef4fecb", "sha256": "b2d7e8b88be240649ab4c6f2c2f72564567ee1f480b6032ab7fdeeb39d1cfcbb"},
+    "candidate_json": {"file": "v136_candidate.json", "md5": "be59631a533b2ea341abbd005678b4fb", "sha256": "7639d800c5be79b446194c60dd3ab6239886df96e98397511c18ddc213964c80"}
+  }
+}
