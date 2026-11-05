@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "v138",
+  "version": "v13.8",
+  "display": "v13.8",
+  "date": "2026-11-06",
+  "status": "gates_passed_installed_default_off",
+  "install_state": "GPU 机已安装 gated 版本（所有 flags 默认 OFF）；model_runner 9c028acd 未变；public 页/公开仓发布中",
+  "title": "昇腾 950PR · DSv41f 推理部署 · v13.8（dispatch token→peer 去重 + num_reqs 运行门）",
+  "summary": "v13.7（trim+async）+ prefill dispatch token→peer 去重（bitwise-safe，dispatch 行数约 −30%，N1 由 num_reqs 门保护）",
+  "window": "interleaved 5pt：base1 → cand → base2 括号对照，seqs 1/4/8/16/32，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05/06）",
+  "config": {
+    "batch": 2048,
+    "HCCL_OP_EXPANSION_MODE": "AIV",
+    "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+    "DEEPINFER_KERNEL_TRIM": 1,
+    "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+    "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+    "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+    "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+    "DEEPINFER_PCIE_EP_DISPATCH_DEDUP": 1,
+    "DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS": 4,
+    "defaults": "all flags default 0/off => serial byte-identical paths",
+    "dispatch_nozero_only": true,
+    "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+    {
+      "role": "pcie",
+      "file": "pcie_ep_static.trim_async_dedup_gate.py",
+      "md5": "119a2f0caaac5159699d8bed27e8573e",
+      "sha256": "7585b72c6fafc8457b7b5e6fd7353fc4588416c6df68bf9d475f37c854b3da1b",
+      "desc": "v13.7 async + K1–K4 trim + dispatch token→peer 去重（num_reqs 运行门）",
+      "base_installed_md5": "cbd3addd2325ff7725f931f2539b52d0",
+      "public_patch": "deploy/patches/pcie-trim-async-dedup-gate-v138.patch"
+    },
+    {
+      "role": "mlp",
+      "file": "mlp_dedup_gate.py",
+      "md5": "f9e66a908e5ad5aaa50931513b2b48a0",
+      "sha256": "950f777305daf1209d40083d1d89a390908a918982024bfef56ce3a4fecef6da",
+      "desc": "v13.7 2-chunk pipeline + num_reqs 门 + dispatch dedup 配套（gated）",
+      "base_installed_md5": "6be695b47e6a34777715d1fcb7b13dcf",
+      "public_patch": "deploy/patches/mlp-dedup-gate-v138.patch"
+    }
+  ],
+  "base_installed": {
+    "pcie_ep_static_md5": "cbd3addd2325ff7725f931f2539b52d0",
+    "mlp_md5": "6be695b47e6a34777715d1fcb7b13dcf",
+    "model_runner_md5": "9c028acd9b17f521e3a6602a7b2626ae"
+  },
+  "mechanism": [
+    "发送侧按 (dest_peer, token) 分组：每组一行 activation/SF + meta[k,spec,expert,wt]；invalid 路由保持单行。",
+    "接收侧 repeat_interleave 展开回 per-route 行，重建原 per-sender 路由顺序，再复用既有 lex/key/perm/psum/pos_pad/cast 路径。",
+    "纯复制、无浮点重结合 ⇒ bitwise；combine 仍 per-route，meta send_split/recv_split 保持 route-level 以喂回 combine a2a。",
+    "运行门：dedup 仅在 prefill dyn 且 InputMetadata.num_reqs ≥ 4 时启用（DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS=4，默认关）；N1 自动关闭、由 v13.7 路径服务（+3.9% prefill 来自 trim/async 基线）。",
+    "全部 flags 默认 0/off ⇒ serial byte-identical 路径。"
+  ],
+  "component": {
+    "summary": "DEDUP_COMP_SUMMARY=PASS",
+    "ranks": 7,
+    "bitwise_fields": ["psum", "pos", "x", "fp8", "sf", "y"],
+    "row_reduction_pct_range": [26.6, 33.9],
+    "row_reduction_pct_avg": 30.1
+  },
+  "ladder5": [
+    {"N": 1, "base": {"prefill": 441.8905, "decode_step_ms": 35.537, "ttft_est_ms": 250.52499999999998}, "cand": {"prefill": 459.284, "decode_step_ms": 35.373, "ttft_est_ms": 242.22}, "delta_pct": {"prefill": 3.9361561291767933, "decode": -0.4614908405324081, "ttft": -3.315038419319416}},
+    {"N": 4, "base": {"prefill": 830.677, "decode_step_ms": 51.4135, "ttft_est_ms": 508.88}, "cand": {"prefill": 1034.71, "decode_step_ms": 50.705, "ttft_est_ms": 417.96}, "delta_pct": {"prefill": 24.562254642899717, "decode": -1.3780427319672883, "ttft": -17.866687627731494}},
+    {"N": 8, "base": {"prefill": 1812.9409999999998, "decode_step_ms": 65.0895, "ttft_est_ms": 484.305}, "cand": {"prefill": 2100.372, "decode_step_ms": 64.982, "ttft_est_ms": 426.82}, "delta_pct": {"prefill": 15.854404528332688, "decode": -0.16515720661550715, "ttft": -11.869586314409307}},
+    {"N": 16, "base": {"prefill": 2052.1515, "decode_step_ms": 89.17150000000001, "ttft_est_ms": 829.87}, "cand": {"prefill": 2484.299, "decode_step_ms": 89.132, "ttft_est_ms": 700.97}, "delta_pct": {"prefill": 21.05826494778773, "decode": -0.044296664292964305, "ttft": -15.53255329147939}},
+    {"N": 32, "base": {"prefill": 1685.7604999999999, "decode_step_ms": 130.253, "ttft_est_ms": 1933.595}, "cand": {"prefill": 1895.164, "decode_step_ms": 130.404, "ttft_est_ms": 1734.49}, "delta_pct": {"prefill": 12.421900975850363, "decode": 0.11592823197930091, "ttft": -10.297140818009975}}
+  ],
+  "gates": {
+    "component_dedup": "PASS",
+    "component_note": "DEDUP_COMP_SUMMARY=PASS ranks=7；psum/pos/x/fp8/sf/y bitwise PASS；行数 reduction 26.6–33.9%（avg ~30.1%）",
+    "five_pt": "PASS",
+    "five_pt_note": "interleaved 5pt（seqs 1/4/8/16/32）PASS；N1 由 DEDUP_MIN_REQS=4 保护（dedup off）；收益集中在 N4–N32：prefill +12.4~+24.6%，ttft_est −10.3~−17.9%",
+    "graph": "7/7",
+    "overflow": 0,
+    "overflow_note": "0 lines all arms"
+  },
+  "final_gate": {
+    "five_pt": "PASS",
+    "publish_rule": "5pt 终门 PASS（2026-11-06）已获 Lead 授权刷新+发布；v13.1–v13.7 历史与 frozen 页不变"
+  },
+  "limits": [
+    "v13.8 已在 GPU 机安装（Lead 更新；所有 flags 默认 OFF）；model_runner 9c028acd 未变；本页发布的是 gated 产物与 5pt 证据。",
+    "收益依赖显式开 flags；默认路径 serial byte-identical。N1（num_reqs<4）dedup 关闭，收益来自 v13.7 基线。",
+    "单窗口 interleaved 括号；引擎非确定 ⇒ 精度同级非 bitwise（dedup assemble 内部为纯复制 bitwise）。",
+    "行数减少 ~30% 是 dispatch 行数口径，不等于端到端等比例收益。",
+    "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM/带宽结论沿用 v13.7（未变）。"
+  ],
+  "install_rollback": {
+    "install": [
+      "Lead 已在 GPU 机安装 gated：cp pcie_ep_static.trim_async_dedup_gate.py deepinfer/pcie_ep_static.py；cp mlp_dedup_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+      "launch with v13.7 flags + DEEPINFER_PCIE_EP_DISPATCH_DEDUP=1 + DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS=4（默认全关）"
+    ],
+    "rollback": [
+      "restore installed v13.7 pcie cbd3addd2325ff7725f931f2539b52d0 + mlp 6be695b47e6a34777715d1fcb7b13dcf from /home/mch/dev/handoff-patches/install_v138/ 备份",
+      "verify md5 cbd3addd… / 6be695b4…（model_runner 9c028acd 不变）"
+    ]
+  },
+  "source": {
+    "release_dir": "/data/tmp/v41f-profile/v138_release/",
+    "release_notes": {"file": "RELEASE_NOTES.md", "md5": "850415bbb1d2abe6ad639b475e017eb2", "sha256": "41fa4b0d0a2cea6a4a1bd884cc378c3927182742c4d99b0108869f2c67b538cb"},
+    "gated_json": {"file": "v138_kernel_dedup_gated.json", "md5": "e5214864de923a54c42e615e98d7d6ba", "sha256": "0e48de023be8b4e56ecf8c6d29daeb83d9d91d7b030a14beeb451a3d28dec00f"},
+    "raw_ladder": ["dg_base1.json", "dg_base2.json", "dg_cand.json"],
+    "remote_evidence": ["/tmp/dg_base1|cand|base2.log|json", "/tmp/dedup_comp_gate"]
+  }
+}

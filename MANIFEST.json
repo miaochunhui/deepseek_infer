@@ -1,6 +1,6 @@
 {
  "schema": "deepseek-v41f-ascend/1",
- "generated_at": "2026-11-05 21:12:50 +0800",
+ "generated_at": "2026-11-06 00:43:29 +0800",
  "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
  "adopted_env": {
@@ -743,9 +743,39 @@
    "path": "deploy/patches/pcie-trim-async-v137.patch",
    "sha256": "46b1ca5345be82344171b55332681167eac0765765fa0b70a3eb04737cdabc90",
    "bytes": 25645
+  },
+  {
+   "path": "benchmarks/V138_KERNEL_DEDUP_CANDIDATE.md",
+   "sha256": "c0951b5810cf671abb6ff78a7b89a11ce19611137e303d4ad9a189aa3ec718bf",
+   "bytes": 4473
+  },
+  {
+   "path": "benchmarks/v138_kernel_dedup.json",
+   "sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+   "bytes": 7370
+  },
+  {
+   "path": "deploy/candidates/v138/mlp_dedup_gate.py",
+   "sha256": "950f777305daf1209d40083d1d89a390908a918982024bfef56ce3a4fecef6da",
+   "bytes": 29653
+  },
+  {
+   "path": "deploy/candidates/v138/pcie_ep_static.trim_async_dedup_gate.py",
+   "sha256": "7585b72c6fafc8457b7b5e6fd7353fc4588416c6df68bf9d475f37c854b3da1b",
+   "bytes": 63983
+  },
+  {
+   "path": "deploy/patches/mlp-dedup-gate-v138.patch",
+   "sha256": "23277e452882d66660f6e6f67b86f6af85341ba0c73566c50acffcfcc77916f9",
+   "bytes": 969
+  },
+  {
+   "path": "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+   "sha256": "58a2631a720475257f3821b99c8e67d5dfd93ab23bec3070a562878604ac933c",
+   "bytes": 13531
   }
  ],
- "file_count": 100,
+ "file_count": 106,
  "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
  "secret_scan": {
   "patterns": [
@@ -1166,6 +1196,33 @@
   },
   "candidate_pages": [
    {
+    "id": "v138",
+    "version": "v13.8",
+    "label": "v138（dispatch dedup 运行门 · 5pt PASS · gated 已安装 flags 默认 OFF）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-8.html",
+    "status": "gated_5pt_pass_installed_default_off",
+    "data_file": "benchmarks/v138_kernel_dedup.json",
+    "data_sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+    "patch_files": [
+     "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+     "deploy/patches/mlp-dedup-gate-v138.patch"
+    ],
+    "patch_md5s": [
+     "119a2f0caaac5159699d8bed27e8573e",
+     "f9e66a908e5ad5aaa50931513b2b48a0"
+    ],
+    "window": "interleaved 5pt：base1 → cand → base2 括号对照，seqs 1/4/8/16/32，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05/06）",
+    "gates": {
+     "component_dedup": "PASS",
+     "component_note": "DEDUP_COMP_SUMMARY=PASS ranks=7；psum/pos/x/fp8/sf/y bitwise PASS；行数 reduction 26.6–33.9%（avg ~30.1%）",
+     "five_pt": "PASS",
+     "five_pt_note": "interleaved 5pt（seqs 1/4/8/16/32）PASS；N1 由 DEDUP_MIN_REQS=4 保护（dedup off）；收益集中在 N4–N32：prefill +12.4~+24.6%，ttft_est −10.3~−17.9%",
+     "graph": "7/7",
+     "overflow": 0,
+     "overflow_note": "0 lines all arms"
+    }
+   },
+   {
     "id": "v137",
     "version": "v13.7-candidate",
     "label": "v137（v13.7 候选 · kernel_trim + async 2-chunk · staged 未安装）",
@@ -1544,5 +1601,195 @@
    "v13": "invalid capacity-overflow history"
   },
   "note": "candidate 未安装；历史 v13.1–v13.6 文件与 versioned_pages.order/latest/pages 不变。"
+ },
+ "v13.8_candidate": {
+  "status": "gated PASS (component 7-rank + interleaved 5pt + graph 7/7 + overflow=0); installed on GPU box by Lead with default flags OFF; model_runner 9c028acd unchanged",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+   "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+   "DEEPINFER_PCIE_EP_DISPATCH_DEDUP": 1,
+   "DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS": 4,
+   "defaults": "all flags default 0/off => serial byte-identical paths",
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+   {
+    "role": "pcie",
+    "file": "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+    "md5": "119a2f0caaac5159699d8bed27e8573e",
+    "sha256": "7585b72c6fafc8457b7b5e6fd7353fc4588416c6df68bf9d475f37c854b3da1b",
+    "base_installed_md5": "cbd3addd2325ff7725f931f2539b52d0"
+   },
+   {
+    "role": "mlp",
+    "file": "deploy/patches/mlp-dedup-gate-v138.patch",
+    "md5": "f9e66a908e5ad5aaa50931513b2b48a0",
+    "sha256": "950f777305daf1209d40083d1d89a390908a918982024bfef56ce3a4fecef6da",
+    "base_installed_md5": "6be695b47e6a34777715d1fcb7b13dcf"
+   }
+  ],
+  "data_file": "benchmarks/v138_kernel_dedup.json",
+  "data_sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+  "component": {
+   "summary": "DEDUP_COMP_SUMMARY=PASS",
+   "ranks": 7,
+   "bitwise_fields": [
+    "psum",
+    "pos",
+    "x",
+    "fp8",
+    "sf",
+    "y"
+   ],
+   "row_reduction_pct_range": [
+    26.6,
+    33.9
+   ],
+   "row_reduction_pct_avg": 30.1
+  },
+  "ladder5": [
+   {
+    "N": 1,
+    "base": {
+     "prefill": 441.8905,
+     "decode_step_ms": 35.537,
+     "ttft_est_ms": 250.52499999999998
+    },
+    "cand": {
+     "prefill": 459.284,
+     "decode_step_ms": 35.373,
+     "ttft_est_ms": 242.22
+    },
+    "delta_pct": {
+     "prefill": 3.9361561291767933,
+     "decode": -0.4614908405324081,
+     "ttft": -3.315038419319416
+    }
+   },
+   {
+    "N": 4,
+    "base": {
+     "prefill": 830.677,
+     "decode_step_ms": 51.4135,
+     "ttft_est_ms": 508.88
+    },
+    "cand": {
+     "prefill": 1034.71,
+     "decode_step_ms": 50.705,
+     "ttft_est_ms": 417.96
+    },
+    "delta_pct": {
+     "prefill": 24.562254642899717,
+     "decode": -1.3780427319672883,
+     "ttft": -17.866687627731494
+    }
+   },
+   {
+    "N": 8,
+    "base": {
+     "prefill": 1812.9409999999998,
+     "decode_step_ms": 65.0895,
+     "ttft_est_ms": 484.305
+    },
+    "cand": {
+     "prefill": 2100.372,
+     "decode_step_ms": 64.982,
+     "ttft_est_ms": 426.82
+    },
+    "delta_pct": {
+     "prefill": 15.854404528332688,
+     "decode": -0.16515720661550715,
+     "ttft": -11.869586314409307
+    }
+   },
+   {
+    "N": 16,
+    "base": {
+     "prefill": 2052.1515,
+     "decode_step_ms": 89.17150000000001,
+     "ttft_est_ms": 829.87
+    },
+    "cand": {
+     "prefill": 2484.299,
+     "decode_step_ms": 89.132,
+     "ttft_est_ms": 700.97
+    },
+    "delta_pct": {
+     "prefill": 21.05826494778773,
+     "decode": -0.044296664292964305,
+     "ttft": -15.53255329147939
+    }
+   },
+   {
+    "N": 32,
+    "base": {
+     "prefill": 1685.7604999999999,
+     "decode_step_ms": 130.253,
+     "ttft_est_ms": 1933.595
+    },
+    "cand": {
+     "prefill": 1895.164,
+     "decode_step_ms": 130.404,
+     "ttft_est_ms": 1734.49
+    },
+    "delta_pct": {
+     "prefill": 12.421900975850363,
+     "decode": 0.11592823197930091,
+     "ttft": -10.297140818009975
+    }
+   }
+  ],
+  "gates": {
+   "component_dedup": "PASS",
+   "component_note": "DEDUP_COMP_SUMMARY=PASS ranks=7；psum/pos/x/fp8/sf/y bitwise PASS；行数 reduction 26.6–33.9%（avg ~30.1%）",
+   "five_pt": "PASS",
+   "five_pt_note": "interleaved 5pt（seqs 1/4/8/16/32）PASS；N1 由 DEDUP_MIN_REQS=4 保护（dedup off）；收益集中在 N4–N32：prefill +12.4~+24.6%，ttft_est −10.3~−17.9%",
+   "graph": "7/7",
+   "overflow": 0,
+   "overflow_note": "0 lines all arms"
+  },
+  "final_gate": {
+   "five_pt": "PASS",
+   "publish_rule": "5pt 终门 PASS（2026-11-06）已获 Lead 授权刷新+发布；v13.1–v13.7 历史与 frozen 页不变"
+  },
+  "limits": [
+   "v13.8 已在 GPU 机安装（Lead 更新；所有 flags 默认 OFF）；model_runner 9c028acd 未变；本页发布的是 gated 产物与 5pt 证据。",
+   "收益依赖显式开 flags；默认路径 serial byte-identical。N1（num_reqs<4）dedup 关闭，收益来自 v13.7 基线。",
+   "单窗口 interleaved 括号；引擎非确定 ⇒ 精度同级非 bitwise（dedup assemble 内部为纯复制 bitwise）。",
+   "行数减少 ~30% 是 dispatch 行数口径，不等于端到端等比例收益。",
+   "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM/带宽结论沿用 v13.7（未变）。"
+  ],
+  "install_rollback": {
+   "executed_by_lead": true,
+   "steps": {
+    "install": [
+     "Lead 已在 GPU 机安装 gated：cp pcie_ep_static.trim_async_dedup_gate.py deepinfer/pcie_ep_static.py；cp mlp_dedup_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+     "launch with v13.7 flags + DEEPINFER_PCIE_EP_DISPATCH_DEDUP=1 + DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS=4（默认全关）"
+    ],
+    "rollback": [
+     "restore installed v13.7 pcie cbd3addd2325ff7725f931f2539b52d0 + mlp 6be695b47e6a34777715d1fcb7b13dcf from /home/mch/dev/handoff-patches/install_v138/ 备份",
+     "verify md5 cbd3addd… / 6be695b4…（model_runner 9c028acd 不变）"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-8.html",
+  "precision_class": "语义等价（dedup assemble 纯复制 bitwise）；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.7": "kernel_trim + async 2-chunk",
+   "v13.6": "kernel_trim candidate",
+   "v13.5": "AIV + graph-int1",
+   "v13.4": "batch2048",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "历史 v13.1–v13.7 文件与 versioned_pages.order/latest/pages 不变；5pt 终门 PASS。"
  }
 }
