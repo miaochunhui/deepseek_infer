@@ -1,0 +1,431 @@
+---
+# Serving shape: 4 pods x 6 GPUs = 24 ranks = world TP 24 (dp_size=3, ep_size=24).
+#
+# Why 24 ranks and not fewer: the model's geometry allows nothing smaller on this
+# cluster.  B  moe_inter_dim/tp_size = 2304/tp_size must stay a multiple of the FP8
+# block size 32 => tp_size divides 72;  C  the attention projection needs
+# 32768 % attn_tp == 0 where attn_tp = tp_size / dp_size => attn_tp is a power of two.
+# The entrypoint's vocab-padding patch removes the third constraint (vocab 129280),
+# which would otherwise also bind.  At tp_size=8 the weights are 59.41 GiB per card
+# against 31.86 GiB of memory, so 8 cards cannot hold them; 24 ranks at 19.80 GiB
+# per card can.
+#
+# Why 4 x 6 rather than 3 x 8: identical geometry (tp_size_per_node = tp_size //
+# nnodes = 6 here, so each pod uses its local devices 0..5), but it needs only six
+# free GPUs per node instead of eight -- and on this shared cluster a foreign worker
+# holds one GPU on h3c1 while rotating smoke pods hold one on h3c2, so the 3-pod
+# shape stays Pending.  Measured 2026-09-14: the 4-pod gang scheduled immediately.
+#
+# The engram table goes to HOST memory (ENGRAM_HOST_TABLE=1 in the container env,
+# layout pinned to `private` by the entrypoint): measured, with it in HBM this run
+# OOMs on the engram shard itself (Tried to allocate 7.63 GiB with 6.59 GiB free on a
+# 31.37 GiB card).  Host tables cost 6 ranks x 7.88 GiB = 47.3 GiB per pod.
+#
+# Measured 2026-09-14: config validation, model construction (no "not divisible by"
+# assertion anywhere) and "Load weight begin" all pass.  NOT yet measured: KV-cache
+# allocation, CUDA-graph capture, HTTP, a token.  See HANDOFF section 2.10.
+#
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: PodGroup
+metadata:
+  name: v41f-flash-serving
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-serving
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  minMember: 4
+  queue: default
+---
+# OpenAI-compatible endpoint.  Selector matches the leader only -- worker pods
+# participate in the tensor-parallel group but never serve HTTP, so pointing a
+# Service at them would round-robin requests into a process that is not
+# listening.
+apiVersion: v1
+kind: Service
+metadata:
+  name: v41f-flash-openai
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-serving
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: leader
+    leaderworkerset.sigs.k8s.io/name: v41f-flash-serving
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-flash-serving
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-serving
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  # LeaderCreated: the leader publishes its address first, which is what the
+  # workers rendezvous against via --dist-init-addr.
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 4
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-serving
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: leader
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-serving
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      # All four GPU nodes, not the historical h3c0/h3c1/h3c3 triple:
+                      # the gang is all-or-nothing (minMember 4) and this is a shared
+                      # cluster, so a single foreign pod on one node used to make the whole
+                      # group unschedulable.  All four nodes are candidates and each pod
+                      # needs only 6 free GPUs; the anti-affinity below still puts exactly
+                      # one pod per node.
+                      values: ["h3c0", "h3c1", "h3c2", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-flash-serving
+                topologyKey: kubernetes.io/hostname
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        containers:
+          - name: sglang
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+                # Needed to lift the 8 MiB memlock limit for pinned buffers.
+                add:
+                  - IPC_LOCK
+            ports:
+              - name: http
+                containerPort: 30000
+              - name: dist
+                containerPort: 20000
+            # Readiness only -- there is deliberately NO livenessProbe: the
+            # engine spends minutes in kernel autotune/JIT before it listens
+            # (a 900 s probe was still pre-HTTP), so a livenessProbe would kill
+            # the group mid-autotune.  Without any probe at all the Service
+            # publishes the leader as an endpoint while that port accepts
+            # nothing, which is what made the first smoke run report
+            # "endpoint_unreachable" against a perfectly healthy starting
+            # server.  uvicorn binds only after the engine subprocesses report
+            # ready, so /health answering is a real "engine up" signal; the
+            # generous failureThreshold keeps the probe from ever restarting
+            # anything by itself.
+            readinessProbe:
+              httpGet:
+                path: /health
+                port: http
+              periodSeconds: 10
+              timeoutSeconds: 5
+              failureThreshold: 6
+            env:
+              - name: V41F_ROLE
+                value: leader
+              - name: V41F_GROUP_SIZE
+                value: "4"
+              - name: DIST_PORT
+                value: "20000"
+              - name: HTTP_PORT
+                value: "30000"
+              # Weights now live on 3FS.  The path is explicit rather than
+              # defaulted so a stale ConfigMap default cannot point the group at
+              # the old local-disk tree.
+              - name: FAIL_LINGER
+                value: "0"
+              - name: MODEL_PATH
+                value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+              # Attention data-parallel width.  In this build --tp-size is the WORLD
+              # size and attn_tp_size = tp_size / dp_size, so dp_size=3 with 24 ranks
+              # builds attention at attn_tp=8 -- which the model requires: the
+              # attention projection needs 32768 % attn_tp == 0 and dies at attn_tp=24
+              # with "AssertionError: 32768 is not divisible by 24" (measured; see
+              # HANDOFF 2.9 and results/dummy-rehearsal-*).  Experts stay EP=24, and the
+              # engram table shards over the world tp_size, i.e. 189.13/24 = 7.88 GiB
+              # per card instead of 23.6.
+              - name: ATTN_DP_SIZE
+                value: "3"
+              # The DSV4 model override forces page_size = 256, and this build divides
+              # chunked_prefill_size by dp_size before validating it, so the value has
+              # to be a multiple of dp_size * page_size = 3 * 256 = 768.  6144 makes it
+              # 2048 per rank; the unpinned default (2048 -> 682) fails validation.
+              - name: CHUNKED_PREFILL
+                value: "6144"
+              # Measured 2026-09-14: with the engram table in HBM this shape OOMs on the
+              # engram shard itself (Tried to allocate 7.63 GiB with 6.59 GiB free and
+              # 24.78 GiB already in use on a 31.37 GiB card).  Host tables cost 6 ranks x
+              # 47.3 GiB per pod here, and the pod limit must cover that AND the
+              # memory-backed dshm below.  At 64Gi it did not: measured 2026-09-14, all
+              # four pods died OOMKilled exit=137 on the engram host table
+              # (results/dummy-rehearsal-20260914T184025/README.md).  70Gi is the ceiling
+              # this namespace allows -- 4 x 70Gi = 280Gi = ResourceQuota v41f-capacity,
+              # so a larger pod limit cannot even be created here.
+              - name: ENGRAM_HOST_TABLE
+                value: "1"
+              # SM120 hook (model_hook.py:373-379) forces the TileLang/torch
+              # paged-mqa path on, which makes metadata.py:137-141 set
+              # deep_gemm_metadata = None -- but the low-ratio indexer has no
+              # torch fallback and still calls deep_gemm.fp8_fp4_paged_mqa_logits,
+              # which then dies with "Mismatched type on argument #6"
+              # (schedule_meta=None).  The hook only sets this when it is NOT
+              # already set, and its comment says these knobs are meant to be
+              # overridden to 0, so pin it explicitly.
+              - name: SGLANG_FP8_PAGED_MQA_LOGITS_TORCH
+                value: "0"
+              # sm120 sparse-MLA: the default flashinfer/CUTLASS kernel rejects this
+              # model's config ("Unsupported sparse-MLA prefill configuration:
+              # model=DSV4 num_heads=8 topk=128 page_block_size=64 topk_extra=512
+              # extra_page_block_size=128", sparse_mla_sm120.cu:271) and those
+              # parameters are hardcoded (_PBS_DST=64, SWA_WINDOW=128), so the only
+              # lever is the backend itself.  flash_mla_sm120.py:207 documents this
+              # env var as the supported override (branches at :287 flashinfer / :314 triton).
+              - name: SGLANG_SM120_FLASHMLA_BACKEND
+                value: "triton"
+            resources:
+              requests:
+                cpu: "32"
+                memory: 80Gi
+                nvidia.com/gpu: "6"
+                rdma/hca_shared_devices: "1"
+              limits:
+                cpu: "32"
+                memory: 80Gi
+                nvidia.com/gpu: "6"
+                rdma/hca_shared_devices: "1"
+            volumeMounts:
+              - name: entrypoint
+                mountPath: /opt/v41f
+                readOnly: true
+              - name: weights
+                # Mounted at the 3FS root, not at a subdirectory: a subdirectory
+                # bind does not survive a FUSE remount, and restarting this group
+                # costs a full 475 GiB reload.  The narrow model path is carried
+                # by MODEL_PATH instead.
+                mountPath: /3fs
+                mountPropagation: HostToContainer
+                readOnly: true
+              - name: dshm
+                mountPath: /dev/shm
+              - name: tmp
+                mountPath: /tmp
+            command: ["/bin/bash", "-lc"]
+            args:
+              - |
+                set -eu
+                exec /opt/v41f/v41f-entrypoint.sh
+        volumes:
+          - name: entrypoint
+            configMap:
+              name: v41f-entrypoint
+              defaultMode: 0755
+          - name: weights
+            persistentVolumeClaim:
+              claimName: v41f-weights-3fs
+              readOnly: true
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 16Gi
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-serving
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: worker
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-serving
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      # All four GPU nodes, not the historical h3c0/h3c1/h3c3 triple:
+                      # the gang is all-or-nothing (minMember 4) and this is a shared
+                      # cluster, so a single foreign pod on one node used to make the whole
+                      # group unschedulable.  All four nodes are candidates and each pod
+                      # needs only 6 free GPUs; the anti-affinity below still puts exactly
+                      # one pod per node.
+                      values: ["h3c0", "h3c1", "h3c2", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-flash-serving
+                topologyKey: kubernetes.io/hostname
+        tolerations:
+          - key: nvidia.com/gpu
+            operator: Exists
+            effect: NoSchedule
+        containers:
+          - name: sglang
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - ALL
+                add:
+                  - IPC_LOCK
+            ports:
+              - name: dist
+                containerPort: 20000
+            env:
+              - name: V41F_ROLE
+                value: worker
+              - name: V41F_GROUP_SIZE
+                value: "4"
+              - name: DIST_PORT
+                value: "20000"
+              - name: HTTP_PORT
+                value: "30000"
+              # Same 3FS model path as the leader -- every rank must resolve the
+              # identical checkpoint, and the old local-disk default is gone.
+              - name: FAIL_LINGER
+                value: "0"
+              - name: MODEL_PATH
+                value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+              # Attention data-parallel width.  In this build --tp-size is the WORLD
+              # size and attn_tp_size = tp_size / dp_size, so dp_size=3 with 24 ranks
+              # builds attention at attn_tp=8 -- which the model requires: the
+              # attention projection needs 32768 % attn_tp == 0 and dies at attn_tp=24
+              # with "AssertionError: 32768 is not divisible by 24" (measured; see
+              # HANDOFF 2.9 and results/dummy-rehearsal-*).  Experts stay EP=24, and the
+              # engram table shards over the world tp_size, i.e. 189.13/24 = 7.88 GiB
+              # per card instead of 23.6.
+              - name: ATTN_DP_SIZE
+                value: "3"
+              # The DSV4 model override forces page_size = 256, and this build divides
+              # chunked_prefill_size by dp_size before validating it, so the value has
+              # to be a multiple of dp_size * page_size = 3 * 256 = 768.  6144 makes it
+              # 2048 per rank; the unpinned default (2048 -> 682) fails validation.
+              - name: CHUNKED_PREFILL
+                value: "6144"
+              # Measured 2026-09-14: with the engram table in HBM this shape OOMs on the
+              # engram shard itself (Tried to allocate 7.63 GiB with 6.59 GiB free and
+              # 24.78 GiB already in use on a 31.37 GiB card).  Host tables cost 6 ranks x
+              # 47.3 GiB per pod here, and the pod limit must cover that AND the
+              # memory-backed dshm below.  At 64Gi it did not: measured 2026-09-14, all
+              # four pods died OOMKilled exit=137 on the engram host table
+              # (results/dummy-rehearsal-20260914T184025/README.md).  70Gi is the ceiling
+              # this namespace allows -- 4 x 70Gi = 280Gi = ResourceQuota v41f-capacity,
+              # so a larger pod limit cannot even be created here.
+              - name: ENGRAM_HOST_TABLE
+                value: "1"
+              # SM120 hook (model_hook.py:373-379) forces the TileLang/torch
+              # paged-mqa path on, which makes metadata.py:137-141 set
+              # deep_gemm_metadata = None -- but the low-ratio indexer has no
+              # torch fallback and still calls deep_gemm.fp8_fp4_paged_mqa_logits,
+              # which then dies with "Mismatched type on argument #6"
+              # (schedule_meta=None).  The hook only sets this when it is NOT
+              # already set, and its comment says these knobs are meant to be
+              # overridden to 0, so pin it explicitly.
+              - name: SGLANG_FP8_PAGED_MQA_LOGITS_TORCH
+                value: "0"
+              # sm120 sparse-MLA: the default flashinfer/CUTLASS kernel rejects this
+              # model's config ("Unsupported sparse-MLA prefill configuration:
+              # model=DSV4 num_heads=8 topk=128 page_block_size=64 topk_extra=512
+              # extra_page_block_size=128", sparse_mla_sm120.cu:271) and those
+              # parameters are hardcoded (_PBS_DST=64, SWA_WINDOW=128), so the only
+              # lever is the backend itself.  flash_mla_sm120.py:207 documents this
+              # env var as the supported override (branches at :287 flashinfer / :314 triton).
+              - name: SGLANG_SM120_FLASHMLA_BACKEND
+                value: "triton"
+            resources:
+              requests:
+                cpu: "32"
+                memory: 80Gi
+                nvidia.com/gpu: "6"
+                rdma/hca_shared_devices: "1"
+              limits:
+                cpu: "32"
+                memory: 80Gi
+                nvidia.com/gpu: "6"
+                rdma/hca_shared_devices: "1"
+            volumeMounts:
+              - name: entrypoint
+                mountPath: /opt/v41f
+                readOnly: true
+              - name: weights
+                mountPath: /3fs
+                mountPropagation: HostToContainer
+                readOnly: true
+              - name: dshm
+                mountPath: /dev/shm
+              - name: tmp
+                mountPath: /tmp
+            command: ["/bin/bash", "-lc"]
+            args:
+              - |
+                set -eu
+                exec /opt/v41f/v41f-entrypoint.sh
+        volumes:
+          - name: entrypoint
+            configMap:
+              name: v41f-entrypoint
+              defaultMode: 0755
+          - name: weights
+            persistentVolumeClaim:
+              claimName: v41f-weights-3fs
+              readOnly: true
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 16Gi
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Gi

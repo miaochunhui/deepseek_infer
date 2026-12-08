@@ -1,0 +1,126 @@
+---
+# Discriminating test: which hostPath shape actually exposes the 3FS FUSE mount
+# inside a container?
+#
+# Two recon legs disagreed.  One held that a PV with `hostPath: /3fs` plus
+# `mountPropagation: HostToContainer` is enough; the other measured that with
+# hostPath `/3fs` the container sees the node's *local* directory underneath the
+# mountpoint, not the FUSE filesystem -- which would make the model silently
+# read a shadow tree instead of the shared weights.  That difference decides
+# whether three pods share one checkpoint or each read its own node's disk, so
+# it is settled by measurement, not by argument.
+#
+# The tell: /3fs/research3fs must appear as fuse.hf3fs in the container's
+# /proc/self/mounts, and a file written on hadoop6 must be readable inside.
+#
+# MEASURED ANSWER (2026-09-13, h3c0, all three variants run for real):
+#   A hostPath=/3fs            no propagation   -> REACHES_FUSE=yes
+#   B hostPath=/3fs            HostToContainer  -> REACHES_FUSE=yes
+#   C hostPath=<full subdir>   (readOnly)       -> REACHES_FUSE=yes
+# All three read back the same marker written on hadoop6
+# ("samefs-proof 2026-09-13T15:10+0800 host=hadoop6"), so on this cluster a
+# hostPath of /3fs does NOT expose a node-local shadow directory -- the FUSE
+# mount already exists before the container's bind mount is created, so the
+# bind captures the mounted subtree.
+#
+# Design consequence: the choice is therefore NOT forced by "which one sees
+# 3FS".  mountPropagation: HostToContainer is still what the serving manifest
+# uses, because it additionally survives a FUSE remount *after* the pod has
+# started (ops/kubernetes/3fs-mount-guard records a 2026-08-23 incident where
+# the FUSE daemon died and the mountpoint silently degraded to a node-local
+# directory).  Without propagation the pod would keep a stale mount and needs a
+# full group restart instead.  Keep it -- but it is a robustness choice, not a
+# correctness fix, and this file exists so the next person does not have to
+# guess which.
+---
+# variant A: hostPath /3fs, no propagation  (the devtest-3fs precedent)
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-hp-a-noprop
+  namespace: vllm-v41-serving
+  labels: {app.kubernetes.io/name: v41f-hostpath-probe}
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  containers:
+    - name: p
+      image: m.daocloud.io/docker.io/library/busybox:1.36
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "VARIANT=A hostPath=/3fs mountPath=/p mountPropagation=none"
+          awk '$2=="/p/research3fs" || $3=="fuse.hf3fs"' /proc/self/mounts | head -3
+          awk '$2=="/p/research3fs" && $3=="fuse.hf3fs"' /proc/self/mounts | grep -q . && echo REACHES_FUSE=yes || echo REACHES_FUSE=no
+          echo "marker=$(cat /p/research3fs/data/deepseek-v41-flash-serving/.samefs-proof.txt 2>&1 | head -c 80)"
+          echo "weights_entries=$(ls /p/research3fs/data/deepseek-v41-flash-serving/weights 2>/dev/null | wc -l)"
+      resources:
+        requests: {cpu: 1, memory: 256Mi}
+        limits: {cpu: "1", memory: 256Mi}
+      volumeMounts:
+        - {name: v, mountPath: /p}
+  volumes:
+    - name: v
+      hostPath: {path: /3fs, type: Directory}
+---
+# variant B: hostPath /3fs, HostToContainer propagation
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-hp-b-prop
+  namespace: vllm-v41-serving
+  labels: {app.kubernetes.io/name: v41f-hostpath-probe}
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  containers:
+    - name: p
+      image: m.daocloud.io/docker.io/library/busybox:1.36
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "VARIANT=B hostPath=/3fs mountPath=/p mountPropagation=HostToContainer"
+          awk '$2=="/p/research3fs" || $3=="fuse.hf3fs"' /proc/self/mounts | head -3
+          awk '$2=="/p/research3fs" && $3=="fuse.hf3fs"' /proc/self/mounts | grep -q . && echo REACHES_FUSE=yes || echo REACHES_FUSE=no
+          echo "marker=$(cat /p/research3fs/data/deepseek-v41-flash-serving/.samefs-proof.txt 2>&1 | head -c 80)"
+          echo "weights_entries=$(ls /p/research3fs/data/deepseek-v41-flash-serving/weights 2>/dev/null | wc -l)"
+      resources:
+        requests: {cpu: 1, memory: 256Mi}
+        limits: {cpu: "1", memory: 256Mi}
+      volumeMounts:
+        - {name: v, mountPath: /p, mountPropagation: HostToContainer}
+  volumes:
+    - name: v
+      hostPath: {path: /3fs, type: Directory}
+---
+# variant C: hostPath straight at the FUSE-backed subdirectory
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-hp-c-subdir
+  namespace: vllm-v41-serving
+  labels: {app.kubernetes.io/name: v41f-hostpath-probe}
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  containers:
+    - name: p
+      image: m.daocloud.io/docker.io/library/busybox:1.36
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "VARIANT=C hostPath=/3fs/research3fs/data/deepseek-v41-flash-serving mountPath=/p"
+          awk '$3=="fuse.hf3fs"' /proc/self/mounts | head -3
+          echo "marker=$(cat /p/.samefs-proof.txt 2>&1 | head -c 80)"
+          echo "weights_entries=$(ls /p/weights 2>/dev/null | wc -l)"
+      resources:
+        requests: {cpu: 1, memory: 256Mi}
+        limits: {cpu: "1", memory: 256Mi}
+      volumeMounts:
+        - {name: v, mountPath: /p, readOnly: true}
+  volumes:
+    - name: v
+      hostPath: {path: /3fs/research3fs/data/deepseek-v41-flash-serving, type: Directory}

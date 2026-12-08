@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署 · ai4everyone 公开页</title>
+<meta name="description" content="DeepSeek-V4.1-Flash-1017 的推理部署：昇腾 950PR EP7 回退推理实测与 h3c K8s GPU 池 SGLang 4×6 卡受控部署。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 72px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.crumbs{font-size:13px;color:var(--ink2);margin-bottom:16px}
+h1{font-size:28px;margin:0 0 8px;line-height:1.3}
+h2{font-size:20px;margin:34px 0 10px;padding-top:10px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 6px}
+p,li{color:#2f3745}.lead{font-size:16px;color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:13.5px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#eef1f6;white-space:nowrap}
+caption{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--ink2);padding:14px 0 4px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:11px 13px;overflow:auto;font-size:12px;line-height:1.55}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+.card h3{margin-top:0}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px;color:var(--ink2)}
+.warn{border-left-color:#b45309;background:#fdf6ea}
+.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
+.kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
+.pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
+.tag{display:inline-block;background:#eef1f6;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--ink2);margin:0 6px 6px 0}
+footer{margin-top:38px;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink2)}
+ul,ol{padding-left:22px}
+.small{font-size:13px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="crumbs"><a href="../../../index.html">开源项目</a> / <a href="../../../llm/index.html">LLM部署</a> / <a href="../../../llm/deepseek/index.html">deepseek</a> / deepseek flash</nav>
+
+<h1>deepseek flash</h1>
+<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（552B MoE，48 个 safetensors 分片，权重 475.24 GiB / 整树约 510 GB）的推理部署：昇腾 950PR 上已验证的 EP7 回退推理，与 h3c K8s GPU 池上以 SGLang 4 Pod × 6 卡形态进行的受控部署。</p>
+
+<div class="kpi">
+<div><b>475.24 GiB</b><span>模型权重（48 分片）</span></div>
+<div><b>7×950PR · EP7</b><span>昇腾线：PCIe 无 UB，HCCL 回退，graph-safe</span></div>
+<div><b>4 Pod × 6 卡 · TP24</b><span>K8s 线：32 卡池中用 24 卡，dp-attention=3</span></div>
+<div><b>v13.8</b><span>昇腾最新版本页（主表口径 v13.5，N=16）</span></div>
+</div>
+
+<h2>1. 两条部署线对照</h2>
+<table><caption>表 1：昇腾 950PR 与 h3c K8s 两条部署线对照（口径：形态取清单/交接文档；状态取页面快照 2026-12-08T22:00+08:00）</caption>
+<thead><tr><th>维度</th><th>昇腾 950PR（已验证）</th><th>h3c K8s（本次部署目标）</th></tr></thead>
+<tbody>
+<tr><td>定位</td><td>开发机上的 EP7 回退推理基线（功能 + 性能验证）</td><td>共享 K8s GPU 池上的常驻推理服务（本次部署目标）</td></tr>
+<tr><td>硬件</td><td>7×昇腾 950PR（每卡 HBM 131072 MiB），PCIe 互联，UB 全 DOWN</td><td>4 节点 × 8×RTX PRO 4500 32GB（SM120），每 Pod 分 6 卡，共 24 卡</td></tr>
+<tr><td>软件栈</td><td>openEuler 24.04 + CANN 9.2.1 + 950-ops；DeepInfer @5537415 + 5 件补丁 + 3 个 vendor 补丁；torch-npu 2.13</td><td>Ubuntu 24.04 + K8s v1.35.7 + Volcano + LeaderWorkerSet；<code>lmsysorg/sglang@sha256:4a5d132a…</code>（固定 digest，节点已预置）</td></tr>
+<tr><td>并行 / 关键开关</td><td>EP7（cp=1 / dp=7），HCCL all-to-all 回退 DeepEP；graph-safe 静态 EP（C=mean+6σ+16）；关闭 EPLB 周期重排</td><td>TP24 / EP24（4 节点 × 6 卡），<code>--enable-dp-attention --dp-size 3</code>，chunked prefill 6144，engram 宿主表（private），mem-fraction 0.80</td></tr>
+<tr><td>权重</td><td>DeepSeek-V4.1-Flash-1017，48 分片逐文件 sha256 与 ModelScope 一致（约 510 GB，机器本地 <code>DEEPINFER_HF_MODEL_DIR</code>）</td><td>同一份权重，3FS：<code>/3fs/research3fs/data/deepseek-v41-flash-serving/weights</code>（hostPath PV）</td></tr>
+<tr><td>状态</td><td><span class="pill ok">已验证可用（开发机基线）</span><br><span class="small">最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）</span></td><td><span class="pill build">部署中：权重回迁</span><br><span class="small">2026-12-08 21:5x 起受控部署；接口与稳定窗口验收完成前不提供任何性能数值</span></td></tr>
+<tr><td>入口</td><td><a href="../../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a>（版本页 v13.8）</td><td><a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a> · <code>k8s/RUNBOOK-restore.md</code> · <code>k8s/README.md</code></td></tr>
+</tbody></table>
+
+<h2>2. 昇腾 950PR：已验证的 EP7 回退推理</h2>
+<p>DeepSeek-V4.1-Flash 的 MoE 专家并行原生依赖 DeepEP 的卡间 UB 访问（要求偶数 rank + UBMEM），本机 7 张 950PR 为 PCIe 互联、UB 全 DOWN，因此用 HCCL 集合通信实现 dispatch / combine 回退层，并把 EP 通信做成 device-only、定长形状、可被 NPU graph 捕获的 graph-safe 实现。</p>
+<table><caption>表 2：昇腾 950PR 线上推理性能摘要（口径：v13.5 五点主表；N=16 稳态；7 rank；关闭 EPLB 周期重排；历史绝对值不与其它版本混比）</caption>
+<thead><tr><th>指标</th><th>数值</th><th>口径</th></tr></thead>
+<tbody>
+<tr><td>Prefill p50 TTFT</td><td>999 ms</td><td>ttft_est 推导值：批预填墙钟 + 1 step，非引擎 p50 分位</td></tr>
+<tr><td>Prefill 吞吐（未命中缓存部分）</td><td>1674.5 tok/s/rank</td><td>N=16（每 rank 16 并发，7 rank 共 112 路）稳态；7 rank 聚合时约 11.7k tok/s</td></tr>
+<tr><td>Prefill 硬盘缓存命中率</td><td>N/A</td><td>该部署无磁盘缓存机制</td></tr>
+<tr><td>Decode 吐字速度</td><td>10.93 tok/s/user</td><td>1/decode_step，N=16 稳态，关闭 EPLB 周期重排</td></tr>
+<tr><td>Decode 吞吐</td><td>174.8 tok/s/GPU</td><td>N/decode_step；7 rank 聚合时约 1224 tok/s（174.8×7，推算展示值）</td></tr>
+</tbody></table>
+<ul>
+<li><b>可用范围</b>：算子/通信基准、部署彩排与功能-性能验证；<b>不是</b>对外生产服务——开发机、TLS 关闭、无对外服务端口与 SLA；换到带 UB 的 8 卡一体机可按同一套部署件切原生路径（需在 UB 机型上验收）。</li>
+<li><b>已知限制</b>：吞吐是 7 rank 聚合口径，单请求延迟未提升；每 rank N 上限 32（N=64 graph capture 触发 HCCL notify wait 250 s 超时，7 rank 挂）；batch 2048 为实际上限（4096 OOM；N≥2048 因 KV 池不足退化）；bisheng 在 q≥1024 的 sparse-MQA 模板 segfault。</li>
+<li><b>版本与口径史</b>：v13（stat 6σ+16 容量溢出）数据已作废、仅作历史证据；v13.1（batch 512 安全容量版）、v13.3（dispatch-only NOZERO 同窗配对 delta）、v13.4（batch 2048）、v13.5（AIV 通信展开 + graph-int1，当前主表口径）、v13.8（dispatch dedup 运行门，当前版本页）。详见 <a href="../../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a> 与 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer/tree/main/ascend">ascend/</a>。</li>
+</ul>
+
+<h2>3. h3c K8s：目标形态与现读状态</h2>
+<table><caption>表 3：h3c K8s 目标形态（口径：清单值与 scheduler requests，不是实测利用率；现读时刻 2026-12-08）</caption>
+<thead><tr><th>项</th><th>值</th><th>出处 / 口径</th></tr></thead>
+<tbody>
+<tr><td>节点与 GPU</td><td>h3c0–h3c3；每节点 <code>nvidia.com/gpu</code> allocatable=8（共 32），标签 <code>NVIDIA-RTX-PRO-4500-Blackwell</code>（显存标签 32623 MiB）；每节点 memory allocatable 约 103.5 GiB（<code>108543656Ki</code>）</td><td>2026-12-08 现读 <code>kubectl</code></td></tr>
+<tr><td>调度与副本</td><td>Volcano gang（PodGroup <code>minMember: 4</code>）+ LeaderWorkerSet <code>size: 4</code>，<code>restartPolicy: RecreateGroupOnPodRestart</code></td><td><code>manifests/03-serving-lws.yaml</code></td></tr>
+<tr><td>资源（requests=limits）</td><td>每 Pod：cpu 32 / memory 80Gi / nvidia.com/gpu 6 / rdma/hca_shared_devices 1；合计 128 CPU / 320Gi / 24 GPU。ResourceQuota <code>v41f-capacity</code> = 256 CPU / 320Gi / 24 GPU ⇒ 对本形态恰好零余量</td><td>清单 + 2026-12-08 21:46 配额现读</td></tr>
+<tr><td>镜像</td><td><code>m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860</code>，<code>imagePullPolicy: Never</code></td><td><code>manifest 03</code>；S1 执行器把 pullPolicy 钉为 Never</td></tr>
+<tr><td>访问契约</td><td>ClusterIP Service <code>v41f-flash-openai:8082</code> → leader Pod <code>:30000</code>（OpenAI 兼容：<code>/health</code>、<code>/v1/models</code>、<code>/v1/chat/completions</code>）；不做 NodePort / Ingress</td><td>保留资产，不在部署事务内改动</td></tr>
+<tr><td>运行时补丁</td><td>① vocab guard：GPU 下强制 vocab padding 对齐 TP；② eager-prefill trim：进 <code>forward_low_ratio_sources</code> 前把 x / q_lora / positions 切到真实 token 数（修 <code>repeat_interleave</code> 200≠193 断言）；③ <code>SGLANG_SM120_FLASHMLA_BACKEND=triton</code>、<code>SGLANG_FP8_PAGED_MQA_LOGITS_TORCH=0</code>（SM120 无可用 sparse-MLA prefill kernel）</td><td><code>manifests/04-entrypoint-cm.yaml</code>、<code>serving/runtime_launcher.py</code>、<code>RUNTIME-PATCH-dsv4-eager-slice.md</code></td></tr>
+<tr><td>为什么是 4×6</td><td>475.24 GiB 权重在 32 GB 卡上至少需 16 卡；3×8 TP24 方案被实测判死；engram 宿主表 7.88 GiB/rank（47.3 GiB/Pod），64Gi 上限 OOM、80Gi 可行；engram 不能回 HBM（24 rank 实测 OOM）</td><td><code>HANDOFF.md</code> §2.7–§2.10、D5–D9</td></tr>
+</tbody></table>
+
+<h3>部署进展与现读判定</h3>
+<p>2026-12-08 21:5x 取得 owner 明确部署指令后开始受控部署，当前处于<b>权重回迁</b>阶段；在接口与稳定窗口验收通过前，本页不给 K8s 线任何「已上线」结论或性能数值。</p>
+<table><caption>表 4：h3c K8s 侧现读检查点（口径：2026-12-08 21:46–22:00 +08 现读；每行给判定行摘要，完整证据在统一仓 k8s/RUNBOOK-restore.md §8）</caption>
+<thead><tr><th>检查点</th><th>现读事实</th><th>证据 / 口径</th></tr></thead>
+<tbody>
+<tr><td>节点与 GPU</td><td>h3c0–h3c3 全部 Ready；每节点 <code>nvidia.com/gpu</code> allocatable=8（共 32），当前无其他 GPU 负载占用</td><td><code>kubectl get nodes</code>（21:46）；allocatable 口径，非利用率</td></tr>
+<tr><td>namespace 现状</td><td><code>vllm-v41-serving</code> 无 Pod / LeaderWorkerSet；Service <code>v41f-flash-openai</code> 保留，EndpointSlice 端点为空</td><td><code>kubectl -n vllm-v41-serving get …</code>（21:46）</td></tr>
+<tr><td>权重热路径</td><td><code>/3fs/research3fs/data/deepseek-v41-flash-serving</code> 在 21:35 现读<b>不存在</b>（3FS 重建后未回迁）</td><td><code>ls</code> rc=2；冷备登记见下一行</td></tr>
+<tr><td>冷湖冷备</td><td><code>in_backup=true</code>，<code>/size</code>=<code>510313511346 B complete=true</code>，快照 <code>@final-verified-20261019T0930Z</code></td><td>hydrator <code>/status</code>、<code>/size</code>（21:46）；<code>in_3fs=false</code></td></tr>
+<tr><td>存储容量门</td><td><code>CAPACITY_GUARD state=OK … used_pct=40.479 soft_pct=68.000 hard_pct=70.000</code>（source=admin_cli，age=0）。21:35 首读曾为 <code>state=BLOCK used_pct=70.202 reason=hard_threshold</code>；本次未改任何 guard 配置</td><td>hydrator <code>/healthz</code>（21:46）</td></tr>
+<tr><td>hydrator 回拉</td><td>job <code>3b80bd39ab30</code>：21:46:50 入队，21:47:22 <b>failed</b>，<code>failure_kind=plan_invalid</code>——strict 路径策略要求目标目录属主为 root/service，而数据集源树属主为 uid 1002；不重试、不改工具</td><td>job JSON；详见运行手册 §2A</td></tr>
+<tr><td>权重回迁（进行中）</td><td>SOP 执行器 <code>restore-all.py</code> 单 shard <code>--only data/deepseek-v41-flash-serving</code>：preflight PASS、dry-run PASS（待传 508,017,267,868 B）；21:52:05 起 transient systemd 单元 <code>v41f-restore-single-20261208</code></td><td>运行手册 §2B / §8；原位续传、保留 uid 与 mtime_ns、源只读</td></tr>
+<tr><td>遗留对象</td><td>PodGroup <code>v41f-flash-serving</code>（Inqueue；2026-10-12 起 1 Succeeded/3 Failed；无 ownerRefs）与 immutable ConfigMap <code>v41f-repair-python-launcher</code>（字节与执行器 launcher 同 sha）仍在，待权重校验通过后按工具备份并退役</td><td><code>retire_stale_objects.py --check</code> → <code>LEFTOVER_RETIRE_CHECK verdict=ACTIONABLE</code>（21:53）</td></tr>
+<tr><td>接口与稳定窗口验收</td><td><b>NOT_RUN</b>（尚未到 apply 阶段）；四节点单 TP 组不构成高可用</td><td>首个可信的「已上线」结论只能来自两次间隔 600–900 s 的验收采集</td></tr>
+</tbody></table>
+
+<h3>已经发生过什么（历史与本次分开看）</h3>
+<table><caption>表 5：h3c K8s 侧关键历史节点（口径：时间线来自交接文档与工单证据；历史结果不作为当前验收）</caption>
+<thead><tr><th>时间</th><th>事件</th><th>结果 / 边界</th></tr></thead>
+<tbody>
+<tr><td>2026-09-13～15</td><td>从零交付：权重国内源下载 89/89 sha256 通过；显存账、TP 形态否决与 dp-attention 方案；逐层排障到起服</td><td>运行时补丁后 4/4 Pod Ready、restarts=0、连续约 5h46m；随后按用户要求停服让出 GPU；<b>未做压测/并发/长上下文</b></td></tr>
+<tr><td>2026-10-10～12</td><td>受控恢复尝试（S1 工单链）</td><td><code>CREATED_NOT_ACCEPTED</code>：创建了负载但未通过验收；<code>unresolved</code> 项保留；之后 3FS 重建，权重热路径缺失</td></tr>
+<tr><td>2026-12-04</td><td>现状取证 + 页面纠偏 + S1 执行器单元自检</td><td>确认权重热路径不存在、冷备完整；S1 自检 50/50 PASS；把 h3c 集群页改为按现读证据生成</td></tr>
+<tr><td>2026-12-08</td><td>统一仓收口 + 本次受控部署</td><td>owner 明确「直接部署」后启动受控部署：先走 hydrator 回拉（strict 路径策略不兼容 uid 1002 属主的数据集，失败），改用 SOP 执行器 restore-all.py 单 shard 回迁权重；后续清理遗留对象并由 S1 执行器 prepare → apply → 接口/稳定窗口验收（执行记录见运行手册 §8）</td></tr>
+</tbody></table>
+
+<h2>4. 踩过的坑（按代价排序）</h2>
+<ol>
+<li><b>权重与存储</b>：权重卷用 <code>hostPath: /3fs</code>（<code>type: Directory</code>，<code>mountPropagation: HostToContainer</code>）；<code>DirectoryOrCreate</code> 会在 3FS 掉线时于系统盘造空目录，把存储故障伪装成“Pod 正常但读不到权重”。节点上没有 <code>/hf3fs-jd</code> 软链，清单必须写 <code>/3fs/research3fs</code>。旧 NFS PV 的 <code>nfsvers=3</code> 会静默挂死（零 Event），4.2 正常。</li>
+<li><b>宿主内存墙</b>：彩排用的 <code>LOAD_FORMAT=dummy</code> 路径有自己的宿主内存膨胀，曾把“装不下”误判为形状问题；真实卡点是 sparse-MLA 内核不支持 SM120 配置（改 triton 后端解决）与 eager 路径少切一刀（运行时补丁解决）。</li>
+<li><b>内核与补丁</b>：SM120 必须 <code>SGLANG_SM120_FLASHMLA_BACKEND=triton</code> + <code>SGLANG_FP8_PAGED_MQA_LOGITS_TORCH=0</code>；DeepGEMM JIT 在 CANN 9.2.1 需显式 include、FlashMLA 需按 28 AI cores 重建——这两条是昇腾侧补丁，不在 K8s 镜像里。</li>
+<li><b>编排</b>：gang 要求四台同时各 ≥6 空卡，别的线瞬时占 1 张就整组 Pending；删单个 Pod 会触发 LWS <code>RecreateGroup</code> 整组重载，停服要删整个 LeaderWorkerSet；配额零余量，namespace 内不能起额外 Pod/探针。</li>
+<li><b>镜像分发</b>：<code>m.daocloud.io</code> 拉 13.8 GiB 镜像会从 ~3 MiB/s 掉到 ~0.19 MiB/s；改为节点 export/import 预置，清单钉 digest + <code>Never</code>。</li>
+<li><b>3FS 冷备回拉（2026-12-08）</b>：hydrator v3 的 strict 路径策略要求目标各级目录属主为 root/service，而本数据集冷备源树属主是 uid 1002（<code>rsync -aHAX --numeric-ids</code> 保属主），<code>/fetch</code> 以 <code>plan_invalid</code> 失败；恢复改走 SOP 执行器 <code>restore-all.py</code>（单 shard <code>--only</code>，原位续传，保留 uid/mtime_ns）。</li>
+</ol>
+
+<h2>5. 复现入口与仓库</h2>
+<div class="card">
+<h3>统一仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a></h3>
+<ul>
+<li><code>ascend/</code>：昇腾 950PR 全量部署件（补丁、脚本、环境模板、基准数据；完整 git 历史）。从零部署约 10 条命令，见 <code>ascend/README.md</code>。</li>
+<li><code>k8s/h3c-serving/</code>：2026-09 原始部署包——清单 00–17、入口补丁 ConfigMap、下载/起服/压测/回滚工具、<code>HANDOFF.md</code>（D1–D17 全量排障史）、显存分析、运行时补丁设计与上游 issue 草稿。</li>
+<li><code>k8s/serving/</code>：S1 受控恢复执行器（preflight → prepare → apply → 观察 → 接口/稳定窗口验收 → 回滚），15 个文件与评审工作树逐字节一致。</li>
+<li><code>k8s/RUNBOOK-restore.md</code>：本次实际执行的部署运行手册（零占位符命令、判定行、回滚）；执行记录在 §8。</li>
+<li><code>k8s/README.md</code>、<code>k8s/PROVENANCE.md</code>：形态与边界、各目录来源与 SHA256 对照；<code>docs/PLAN-20261208-consolidation-and-k8s-deploy.md</code>：计划、现读事实、生产动作台账。</li>
+</ul>
+<p class="small">权重（约 510 GB）、镜像层、kubeconfig 与任何凭据都不进 Git；公开页只写路径、哈希与判定行。</p>
+</div>
+
+<h2>6. 口径与边界</h2>
+<ul>
+<li><b>模型</b>：DeepSeek-V4.1-Flash-1017；48 分片；权重 475.24 GiB 为张量总量，整树约 510.3 GB（含 index/config/tokenizer/文档等）。</li>
+<li><b>昇腾数字</b>：表 2 为 v13.5 口径的 N=16 稳态值；TTFT 为推导值；不同版本窗口的绝对值不可混比；v13 数据已作废。</li>
+<li><b>K8s 数字</b>：本轮部署除接口/稳定性验收外<b>不做</b>性能承诺；任何后续压测数字都必须标明并发、上下文长度、dp/ep 形态与采样窗口后再上页。</li>
+<li><b>高可用</b>：四节点单 TP 组，丢任一节点即停，<b>不是高可用</b>；双组热备需 ≥48 张 GPU，本池只有 32 张。</li>
+<li><b>时效</b>：K8s 侧状态以页面快照时刻为准；实时判定行与证据路径见统一仓的运行手册执行记录。</li>
+</ul>
+
+<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-08T22:00+08:00 · 内容快照 2026-12-08 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
+</div>
+</body>
+</html>

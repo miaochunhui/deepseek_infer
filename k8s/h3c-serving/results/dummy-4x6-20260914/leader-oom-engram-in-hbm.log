@@ -1,0 +1,4 @@
+vocab-pad patch applied (TP=?)
+WARN: LOAD_FORMAT=dummy -- skipping the weight-shard precondition (dummy rehearsal, tokens will be garbage)
+rank=0 role=leader ib_iface=ibs3 leader=v41f-flash-dummy4-0.v41f-flash-dummy4.vllm-v41-serving
+launching: tp=24 ep=24 nnodes=4 rank=0 ctx=131072 memfrac=0.80

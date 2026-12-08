@@ -1,0 +1,7 @@
+# Runtime logs (progress/evidence lives in reports/, not here).
+logs/
+
+# Build output for the two published pages.  The published copies live in
+# docs/external/ and docs/external/subsystems/; keeping a second copy here
+# would just let the two drift.  Regenerate with tools/build_doc.py.
+docs-out/

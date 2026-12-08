@@ -1,0 +1,309 @@
+---
+# Two-node variant of 14-dummy-rehearsal-lws.yaml, created to answer ONE question NOW instead of
+# waiting for a third free node: does model construction pass when attention parallelism is 8?
+#
+# Why 2 nodes answers it: in this build attention parallelism is attn_tp_size = tp_size / dp_size.
+# With world = 16 (2 nodes x 8) and dp_size = 2 that is attn_tp = 8 -- the SAME value the 3-node
+# hybrid reaches (24 / 3 = 8) -- so the construction-time division that failed at attn_tp=24
+# (32768 % 24) is exercised identically.  What it does NOT exercise: 24-rank dist init, and the
+# world-width engram shard (here 189.13/16 = 11.8 GiB/card instead of 7.9), so an OOM during weight
+# load here says nothing about the 3-node case.
+#
+# Derived from 14 with exactly these differences: name -> v41f-flash-dummy2, size/minMember 3 -> 2,
+# V41F_GROUP_SIZE 3 -> 2, ATTN_DP_SIZE 3 -> 2, CHUNKED_PREFILL 6144 -> 4096 (4096/2 = 2048, and
+# 2048 % page_size(256) == 0), nodeAffinity h3c0/h3c1/h3c3 -> h3c0/h3c3.
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: PodGroup
+metadata:
+  name: v41f-flash-dummy2
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy2
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  minMember: 2
+  queue: default
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-flash-dummy2
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy2
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 2
+    restartPolicy: None
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy2
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: leader
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy2
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy2
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: http
+            containerPort: 30000
+          - name: dist
+            containerPort: 20000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          env:
+          - name: V41F_ROLE
+            value: leader
+          - name: V41F_GROUP_SIZE
+            value: '2'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          - name: ATTN_DP_SIZE
+            value: '2'
+          - name: CHUNKED_PREFILL
+            value: '4096'
+          # tp_size IS the world size in this build, so it must match the number of
+          # ranks this shape actually runs (2 nodes x 8 = 16).  Leaving the
+          # entrypoint default 24 made ranks 8..15 ask for devices 8..15 inside pods
+          # that only expose 8 -> "CUDA error: invalid device ordinal".
+          - name: TP_SIZE
+            value: '16'
+          - name: EP_SIZE
+            value: '8'
+          resources:
+            requests:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy2
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: worker
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy2
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy2
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: dist
+            containerPort: 20000
+          env:
+          - name: V41F_ROLE
+            value: worker
+          - name: V41F_GROUP_SIZE
+            value: '2'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          - name: ATTN_DP_SIZE
+            value: '2'
+          - name: CHUNKED_PREFILL
+            value: '4096'
+          # tp_size IS the world size in this build, so it must match the number of
+          # ranks this shape actually runs (2 nodes x 8 = 16).  Leaving the
+          # entrypoint default 24 made ranks 8..15 ask for devices 8..15 inside pods
+          # that only expose 8 -> "CUDA error: invalid device ordinal".
+          - name: TP_SIZE
+            value: '16'
+          - name: EP_SIZE
+            value: '8'
+          resources:
+            requests:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi

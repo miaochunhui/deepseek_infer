@@ -1,0 +1,688 @@
+---
+# Rank contract + launch script for the V4.1-Flash serving pods.
+#
+# Kept in a ConfigMap rather than inline so the tuning knobs can be changed
+# without rewriting the LeaderWorkerSet, and so the shell is readable in one
+# place.  ConfigMap edits do NOT restart pods -- the LWS must be rolled
+# explicitly for a change to take effect.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: v41f-entrypoint
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+data:
+  v41f-entrypoint.sh: |
+    #!/bin/bash
+    # Launch one rank of the DeepSeek-V4.1-Flash tensor-parallel group.
+    #
+    # Discipline (inherited from the cluster's vLLM LWS contract, see
+    # ops/h3c-gpu-cluster/manifests/w4a16-vllm-canary.yaml): every precondition
+    # that would otherwise fail *silently* is asserted up front and exits 64.
+    # A wrong rank or a missing IB device must not look like a slow model load.
+    set -eu
+
+    fail() { echo "FATAL: unsafe or unverified rank contract: $*" >&2; exit 64; }
+
+    for required in LWS_GROUP_SIZE LWS_WORKER_INDEX LWS_LEADER_ADDRESS V41F_ROLE; do
+      eval "value=\${$required:-}"
+      [ -n "$value" ] || fail "$required is missing"
+    done
+
+    # The rank contract has to match the LWS shape.  It said 0|1 while the
+    # serving LWS had `size: 3` (03-serving-lws.yaml), so the third pod exited
+    # 64 at startup -- that is the failure seen on the cluster at 11:23 on
+    # 2026-09-13 ("Back-off restarting failed container sglang in pod
+    # v41f-flash-serving-0-2"), and it is what makes 2-node assumptions here
+    # dangerous: the smoke manifest (11-nccl-smoke.yaml:69) already used 0|1|2.
+    [ "$LWS_GROUP_SIZE" = "${V41F_GROUP_SIZE:-3}" ] \
+      || fail "LWS_GROUP_SIZE=$LWS_GROUP_SIZE, expected ${V41F_GROUP_SIZE:-3}"
+    # Any index in [0, LWS_GROUP_SIZE).  The group size is the LWS's, not a constant:
+    # 3 pods x 8 GPUs and 4 pods x 6 GPUs are both legitimate ways to reach 24 ranks,
+    # and on a shared cluster the second one is sometimes the only shape whose every
+    # node has enough free GPUs.
+    case "$LWS_WORKER_INDEX" in
+      ''|*[!0-9]*) fail "LWS_WORKER_INDEX=$LWS_WORKER_INDEX is not a number" ;;
+    esac
+    [ "$LWS_WORKER_INDEX" -lt "$LWS_GROUP_SIZE" ] \
+      || fail "LWS_WORKER_INDEX=$LWS_WORKER_INDEX outside 0..$((LWS_GROUP_SIZE - 1))"
+
+    MODEL_PATH="${MODEL_PATH:-/models/DeepSeek-V4.1-Flash}"
+    SERVED_NAME="${SERVED_NAME:-deepseek-v4.1-flash}"
+    # TP MUST divide the model's padded vocab, or VocabParallelEmbedding asserts
+    # at model construction: "129280 is not divisible by <tp>".  This model's
+    # padded vocab is 129280 = 2^8 x 5 x 101.  On GPU, SGLang does NOT pad the
+    # vocab for TP (see the patch below), so TP has to divide 129280 AND divide 72
+    # (the FP8 block_n=32 constraint on moe_inter_dim=2304) -- which alone would
+    # leave only {1,2,4,8}.  With the padding patch applied, TP=24 becomes legal
+    # again and satisfies the FP8 constraint (2304/24 = 96, 96 % 32 == 0).
+    TP_SIZE="${TP_SIZE:-24}"
+    EP_SIZE="${EP_SIZE:-24}"
+    DIST_PORT="${DIST_PORT:-20000}"
+    HTTP_PORT="${HTTP_PORT:-30000}"
+    # 0.85 leaves only ~4.7 GiB of non-static slack on a 31.86 GiB card holding
+    # 19.80 GiB of weights, and the decode CUDA graphs are captured OUT of that
+    # slack -- a capture OOM is fatal, not degraded, and the error itself tells
+    # you to lower this.  0.80 matches the upstream recipe for the tightest
+    # boards; the engine prints its own minimum viable value on startup.
+    MEM_FRACTION="${MEM_FRACTION:-0.80}"
+    CONTEXT_LENGTH="${CONTEXT_LENGTH:-131072}"
+    CG_MAX_BS="${CG_MAX_BS:-64}"
+    # auto = read the real checkpoint.  "dummy" builds the model with
+    # uninitialised weights, which is how the serving path (24-rank dist
+    # init, memory fit, CUDA-graph capture, HTTP, token loop) gets rehearsed
+    # without 475 GiB of weights -- the tokens are garbage, the plumbing is real.
+    LOAD_FORMAT="${LOAD_FORMAT:-auto}"
+
+    # ---------------------------------------------------------------------
+    # Vocab-padding patch.  Without it this deployment cannot start at all:
+    #
+    #   vocab_parallel_embedding.py:265-271
+    #     # Support the case where the vocab size is not divisible by the TP size.
+    #     if (
+    #         _is_cpu                       # <-- GPU never takes this branch
+    #         and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0
+    #     ):
+    #         padding_size *= self.tp_size
+    #
+    #   129280 / 24 is not an integer, so VocabParallelEmbedding asserts
+    #   "129280 is not divisible by 24" and the server never starts.  The padding
+    #   code that fixes exactly this is already present; it is simply gated to CPU.
+    #   vLLM pads the vocab on GPU by default, so padding is a standard technique.
+    #
+    # Measured 2026-09-13 with this patch and TP=24: the assert is gone and model
+    # construction completes (reaches "Hybrid SWA model detected" and
+    # "Auto-detected DSV4 routed-expert layout: is_fp4_experts=True").
+    #
+    # It is a patch to a library inside the container, so it refuses to run blind:
+    # if the guard is not found verbatim the container exits rather than silently
+    # serving unpadded.  Verified to be a no-op for TP values that already divide
+    # the padded vocab.
+    if [ "${V41F_VOCAB_PAD_PATCH:-1}" = "1" ]; then
+      python3 -c "import sys;F='/sgl-workspace/sglang/python/sglang/srt/layers/vocab_parallel_embedding.py';s=open(F).read();old='if (\n            _is_cpu\n            and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0\n        ):';new='if (\n            True  # patched: was _is_cpu; GPU needs this too when TP does not divide the vocab\n            and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0\n        ):';(sys.exit('FATAL: vocab-pad guard not found verbatim in '+F+' -- refusing to start with an unverified patch') if old not in s else None);open(F,'w').write(s.replace(old,new,1));print('vocab-pad patch applied (TP=%s)' % __import__('os').environ.get('TP_SIZE','?'))" \
+        || fail "vocab-pad patch failed"
+    fi
+    # ---------------------------------------------------------------------
+    # Runtime repair for the DeepSeek-V4.1 eager-prefill `repeat_interleave`
+    # assert (Repeat.cu:20: output_size 200 vs sum(repeats) 193).  No image
+    # rebuild: the two payload keys live in THIS ConfigMap, already mounted
+    # read-only at /opt/v41f (03-serving-lws.yaml:232-234, :400-402), so
+    # PYTHONPATH is the whole injection.  It is loaded by every interpreter
+    # started below, including the `spawn`ed scheduler workers, which inherit
+    # os.environ (engine.py:1747 forces spawn; no Process(env=...) is used).
+    #
+    # The gate checks our _TAG, NOT that the import succeeded: `import
+    # sitecustomize` also succeeds through the distro's own file when
+    # PYTHONPATH is not honoured -- that is exactly the silent-failure mode
+    # this must not have (see design.md §3.4).
+    # ---------------------------------------------------------------------
+    if [ "${V41F_TRIM_PATCH:-1}" = "1" ]; then
+      export PYTHONPATH="/opt/v41f${PYTHONPATH:+:$PYTHONPATH}"
+      export PYTHONDONTWRITEBYTECODE=1
+      python3 -c "import sys, sitecustomize as sc; sys.exit(0) if getattr(sc, '_TAG', '') == '[dsv41-eager-trim]' else sys.exit('FATAL: /opt/v41f/sitecustomize.py was not imported -- PYTHONPATH not honoured; refusing to serve a prefill that will die on Repeat.cu:20')" \
+        || fail "dsv41 trim patch gate: sitecustomize did not load from PYTHONPATH"
+      if [ "${V41F_TRIM_PATCH_SELFTEST:-0}" = "1" ]; then
+        python3 -c "import sitecustomize; sitecustomize._selftest()" \
+          || fail "dsv41 trim patch selftest failed (target method not patched)"
+      fi
+      echo "dsv41 trim patch armed: PYTHONPATH=$PYTHONPATH; expect one '[dsv41-eager-trim] installed on ...' line per scheduler process"
+    else
+      echo "WARNING: V41F_TRIM_PATCH=0 -- starting WITHOUT the DSV4.1 eager-prefill repair; the first real prefill is expected to die on Repeat.cu:20" >&2
+    fi
+
+
+    [ -f "$MODEL_PATH/config.json" ] || fail "model config not readable at $MODEL_PATH/config.json"
+    [ -f "$MODEL_PATH/model.safetensors.index.json" ] || fail "weight index missing under $MODEL_PATH"
+    # Tokenizer files are checked up front because their absence does NOT fail
+    # here -- it fails deep inside transformers with "Couldn't instantiate the
+    # backend tokenizer ... need sentencepiece or tiktoken", which reads like a
+    # missing Python dependency and sends you hunting in the image instead of at
+    # the missing file.  Measured: with the checkpoint 10/48 downloaded, the
+    # engine got all the way through architecture detection and only died at the
+    # tokenizer.
+    [ -f "$MODEL_PATH/tokenizer.json" ] || fail "tokenizer.json missing under $MODEL_PATH (transformers will blame sentencepiece; the real cause is the absent file)"
+    [ -f "$MODEL_PATH/tokenizer_config.json" ] || fail "tokenizer_config.json missing under $MODEL_PATH"
+
+    # Every shard named in the index must be present.  Without this the group
+    # loads for minutes and then dies on the first missing shard -- and because
+    # the LWS recreates the whole group on a pod restart, a half-downloaded
+    # checkpoint turns into a 475 GiB reload loop.  Measured 2026-09-13: 19 of 48
+    # shards were on 3FS while the index named 48, so this check is not
+    # hypothetical.  It fails in seconds, with the missing list, at exit 64.
+    # Kept on ONE line on purpose: a heredoc or a flush-left python body would
+    # terminate this YAML block scalar and silently truncate the entrypoint.
+    # Required for a real load (LOAD_FORMAT=auto) AND whenever the engram table goes
+    # to host memory: measured 2026-09-14, ENGRAM_HOST_TABLE=1 reads the REAL engram
+    # shards even under LOAD_FORMAT=dummy (the host table is built from the
+    # checkpoint), so a dummy rehearsal with the host table on needs them just as
+    # much -- and with them missing the run hung after "Load weight begin" with no
+    # error, no log output and idle CPUs for 28 minutes.  Only a dummy load with the
+    # engram left in HBM may skip this.
+    if [ "$LOAD_FORMAT" = "auto" ] || [ "${ENGRAM_HOST_TABLE:-0}" = "1" ]; then
+    python3 -c "import json,os,sys;p=os.environ['MODEL_PATH'];i=json.load(open(os.path.join(p,'model.safetensors.index.json')));s=sorted(set(i['weight_map'].values()));m=[x for x in s if not os.path.exists(os.path.join(p,x)) or os.path.getsize(os.path.join(p,x))==0];sys.exit('FATAL: %d/%d weight shards missing under %s (first: %s) -- finish the download before serving'%(len(m),len(s),p,', '.join(m[:4]))) if m else print('shard precondition ok: %d/%d present'%(len(s),len(s)))" \
+      || fail "weight shards incomplete under $MODEL_PATH"
+    else
+      echo "NOTE: LOAD_FORMAT=$LOAD_FORMAT and engram in HBM -- skipping the weight-shard precondition (dummy rehearsal, tokens will be garbage)"
+    fi
+
+    # Every node has two IB ports and they are not interchangeable by intent.
+    # Measured 2026-09-13: both rails are UP on all three nodes (ibs3 -> ibp23s0
+    # on h3c0/h3c1, ibs3 -> ibp24s0 on h3c3, and ibs4 -> ibp168s0 everywhere), so
+    # glob order happens to pick the rail the 24-rank smoke validated.  Take the
+    # first one that is actually up, and log which, so a future rail change shows
+    # up in the log instead of silently moving the traffic.
+    IB_IFACE=
+    for candidate in /sys/class/net/ibs*; do
+      if [ -d "$candidate" ] && [ "$(cat "$candidate/operstate" 2>/dev/null || true)" = up ]; then
+        IB_IFACE="${candidate##*/}"
+        break
+      fi
+    done
+    [ -n "$IB_IFACE" ] || fail "no active ibs* interface found"
+    echo "rank=$LWS_WORKER_INDEX role=$V41F_ROLE ib_iface=$IB_IFACE leader=$LWS_LEADER_ADDRESS"
+
+    IB_HCA=
+    for candidate in "/sys/class/net/$IB_IFACE/device/infiniband/"*; do
+      if [ -e "$candidate" ]; then IB_HCA="${candidate##*/}"; break; fi
+    done
+    [ -n "$IB_HCA" ] || fail "no HCA found for $IB_IFACE"
+
+    # These five are a production hard requirement on this cluster, not tuning:
+    # without NCCL_P2P_DISABLE=1 a 4-node run never completed (6m32s hang), and
+    # NCCL_NET_GDR_LEVEL=SYS made a 16-rank run never complete at all.
+    export NCCL_SOCKET_IFNAME="$IB_IFACE"
+    export GLOO_SOCKET_IFNAME="$IB_IFACE"
+    export NCCL_IB_HCA="=$IB_HCA"
+    export NCCL_IB_DISABLE=0
+    export NCCL_IB_TIMEOUT="${NCCL_IB_TIMEOUT:-22}"
+    export NCCL_P2P_DISABLE=1
+    export NCCL_NET_GDR_LEVEL=LOC
+    export NCCL_ASYNC_ERROR_HANDLING=1
+    export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
+    export NCCL_DEBUG="${NCCL_DEBUG:-WARN}"
+    export CUDA_DEVICE_ORDER=PCI_BUS_ID
+    export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"
+    export MKL_NUM_THREADS="${MKL_NUM_THREADS:-8}"
+
+    # Engram stays in HBM by design.  The host-table switch exists and would
+    # allow 2 nodes, but its default shared layout requires all TP ranks in one
+    # PID namespace (single node), and the private layout pins 94 GiB per node.
+    # Explicitly off so an inherited value cannot silently change the plan.
+    # ENGRAM_HOST_TABLE=1 moves the 189.13 GiB table to host RAM instead, which
+    # frees ~7.9 GiB/card of HBM but costs ~63 GiB/node of pinned memory (and the
+    # pod's memory limit has to allow it).  The layout must then be `private`:
+    # `shared` passes one memfd through /proc/<rank0_pid>/fd, which needs all TP
+    # ranks in a single PID namespace and is therefore unusable across 3 pods.
+    export SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE="${ENGRAM_HOST_TABLE:-0}"
+    if [ "${ENGRAM_HOST_TABLE:-0}" = "1" ]; then
+      export SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT="${ENGRAM_HOST_LAYOUT:-private}"
+    fi
+
+    # DRY_RUN=1 exercises every precondition below without loading the model.
+    # Used to prove LWS env injection, the rank contract and IB discovery on the
+    # real script -- the parts that would otherwise only be tested for the first
+    # time when 24 GPUs are already held.
+    DRY_RUN="${DRY_RUN:-0}"
+
+    DSPARK_ARGS=""
+    if [ "${DSPARK:-0}" = "1" ]; then
+      DSPARK_ARGS="--speculative-algorithm DSPARK --speculative-dspark-block-size 5"
+    fi
+
+    # Attention data-parallel width.  In this build --tp-size is the WORLD size and
+    # attn_tp_size = tp_size / dp_size: with 24 ranks, dp_size=3 puts attention at
+    # attn_tp=8 per node while experts stay EP=24 across all 24 ranks.  That matters
+    # because the attention projection needs 32768 % attn_tp == 0 -- measured failure
+    # at attn_tp=24: "AssertionError: 32768 is not divisible by 24" -- while the
+    # engram table shards over the WORLD tp_size, i.e. 189.13 GiB / 24 = 7.88 GiB per
+    # card instead of 23.6 GiB.  Default 1 keeps the previous (non-DP) behaviour.
+    ATTN_DP_ARGS=""
+    if [ "${ATTN_DP_SIZE:-1}" -gt 1 ]; then
+      ATTN_DP_ARGS="--enable-dp-attention --dp-size ${ATTN_DP_SIZE}"
+    fi
+
+    # Chunked-prefill size, when the derived default is invalid.  Measured
+    # 2026-09-14 on the pinned image: arg_groups/model_overrides/deepseek_v4.py
+    # forces page_size = 256 for this model (so a command-line --page-size is
+    # dead input), and check_server_args divides chunked_prefill_size by
+    # dp_size BEFORE validating it against page_size.  The value passed here
+    # therefore has to be a multiple of dp_size * page_size = 3 * 256 = 768.
+    # 6144 (-> 2048 per rank) is what the rehearsal ran; the 8192 an earlier
+    # version of this comment recommended fails with "chunked_prefill_size must
+    # be divisible by page_size".  Unset = SGLang's default, also invalid here.
+    if [ -n "${CHUNKED_PREFILL:-}" ]; then
+      ATTN_DP_ARGS="$ATTN_DP_ARGS --chunked-prefill-size ${CHUNKED_PREFILL}"
+    fi
+
+    if [ "$DRY_RUN" = "1" ]; then
+      echo "DRY_RUN_OK rank=$LWS_WORKER_INDEX role=$V41F_ROLE group=$LWS_GROUP_SIZE leader=$LWS_LEADER_ADDRESS ib=$IB_IFACE hca=$IB_HCA"
+      echo "DRY_RUN_ENV nccl_socket=$NCCL_SOCKET_IFNAME p2p=$NCCL_P2P_DISABLE gdr=$NCCL_NET_GDR_LEVEL engram_host_table=$SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE"
+      # Linger so the log can actually be read.  Exiting immediately makes the
+      # container (and its log) disappear before anyone can look, and makes the
+      # LWS controller recreate the group in a loop.
+      sleep "${DRY_RUN_SLEEP:-600}"
+      exit 0
+    fi
+
+    echo "launching: tp=$TP_SIZE ep=$EP_SIZE nnodes=$LWS_GROUP_SIZE rank=$LWS_WORKER_INDEX ctx=$CONTEXT_LENGTH memfrac=$MEM_FRACTION"
+
+    # FAIL_LINGER=1 runs the launcher as a child and then sleeps instead of
+    # exiting.  Without it a failing launch produces a pod that is deleted and
+    # recreated by the LWS -- its log goes with it, and the failure is only ever
+    # observable as "it keeps restarting".  Measured: that cost several cycles of
+    # guessing.  Off by default so production still fails fast and loudly.
+    if [ "${FAIL_LINGER:-0}" = "1" ]; then
+      set +e
+      python3 -m sglang.launch_server \
+        --model-path "$MODEL_PATH" \
+        --served-model-name "$SERVED_NAME" \
+        --trust-remote-code \
+        --tp-size "$TP_SIZE" \
+        --ep-size "$EP_SIZE" \
+        --nnodes "$LWS_GROUP_SIZE" \
+        --node-rank "$LWS_WORKER_INDEX" \
+        --dist-init-addr "${LWS_LEADER_ADDRESS}:${DIST_PORT}" \
+        --mem-fraction-static "$MEM_FRACTION" \
+        --context-length "$CONTEXT_LENGTH" \
+        --cuda-graph-max-bs-decode "$CG_MAX_BS" \
+        --reasoning-parser auto \
+        --tool-call-parser auto \
+        --load-format "$LOAD_FORMAT" \
+        $DSPARK_ARGS \
+        $ATTN_DP_ARGS \
+        --host 0.0.0.0 \
+        --port "$HTTP_PORT"
+      rc=$?
+      echo "LAUNCH_EXITED rc=$rc -- lingering ${FAIL_LINGER_SECS:-900}s so the log can be read"
+      sleep "${FAIL_LINGER_SECS:-900}"
+      exit "$rc"
+    fi
+
+    # shellcheck disable=SC2086
+    exec python3 -m sglang.launch_server \
+      --model-path "$MODEL_PATH" \
+      --served-model-name "$SERVED_NAME" \
+      --trust-remote-code \
+      --tp-size "$TP_SIZE" \
+      --ep-size "$EP_SIZE" \
+      --nnodes "$LWS_GROUP_SIZE" \
+      --node-rank "$LWS_WORKER_INDEX" \
+      --dist-init-addr "${LWS_LEADER_ADDRESS}:${DIST_PORT}" \
+      --mem-fraction-static "$MEM_FRACTION" \
+      --context-length "$CONTEXT_LENGTH" \
+      --cuda-graph-max-bs-decode "$CG_MAX_BS" \
+      --reasoning-parser auto \
+      --tool-call-parser auto \
+      --load-format "$LOAD_FORMAT" \
+      $DSPARK_ARGS \
+      $ATTN_DP_ARGS \
+      --host 0.0.0.0 \
+      --port "$HTTP_PORT"
+  sitecustomize.py: |
+    """PYTHONPATH-injected loader for the DSV4.1 eager-prefill trim patch.
+
+    Loaded automatically by CPython's `site` module in **every** interpreter that
+    starts with this directory on `PYTHONPATH` -- including the `spawn`ed scheduler
+    workers (`srt/entrypoints/engine.py:1747` forces `mp.set_start_method("spawn")`,
+    and `multiprocessing.spawn.prepare()` restores the parent's `sys.path`, while
+    PYTHONPATH is already in the child's `sys.path` before `site` runs).
+
+    It deliberately does **not** import sglang at interpreter start-up: doing so
+    would drag torch into every `python3 -c` in the entrypoint and would run the
+    patch before SGLang has configured itself.  Instead it registers a
+    `sys.meta_path` finder that installs the patch at the moment
+    `sglang.srt.layers.attention.deepseek_v4_backend` finishes importing -- the
+    earliest point at which the class exists.  If the patch cannot be installed the
+    import raises, so the process dies loudly instead of serving unpatched.
+
+    Set `V41F_TRIM_PATCH_QUIET=1` to silence the per-process banner.
+    """
+
+    import os
+    import sys
+
+    _TARGET = "sglang.srt.layers.attention.deepseek_v4_backend"
+    _TAG = "[dsv41-eager-trim]"
+    _quiet = os.environ.get("V41F_TRIM_PATCH_QUIET", "0") == "1"
+
+
+    class _InstallOnImport:
+        """Wrap the real loader so the patch runs right after `exec_module`."""
+
+        def __init__(self, callback):
+            self._callback = callback
+            self._armed = True
+
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname != _TARGET or not self._armed:
+                return None
+            import importlib.util
+
+            sys.meta_path.remove(self)  # do not re-enter ourselves
+            try:
+                spec = importlib.util.find_spec(fullname)
+            finally:
+                sys.meta_path.insert(0, self)
+            if spec is None or spec.loader is None:
+                return None
+            self._armed = False  # the module is imported at most once
+            spec.loader = _WrappedLoader(spec.loader, self._callback)
+            return spec
+
+        # Python 3.4-3.11 use find_module/load_module on some paths; keep a compat
+        # shim so this cannot silently become a no-op on an older interpreter.
+        def find_module(self, fullname, path=None):  # pragma: no cover
+            return None
+
+
+    class _WrappedLoader:
+        def __init__(self, inner, callback):
+            self._inner = inner
+            self._callback = callback
+
+        def create_module(self, spec):
+            return self._inner.create_module(spec)
+
+        def exec_module(self, module):
+            self._inner.exec_module(module)
+            self._callback()
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+
+    def _install():
+        import dsv41_eager_trim_patch
+
+        dsv41_eager_trim_patch.install(quiet=_quiet)
+
+
+    def _selftest():
+        """Prove, in this interpreter, that the import hook fires and patches.
+
+        Used as an entrypoint pre-launch gate: exits non-zero rather than letting the
+        server come up with an unpatched module.
+        """
+        import importlib
+
+        importlib.import_module(_TARGET)
+        from sglang.srt.layers.attention.deepseek_v4_backend import (
+            DeepseekV4AttnBackend,
+        )
+
+        method = DeepseekV4AttnBackend.forward_low_ratio_sources
+        if not getattr(method, "_dsv41_eager_trim_patch", False):
+            raise SystemExit(
+                f"{_TAG} SELFTEST FAILED: import hook did not patch "
+                f"{_TARGET}.DeepseekV4AttnBackend.forward_low_ratio_sources "
+                f"(pid={os.getpid()})"
+            )
+        print(f"{_TAG} selftest ok pid={os.getpid()}", file=sys.stderr)
+        return True
+
+
+    def _hook_installed():
+        return any(isinstance(f, _InstallOnImport) for f in sys.meta_path)
+
+
+    _CHAIN_BUSY = []
+    _CHAIN_DONE = []
+
+
+    def _chain_preexisting():
+        """Run the sitecustomize we shadowed, if any.
+
+        `site.execsitecustomize()` imports exactly one module named `sitecustomize`,
+        the first on `sys.path`.  Because our directory is on PYTHONPATH it comes
+        before site-packages, so without this our file would silently disable an
+        image-provided sitecustomize (Ubuntu ships one that installs the apport
+        hook).  Found and reported, never assumed: the path is printed.
+
+        Three guards keep this from re-executing *ourselves* (a ConfigMap volume is
+        a symlink farm, so `__file__` and a resolved path can differ): a re-entrancy
+        flag, a realpath comparison, and a marker scan of the candidate's first 4 KiB.
+        """
+        import os
+
+        if _CHAIN_BUSY:
+            return None
+        if _CHAIN_DONE:
+            return _CHAIN_DONE[0]
+        _CHAIN_BUSY.append(True)
+        try:
+            real_here = os.path.realpath(os.path.abspath(__file__))
+            for entry in list(sys.path):
+                if not entry:
+                    continue
+                candidate = os.path.join(entry, "sitecustomize.py")
+                if not os.path.isfile(candidate):
+                    continue
+                if os.path.realpath(candidate) == real_here:
+                    continue
+                try:
+                    with open(candidate, encoding="utf-8", errors="replace") as handle:
+                        head = handle.read(4096)
+                except OSError:
+                    continue
+                if _TAG in head:
+                    continue  # another copy of this very file
+                try:
+                    import importlib.util
+
+                    spec = importlib.util.spec_from_file_location(
+                        "_dsv41_shadowed_sitecustomize", candidate
+                    )
+                    module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                except Exception as exc:  # noqa: BLE001 - never break start-up
+                    print(
+                        f"{_TAG} WARNING could not run shadowed sitecustomize "
+                        f"{candidate}: {type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"{_TAG} chained shadowed sitecustomize {candidate}",
+                        file=sys.stderr,
+                    )
+                _CHAIN_DONE.append(candidate)
+                return candidate
+            _CHAIN_DONE.append(None)
+            return None
+        finally:
+            _CHAIN_BUSY.pop()
+
+
+    if not _hook_installed():
+        _chain_preexisting()
+        sys.meta_path.insert(0, _InstallOnImport(_install))
+        if not _quiet:
+            print(
+                f"{_TAG} sitecustomize loaded, hook armed for {_TARGET} "
+                f"pid={os.getpid()}",
+                file=sys.stderr,
+            )
+
+    if __name__ == "__main__":
+        _selftest()
+  dsv41_eager_trim_patch.py: |
+    """Runtime repair for the DSV4.1-Flash eager-prefill `repeat_interleave` assert.
+
+    Target build
+    ------------
+    `lmsysorg/sglang:dev-dsv41` @ sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860.
+    Every line number below is for that digest and was checked against the local
+    source copy at /tmp/dsv41-img, which was confirmed to be the same revision: the
+    five innermost frames of the recorded traceback
+    (deepseek_v4.py:1841 -> deepseek_v4_backend.py:2752 -> dsv41_sparse.py:75, plus
+    :2770/:2829/:2996) land on exactly the expected statements there.
+
+    Defect
+    ------
+    Eager extend: `positions` (and `x`, `q_lora`) are padded to `num_tokens`, the
+    per-DP-rank token count ceil-aligned to `attn_tp_size` (193 -> 200 here), while
+    `forward_batch.extend_seq_lens` still sums to the real 193.
+    `DeepseekV4AttnBackend.forward_low_ratio_sources` (deepseek_v4_backend.py:2752)
+    then calls `token_req_indices(forward_batch, num_tokens=positions.shape[0])`,
+    which runs `torch.repeat_interleave(req, extend_seq_lens, output_size=200)` with
+    `repeats` summing to 193 -> CUDA device-side assert at Repeat.cu:20.
+    The BCG wrapper (`models/deepseek_v4.py:721-734`) already trims its inputs to
+    `forward_batch.num_token_non_padded_cpu`; the three eager callers
+    (`models/deepseek_v4.py:1572`, `:1604`, `:1841`) do not.
+
+    Repair
+    ------
+    Trim `x`, `q_lora` and `positions` to the real token count, once, on entry to
+    `forward_low_ratio_sources`.  That is the single choke point all four callers
+    funnel through, so it also repairs the second, latent instance of the same
+    defect inside `_low_ratio_index_topk_dense`
+    (`deepseek_v4_backend.py:3193-3197`), which is reached from the same entry point
+    at `:2772`.
+
+    Why trim and not pad `repeats`
+    ------------------------------
+    Both consumers take their row count from `pos.shape[0]` and then index `x` /
+    `q_lora` with it -- `_low_ratio_compress_torch` (`:2982`) and
+    `_low_ratio_index_topk_dense` (`:3178`) -- so the three tensors must agree.  The
+    padded rows are dummy rows: they carry `out_cache_loc == 0`, and letting them
+    through would make the compressor write group state at the reserved slot 0.
+    Trimming is what the BCG wrapper already does and what `token_req_indices`
+    documents as its contract ("req_pool_indices repeated once per token of the
+    batch", `dsv41_sparse.py:64`).
+
+    Loudness
+    --------
+    `token_req_indices` needs `positions.shape[0] == sum(extend_seq_lens)`.  If this
+    patch cannot re-establish that invariant it raises `Dsv41EagerTrimError` instead
+    of calling through, so a mis-application aborts the scheduler with a message
+    that names the patch -- it can never be mistaken for a fix.
+    """
+
+    import os
+    import sys
+
+    _MARKER = "_dsv41_eager_trim_patch"
+    _TAG = "[dsv41-eager-trim]"
+
+
+    class Dsv41EagerTrimError(RuntimeError):
+        """`token_req_indices`'s shape invariant could not be re-established."""
+
+
+    def _padded_and_real(forward_batch, positions):
+        """(padded rows, real rows) as ints, or None where unknown.
+
+        `num_token_non_padded_cpu` is the real, un-padded token count for this DP
+        rank: it is recorded before padding (forward_batch_info.py:862-869) and only
+        the device tensor twin is re-scoped per attention-TP rank
+        (`adjust_num_token_non_padded_for_attn_tp`, :1014-1029; the int twin exists
+        for capture bookkeeping only, :292-304).  The BCG wrapper trusts it the same
+        way at models/deepseek_v4.py:725.
+        """
+        padded = int(positions.shape[0])
+        real = getattr(forward_batch, "num_token_non_padded_cpu", None)
+        lens = getattr(forward_batch, "extend_seq_lens_cpu", None)
+        if lens is None:
+            # Not observed on this path (the CP branch at :2786 reads it too), but
+            # do not guess silently: fall back to the device tensor.
+            tensor = getattr(forward_batch, "extend_seq_lens", None)
+            if tensor is not None:
+                try:
+                    lens = [int(tensor.sum().item())]
+                except Exception:
+                    lens = None
+        repeats_sum = None if lens is None else sum(int(v) for v in lens)
+        return padded, real, repeats_sum
+
+
+    def install(*, quiet=False, module=None):
+        """Wrap `DeepseekV4AttnBackend.forward_low_ratio_sources`.  Idempotent.
+
+        `module` is the already-loaded `deepseek_v4_backend` module.  Pass it when
+        this block is appended to that file (the tail call uses
+        `sys.modules[__name__]`, which avoids the half-initialised-parent-attribute
+        trap); leave it None when running from sitecustomize.
+        """
+        if module is None:
+            import importlib
+
+            module = importlib.import_module(
+                "sglang.srt.layers.attention.deepseek_v4_backend"
+            )
+
+        cls = module.DeepseekV4AttnBackend
+        original = cls.forward_low_ratio_sources
+        if getattr(original, _MARKER, False):
+            if not quiet:
+                print(f"{_TAG} already installed pid={os.getpid()}", file=sys.stderr)
+            return original
+
+        cp_active = module.dsa_use_prefill_cp
+
+        def forward_low_ratio_sources(self, **kwargs):
+            forward_batch = kwargs.get("forward_batch")
+            positions = kwargs.get("positions")
+            if forward_batch is None or positions is None:
+                raise Dsv41EagerTrimError(
+                    f"{_TAG} called without forward_batch/positions; refusing to "
+                    f"run unpatched (keys={sorted(kwargs)})"
+                )
+            try:
+                is_extend = bool(forward_batch.forward_mode.is_extend())
+            except Exception:
+                is_extend = False
+            # Two shapes are deliberately left alone:
+            #  * context-parallel prefill re-materialises the global token order and
+            #    reads the un-trimmed x (deepseek_v4_backend.py:2794-2797), so a trim
+            #    here would be wrong rather than merely useless;
+            #  * the prefill-CUDA-graph branch is bucket-sized (deepseek_v4_backend.py
+            #    :2743-2767) and already receives trimmed inputs from the BCG wrapper.
+            trim_ok = is_extend and not cp_active(forward_batch)
+            if trim_ok:
+                try:
+                    trim_ok = not self._low_ratio_in_prefill_graph()
+                except Exception:
+                    trim_ok = True
+
+            if trim_ok:
+                padded, real, repeats_sum = _padded_and_real(forward_batch, positions)
+                if repeats_sum != padded:
+                    if real is None or repeats_sum is None:
+                        raise Dsv41EagerTrimError(
+                            f"{_TAG} cannot verify the invariant: "
+                            f"positions.shape[0]={padded} real={real} "
+                            f"sum(extend_seq_lens)={repeats_sum}; refusing to run "
+                            f"unpatched"
+                        )
+                    if int(real) != int(repeats_sum) or not 0 <= int(real) < padded:
+                        raise Dsv41EagerTrimError(
+                            f"{_TAG} padding mismatch is not the known one: "
+                            f"positions.shape[0]={padded} "
+                            f"num_token_non_padded_cpu={real} "
+                            f"sum(extend_seq_lens)={repeats_sum}; refusing to guess"
+                        )
+                    for name in ("x", "q_lora", "positions"):
+                        value = kwargs.get(name)
+                        if value is not None:
+                            kwargs[name] = value[: int(real)]
+                    if not quiet:
+                        print(
+                            f"{_TAG} trimmed {padded} -> {int(real)} rows "
+                            f"pid={os.getpid()}",
+                            file=sys.stderr,
+                        )
+            return original(self, **kwargs)
+
+        forward_low_ratio_sources.__name__ = original.__name__
+        forward_low_ratio_sources.__qualname__ = original.__qualname__
+        forward_low_ratio_sources.__doc__ = original.__doc__
+        setattr(forward_low_ratio_sources, _MARKER, True)
+        cls.forward_low_ratio_sources = forward_low_ratio_sources
+        if not quiet:
+            print(
+                f"{_TAG} installed on {cls.__module__}.{cls.__name__} "
+                f"pid={os.getpid()}",
+                file=sys.stderr,
+            )
+        return forward_low_ratio_sources

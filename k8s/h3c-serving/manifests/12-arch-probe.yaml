@@ -1,0 +1,84 @@
+---
+# Early probe: does SGLang recognise this checkpoint and accept the launch flags?
+#
+# The weights are still downloading, so this run CANNOT succeed -- it will die on
+# the first missing shard.  That is the point: it dies *after* the parts that are
+# otherwise only testable once 475 GiB is on disk:
+#   * does the model registry know `deepseek_v4.1` (or does it need --trust-remote-code
+#     plus a model-type override)?
+#   * does config.json parse into the architecture SGLang expects?
+#   * are the serving flags accepted together, rather than one at a time?
+#   * does the engine get as far as enumerating weight shards?
+#
+# If the answer to any of those is "no", finding out now costs two minutes; finding
+# out after the download costs an hour and looks like a load hang.
+#
+# Read the tail of the log, not the exit code: a nonzero exit is expected here.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-arch-probe
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-arch-probe
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  runtimeClassName: nvidia
+  containers:
+    - name: probe
+      image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-lc"]
+      args:
+        - |
+          set +e
+          M=/3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          echo ARCH_PROBE_BEGIN
+          echo "--- what is actually on disk right now ---"
+          echo "safetensors: $(ls $M/*.safetensors 2>/dev/null | wc -l) of 48"
+          echo "index present: $(test -f $M/model.safetensors.index.json && echo yes || echo no)"
+          echo
+          echo "--- launch attempt (expected to fail on a missing shard) ---"
+          timeout 900 python3 -m sglang.launch_server \
+            --model-path "$M" \
+            --served-model-name deepseek-v4.1-flash \
+            --trust-remote-code \
+            --tp-size 8 \
+            --context-length 4096 \
+            --mem-fraction-static 0.5 \
+            --reasoning-parser auto \
+            --tool-call-parser auto \
+            --host 127.0.0.1 --port 30099 > /tmp/launch.log 2>&1
+          rc=$?
+          echo "LAUNCH_RC=$rc"
+          echo "--- did auto actually resolve? (entrypoint passes the same two flags) ---"
+          python3 -c "import re,ast;log=open('/tmp/launch.log',errors='replace').read();m=re.search(r'server_args=(\\{.*\\})\\n',log,re.S);print('SERVER_ARGS_FOUND' if m else 'SERVER_ARGS_NOT_FOUND');d=ast.literal_eval(m.group(1)) if m else {};[print('  %-24s = %r'%(k,d.get(k))) for k in ['reasoning_parser','tool_call_parser','attention_backend','moe_runner_backend','kv_cache_dtype','served_model_name','tp_size','ep_size','nnodes','node_rank']]"
+          echo "--- last lines ---"
+          tail -15 /tmp/launch.log
+          echo ARCH_PROBE_END
+      resources:
+        requests:
+          cpu: "16"
+          memory: 64Gi
+          nvidia.com/gpu: "8"
+        limits:
+          cpu: "16"
+          memory: 64Gi
+          nvidia.com/gpu: "8"
+      volumeMounts:
+        - name: weights
+          mountPath: /3fs
+          mountPropagation: HostToContainer
+          readOnly: true
+        - name: dshm
+          mountPath: /dev/shm
+  volumes:
+    - name: weights
+      persistentVolumeClaim:
+        claimName: v41f-weights-3fs
+        readOnly: true
+    - name: dshm
+      emptyDir:
+        medium: Memory
+        sizeLimit: 16Gi

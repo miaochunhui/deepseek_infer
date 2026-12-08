@@ -1,0 +1,43 @@
+---
+# Does the *installed* image contain the dsv4.1 Engram implementation whose
+# semantics decided the node count (the host-table layout requires a shared PID
+# namespace)?  Reading a GitHub branch is not the same as reading what shipped in
+# this pinned image, so check the image itself.
+#
+# Note: everything below is single-line python on purpose.  A heredoc inside a
+# YAML block scalar breaks the moment its body starts at column 0.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-codecheck
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-codecheck
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  runtimeClassName: nvidia
+  containers:
+    - name: check
+      image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-lc"]
+      args:
+        - |
+          set +e
+          echo CODECHECK_BEGIN
+          python3 -c 'import inspect;from sglang.srt.layers.engram import _HostTable;print("choose_layout: PRESENT");[print("    "+l.strip()) for l in inspect.getsource(_HostTable.choose_layout).splitlines() if "enabled" in l or "return" in l]'
+          python3 -c 'import inspect;from sglang.srt.layers.engram import _HostTable;src=inspect.getsource(_HostTable._open_shared_fd);print("_open_shared_fd: PRESENT");[print("    "+l.strip()[:130]) for l in src.splitlines() if "proc" in l or "PID namespace" in l or "memfd_create" in l]'
+          python3 -c 'import sglang.srt.environ as e;[print("env",n,"->","PRESENT" if hasattr(e,n) else "ABSENT") for n in ["SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE","SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT","SGLANG_DSV41_ENGRAM_HOST_TABLE_PIN"]]'
+          python3 -c 'import sglang.srt.layers.attention.dsv4 as d, os; print("dsv4 attention pkg:", os.path.dirname(d.__file__))'
+          python3 -c 'import sglang;print("sglang", sglang.__version__)'
+          echo CODECHECK_END
+      resources:
+        requests:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"

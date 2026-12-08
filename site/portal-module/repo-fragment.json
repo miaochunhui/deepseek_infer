@@ -1,0 +1,46 @@
+{
+ "id": "deepseek-flash",
+ "name": "DeepSeek Flash 推理部署",
+ "subtitle": "DeepSeek-V4.1-Flash-1017 的昇腾 950PR EP7 回退推理与 h3c K8s GPU 池（4 Pod × 6 卡）受控部署。",
+ "summary": "DeepSeek 推理部署统一收口页：昇腾 950PR 已验证的 EP7 回退推理（graph-safe，v13.8）与 h3c K8s GPU 池上的 SGLang 4 Pod × 6 卡 TP24/EP24 部署；逐条判定行、踩过的坑、运行手册与复现入口都在 mch/deepseek_infer。",
+ "tags": [
+  "DeepSeek",
+  "DeepSeek-V4.1-Flash",
+  "LLM 推理部署",
+  "昇腾 950PR",
+  "K8s",
+  "SGLang",
+  "EP7",
+  "TP24"
+ ],
+ "group": "llm-deepseek",
+ "tagline": "昇腾 EP7 实测 + h3c K8s 4×6 卡部署",
+ "highlights": [
+  "昇腾 EP7：174.8 tok/s/GPU（N=16）",
+  "h3c K8s：4 Pod × 6 卡 TP24",
+  "部署件统一收口 deepseek_infer"
+ ],
+ "status": {
+  "label": "部署中：权重回迁",
+  "level": "build"
+ },
+ "links": [
+  {
+   "label": "阅读 deepseek flash 部署详情",
+   "href": "./llm/deepseek/deepseek-flash/index.html"
+  },
+  {
+   "label": "LLM部署栏目",
+   "href": "./llm/index.html"
+  },
+  {
+   "label": "deepseek 栏目",
+   "href": "./llm/deepseek/index.html"
+  },
+  {
+   "label": "GitLab 部署仓 deepseek_infer",
+   "href": "https://gitlab.ai4everyone.top/mch/deepseek_infer"
+  }
+ ],
+ "versions_from": null
+}

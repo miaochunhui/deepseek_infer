@@ -1,0 +1,156 @@
+---
+# Pre-flight: does LeaderWorkerSet actually inject the environment the serving
+# entrypoint depends on, and does the rank contract pass on the real script?
+#
+# This runs the *same* ConfigMap script as the serving LWS with DRY_RUN=1, which
+# stops right before `sglang.launch_server`.  It therefore exercises: LWS env
+# injection (LWS_GROUP_SIZE / LWS_WORKER_INDEX / LWS_LEADER_ADDRESS), the rank
+# contract, the model-file preconditions, and IB interface/HCA discovery.
+#
+# It deliberately requests **no GPU**, so it can run while the weights are still
+# downloading and cannot block or disturb anything.  hostNetwork is kept because
+# the IB discovery reads /sys/class/net, which is the host's.
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-flash-dryrun
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dryrun
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 3
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dryrun
+          app.kubernetes.io/component: leader
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        automountServiceAccountToken: false
+        nodeSelector:
+          gpu.h3c.io/pool: general
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-flash-dryrun
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: dryrun
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            env:
+              - name: V41F_ROLE
+                value: leader
+              - name: V41F_GROUP_SIZE
+                value: "3"
+              - name: DRY_RUN
+                value: "1"
+              - name: MODEL_PATH
+                value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+            command: ["/bin/bash", "-lc"]
+            args:
+              - exec /opt/v41f/v41f-entrypoint.sh
+            resources:
+              requests:
+                cpu: "2"
+                memory: 2Gi
+              limits:
+                cpu: "2"
+                memory: 2Gi
+            volumeMounts:
+              - name: entrypoint
+                mountPath: /opt/v41f
+                readOnly: true
+              - name: weights
+                mountPath: /3fs
+                mountPropagation: HostToContainer
+                readOnly: true
+        volumes:
+          - name: entrypoint
+            configMap:
+              name: v41f-entrypoint
+              defaultMode: 0755
+          - name: weights
+            persistentVolumeClaim:
+              claimName: v41f-weights-3fs
+              readOnly: true
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dryrun
+          app.kubernetes.io/component: worker
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        automountServiceAccountToken: false
+        nodeSelector:
+          gpu.h3c.io/pool: general
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-flash-dryrun
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: dryrun
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            env:
+              - name: V41F_ROLE
+                value: worker
+              - name: V41F_GROUP_SIZE
+                value: "3"
+              - name: DRY_RUN
+                value: "1"
+              - name: MODEL_PATH
+                value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+            command: ["/bin/bash", "-lc"]
+            args:
+              - exec /opt/v41f/v41f-entrypoint.sh
+            resources:
+              requests:
+                cpu: "2"
+                memory: 2Gi
+              limits:
+                cpu: "2"
+                memory: 2Gi
+            volumeMounts:
+              - name: entrypoint
+                mountPath: /opt/v41f
+                readOnly: true
+              - name: weights
+                mountPath: /3fs
+                mountPropagation: HostToContainer
+                readOnly: true
+        volumes:
+          - name: entrypoint
+            configMap:
+              name: v41f-entrypoint
+              defaultMode: 0755
+          - name: weights
+            persistentVolumeClaim:
+              claimName: v41f-weights-3fs
+              readOnly: true

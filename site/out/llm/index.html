@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM部署 · ai4everyone 公开页</title>
+<meta name="description" content="ai4everyone 的大语言模型推理部署公开页区：部署件、实测数据与边界。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 72px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.crumbs{font-size:13px;color:var(--ink2);margin-bottom:16px}
+h1{font-size:28px;margin:0 0 8px;line-height:1.3}
+h2{font-size:20px;margin:34px 0 10px;padding-top:10px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 6px}
+p,li{color:#2f3745}.lead{font-size:16px;color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:13.5px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#eef1f6;white-space:nowrap}
+caption{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--ink2);padding:14px 0 4px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:11px 13px;overflow:auto;font-size:12px;line-height:1.55}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+.card h3{margin-top:0}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px;color:var(--ink2)}
+.warn{border-left-color:#b45309;background:#fdf6ea}
+.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
+.kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
+.pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
+.tag{display:inline-block;background:#eef1f6;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--ink2);margin:0 6px 6px 0}
+footer{margin-top:38px;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink2)}
+ul,ol{padding-left:22px}
+.small{font-size:13px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="crumbs"><a href="../index.html">开源项目</a> / LLM部署</nav>
+
+<h1>LLM部署</h1>
+<p class="lead">大语言模型推理部署公开页区：按模型收口部署件、实测数据与边界；页面内容与内部部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a> 同源。</p>
+
+<h2>栏目</h2>
+<div class="card">
+<h3><a href="deepseek/index.html">deepseek</a> · DeepSeek 推理部署</h3>
+<p>DeepSeek-V4.1-Flash-1017（deepseek flash）在两条平台线上的部署：昇腾 950PR（7 卡 EP7 回退推理，已验证）与 h3c K8s GPU 池（4 节点 × 8×RTX PRO 4500 32GB，SGLang 4 Pod × 6 卡形态）。</p>
+<p><span class="tag">昇腾 950PR</span><span class="tag">K8s</span><span class="tag">SGLang</span><span class="tag">EP7 / TP24</span><span class="tag">DeepSeek-V4.1-Flash-1017</span></p>
+<p><a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
+</div>
+
+<h2>收录与口径</h2>
+<ul>
+<li><b>一条线一张状态卡</b>：硬件 / 软件栈 / 并行形态 / 权重位置 / 当前状态 / 证据入口；未上线或受阻如实标注。</li>
+<li><b>数字带口径</b>：吞吐标并发与聚合范围，区分「历史实测」「现读」「推算」；历史绿灯不当作当前状态复用。</li>
+<li><b>部署件可复现</b>：清单、执行器、运行手册与逐条判定行统一放在 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a>；权重与凭据不进 Git。</li>
+</ul>
+
+<footer>ai4everyone 公开页 · LLM部署 · 内容快照 2026-12-08 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,53 @@
+---
+# Flag check: does this exact image accept the launch flags the LWS will pass?
+#
+# A typo or a renamed flag in the serving manifest fails at container start,
+# after the group has already taken 24 GPUs.  Asking the binary first is free.
+# The server is started with a deliberately impossible model path so it exits
+# immediately; only argument parsing is under test.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-flagcheck
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flagcheck
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  runtimeClassName: nvidia
+  containers:
+    - name: check
+      image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-lc"]
+      args:
+        - |
+          set +e
+          echo FLAGCHECK_BEGIN
+          python3 -m sglang.launch_server --help > /tmp/help.txt 2>&1
+          echo "help_rc=$? help_bytes=$(wc -c < /tmp/help.txt)"
+          for f in --model-path --served-model-name --trust-remote-code --tp-size --ep-size \
+                   --nnodes --node-rank --dist-init-addr --mem-fraction-static \
+                   --context-length --cuda-graph-max-bs-decode --reasoning-parser \
+                   --tool-call-parser --speculative-algorithm --speculative-dspark-block-size \
+                   --host --port; do
+            if grep -q -- "$f" /tmp/help.txt; then echo "FLAG_OK   $f"; else echo "FLAG_MISS $f"; fi
+          done
+          echo "--- dsv4 / engram env knobs ---"
+          for e in SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT \
+                   SGLANG_ENABLE_DSV41_ENGRAM_DROP_PAGE_CACHE; do
+            if grep -q -- "$e" /tmp/help.txt; then echo "ENV_DOC   $e"; else echo "ENV_UNDOC $e"; fi
+          done
+          echo "--- server module present? ---"
+          python3 -c 'import sglang.launch_server as m; print("launch_server module OK")' 2>&1 | tail -2
+          echo FLAGCHECK_END
+      resources:
+        requests:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: 8Gi
+          nvidia.com/gpu: "1"

@@ -1,0 +1,307 @@
+---
+# NOT GPU-free: this one asks for the full 3 x 8 GPUs.  It is the *dummy-weight*
+# rehearsal of the serving shape -- same image, same ConfigMap script, same mounts,
+# same node set, same Volcano gang, but LOAD_FORMAT=dummy, so SGLang builds the
+# model with uninitialised weights instead of reading the 475 GiB checkpoint.
+# It exercises what the download cannot: 24-rank dist init through the real
+# entrypoint, the memory footprint of the real tensor shapes, CUDA-graph capture,
+# the HTTP server and the token loop -- while the weights are still downloading.
+# Tokens are garbage; the plumbing is real.
+#
+# Derived from manifests/03-serving-lws.yaml.  The ONLY intended differences:
+#   1. every v41f-flash-serving label/name -> v41f-flash-dummy (so it can never be
+#      mistaken for the production group and Volcano sees its own gang);
+#   2. env LOAD_FORMAT=dummy added (the entrypoint also skips its weight-shard
+#      precondition for a non-auto LOAD_FORMAT -- it is explicitly not loading real
+#      weights, and that precondition exists to protect exactly that);
+#   3. restartPolicy RecreateGroupOnPodRestart -> None (a failed rehearsal must
+#      stay failed with its log intact, not loop);
+#   4. the Service is dropped; port-forward straight to the leader pod instead.
+# Delete this LWS before applying the production one (they would fight over the
+# same 24 GPUs and the same namespace quota).
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: PodGroup
+metadata:
+  name: v41f-flash-dummy
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  minMember: 3
+  queue: default
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-flash-dummy
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 3
+    # Rehearsal-only: do NOT recreate the group when a pod fails.  A failing run
+    # should stay failed with its log intact instead of reloading the model in a
+    # loop while the operator reads it (production keeps the recreate policy).
+    restartPolicy: None
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: leader
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c1
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: http
+            containerPort: 30000
+          - name: dist
+            containerPort: 20000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          env:
+          - name: V41F_ROLE
+            value: leader
+          - name: V41F_GROUP_SIZE
+            value: '3'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          # Hybrid shape: world tp=24, attention attn_tp=8 per node, experts EP=24.
+          - name: ATTN_DP_SIZE
+            value: "3"
+          - name: CHUNKED_PREFILL
+            value: "6144"
+          resources:
+            requests:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: worker
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c1
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: dist
+            containerPort: 20000
+          env:
+          - name: V41F_ROLE
+            value: worker
+          - name: V41F_GROUP_SIZE
+            value: '3'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          # Hybrid shape: world tp=24, attention attn_tp=8 per node, experts EP=24.
+          - name: ATTN_DP_SIZE
+            value: "3"
+          - name: CHUNKED_PREFILL
+            value: "6144"
+          resources:
+            requests:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 64Gi
+              nvidia.com/gpu: '8'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi

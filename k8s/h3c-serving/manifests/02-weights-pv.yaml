@@ -1,0 +1,74 @@
+---
+# SUPERSEDED 2026-09-13 -- kept only as the documented rollback shape.
+#
+# The live weights volume is now the 3FS hostPath PV in 02b-weights-pv-3fs.yaml
+# (data moved to 3FS at the operator's request, and the NFS server was hadoop6's
+# own local disk, i.e. a single point of failure).  The cluster objects this file
+# creates still exist and are still Bound, which is exactly why they are a
+# usable rollback anchor: the PVC was deliberately NOT deleted, because a
+# Retain PV that has gone Released cannot be re-bound to a fresh claim.
+#
+# Delete this file once the 3FS deployment has served traffic and the rollback
+# window has closed; git history is the archive after that.
+#
+# --- original file follows ---
+#
+# Weights volume for the V4.1-Flash serving pods.
+#
+# The 475.24 GiB checkpoint lives on hadoop6 (192.168.2.189) under /data, which
+# is already exported to both cluster subnets.  The path below is a
+# subdirectory of that export, exactly like the existing dsv4pro-runner PV --
+# NFSv3 permits mounting a subdirectory of an exported tree, and the server
+# lists only /data, so do not "fix" this to the export root.
+#
+# ReadOnlyMany on purpose: three pods read the same immutable checkpoint.  Note
+# this is a client-side guarantee only -- the export itself is rw,no_root_squash
+# to the whole subnet (see ANALYSIS-vram.md, "NFS 是单点").
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: v41f-weights-nfs
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  capacity:
+    storage: 500Gi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: v41f-nfs-static
+  mountOptions:
+    # NFSv3 against this server hangs in mountd's MOUNT procedure -- verified
+    # failing even over loopback on the server itself, while showmount (EXPORT
+    # proc) still answers.  NFSv4.2 mounts fine.  Do NOT "simplify" this back to
+    # nfsvers=3: the mount call blocks until the kubelet gives up, so the pod
+    # just sits in ContainerCreating with no events at all.
+    - vers=4.2
+    - ro
+    - hard
+    - noatime
+    - rsize=1048576
+    - wsize=1048576
+  nfs:
+    server: 192.168.2.189
+    path: /data/k8s/v41f-weights
+    readOnly: true
+  claimRef:
+    namespace: vllm-v41-serving
+    name: v41f-weights
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: v41f-weights
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: v41f-nfs-static
+  volumeName: v41f-weights-nfs
+  resources:
+    requests:
+      storage: 500Gi

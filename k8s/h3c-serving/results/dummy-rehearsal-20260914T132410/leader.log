@@ -1,0 +1,3 @@
+vocab-pad patch applied (TP=?)
+FATAL: 2/48 weight shards missing under /3fs/research3fs/data/deepseek-v41-flash-serving/weights (first: model-00047-of-00048.safetensors, model-00048-of-00048.safetensors) -- finish the download before serving
+FATAL: unsafe or unverified rank contract: weight shards incomplete under /3fs/research3fs/data/deepseek-v41-flash-serving/weights

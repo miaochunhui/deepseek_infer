@@ -1,0 +1,48 @@
+---
+# Runtime probe: can the SGLang V4.1 preview image run on this cluster's GPUs?
+#
+# This cluster is RTX PRO 4500 Blackwell (compute capability 12.0 / SM120).
+# SGLang's own V4.1 cookbook lists only H200/B200/B300/GB300/MI350X as verified
+# hardware, and both vLLM and SGLang have open DSV4.1 issues mentioning SM120.
+# Cheap to answer here, expensive to discover after a 475 GiB model load, so ask
+# it with one GPU and no weights.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-runtime-probe
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-runtime-probe
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  runtimeClassName: nvidia
+  containers:
+    - name: probe
+      image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/bash", "-lc"]
+      args:
+        - |
+          echo PROBE_BEGIN
+          set +e
+          python3 -c 'import torch;print("torch",torch.__version__);print("cuda",torch.version.cuda)'
+          python3 -c 'import torch;p=torch.cuda.get_device_properties(0);print("name",p.name);print("capability","%d.%d"%(p.major,p.minor));print("mem_GiB",round(p.total_memory/1024**3,2));print("sms",p.multi_processor_count)'
+          echo "--- sglang version ---"
+          python3 -c 'import sglang;print("sglang",sglang.__version__)' 2>&1 | tail -2
+          echo "--- model/kernel modules ---"
+          python3 -c 'import sglang.srt.models as m;print("models:",sorted(n for n in dir(m) if "eepseek" in n or "v4" in n.lower() or "V4" in n)[:20])' 2>&1 | tail -3
+          python3 -c 'import sglang.srt.layers.engram;print("engram: PRESENT")' 2>&1 | tail -2
+          python3 -c 'import sglang.srt.layers.attention.dsv4;print("dsv4 attention: PRESENT")' 2>&1 | tail -2
+          echo "--- nvidia-smi ---"
+          nvidia-smi --query-gpu=name,compute_cap,memory.total --format=csv 2>&1 | head -3
+          echo PROBE_END
+      resources:
+        requests:
+          cpu: "8"
+          memory: 32Gi
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "8"
+          memory: 32Gi
+          nvidia.com/gpu: "1"

@@ -1,0 +1,20 @@
+# OOM evidence — dummy-rehearsal-20260914T184025 (PIN=0), captured 2026-09-14 18:44:44+0800
+
+## pod container states
+--- v41f-flash-dummy4-0
+Error from server (NotFound): pods "v41f-flash-dummy4-0" not found
+--- v41f-flash-dummy4-0-1
+restarts=2 lastReason=OOMKilled exit=137 at=2026-09-14T10:43:41Z
+--- v41f-flash-dummy4-0-2
+restarts=2 lastReason=OOMKilled exit=137 at=2026-09-14T10:43:40Z
+--- v41f-flash-dummy4-0-3
+restarts=2 lastReason=OOMKilled exit=137 at=2026-09-14T10:43:41Z
+
+## memory limit (leader)
+Error from server (NotFound): pods "v41f-flash-dummy4-0" not found
+
+## volumes: dshm is memory-backed
+Error from server (NotFound): pods "v41f-flash-dummy4-0" not found
+
+## previous-container log tail (the crash)
+error: error from server (NotFound): pods "v41f-flash-dummy4-0" not found in namespace "vllm-v41-serving"

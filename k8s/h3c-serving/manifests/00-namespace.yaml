@@ -1,0 +1,74 @@
+---
+# Dedicated namespace for the V4.1-Flash serving stack.
+#
+# Why not gpu-serving: that namespace is enforced at PSA `baseline`, which
+# rejects exactly the three things a multi-node NCCL workload needs --
+# hostNetwork, hostPath and the IPC_LOCK capability.  Proven live with
+# `--dry-run=server`: all three are `Forbidden` there.  gpu-serving stays as it
+# is; this service gets its own namespace instead of weakening a security
+# control that was deliberately tightened on 2026-08-19.
+#
+# Precedent for a privileged namespace on this cluster: threefs-smoke.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vllm-v41-serving
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: v1.35
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+    app.kubernetes.io/part-of: h3c-vllm-serving
+---
+# Per-container defaults.  Without this, k8s assigns 1 CPU / 1Gi requests and an
+# 8 CPU / 16Gi limit to any container that omits them -- which silently makes an
+# 8-GPU server pod look schedulable when it is not.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: v41f-container-limits
+  namespace: vllm-v41-serving
+spec:
+  limits:
+    - type: Container
+      min:
+        cpu: 100m
+        memory: 128Mi
+      max:
+        cpu: "220"
+        memory: 116Gi
+      defaultRequest:
+        cpu: 1
+        memory: 1Gi
+---
+---
+# 3 nodes x 8 GPUs = 24 GPUs for the serving pod group.  Cluster total is 32.
+#
+# Why 3 and not 2: the engram tables are 189.13 GiB of the 475.24 GiB checkpoint.
+# Keeping them in HBM needs 475.24/24 = 19.80 GiB per GPU (12.06 GiB spare).
+# At 2 nodes that becomes 29.70 GiB per GPU with 2.16 GiB spare, which is less
+# than SGLang's own activation reservation, so it cannot start at all.
+# Moving engram to host RAM would allow 2 nodes, but only with the `private`
+# layout plus huge pages, and it pins 94.42 GiB per node out of 117.50 GiB
+# allocatable -- too tight to be a baseline.  See ANALYSIS-vram.md.
+#
+# LoadBalancer and NodePort stay at 0 on purpose: this service is reached over
+# ClusterIP + port-forward, never exposed directly.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: v41f-capacity
+  namespace: vllm-v41-serving
+spec:
+  hard:
+    requests.cpu: "256"
+    limits.cpu: "256"
+    requests.memory: "320Gi"
+    limits.memory: "320Gi"
+    requests.nvidia.com/gpu: "24"
+    limits.nvidia.com/gpu: "24"
+    persistentvolumeclaims: "4"
+    services: "8"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+    pods: "24"

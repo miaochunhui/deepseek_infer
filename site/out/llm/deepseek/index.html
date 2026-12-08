@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepSeek 推理部署 · ai4everyone 公开页</title>
+<meta name="description" content="DeepSeek 模型的推理部署：DeepSeek-V4.1-Flash-1017 在昇腾 950PR 与 h3c K8s GPU 池两条线。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 72px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.crumbs{font-size:13px;color:var(--ink2);margin-bottom:16px}
+h1{font-size:28px;margin:0 0 8px;line-height:1.3}
+h2{font-size:20px;margin:34px 0 10px;padding-top:10px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 6px}
+p,li{color:#2f3745}.lead{font-size:16px;color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:13.5px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#eef1f6;white-space:nowrap}
+caption{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--ink2);padding:14px 0 4px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:11px 13px;overflow:auto;font-size:12px;line-height:1.55}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+.card h3{margin-top:0}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px;color:var(--ink2)}
+.warn{border-left-color:#b45309;background:#fdf6ea}
+.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
+.kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
+.pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
+.tag{display:inline-block;background:#eef1f6;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--ink2);margin:0 6px 6px 0}
+footer{margin-top:38px;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink2)}
+ul,ol{padding-left:22px}
+.small{font-size:13px;color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="crumbs"><a href="../../index.html">开源项目</a> / <a href="../../llm/index.html">LLM部署</a> / deepseek</nav>
+
+<h1>DeepSeek 推理部署</h1>
+<p class="lead">本栏目收口 DeepSeek 模型的推理部署。当前收录一个模型：<b>DeepSeek-V4.1-Flash-1017</b>（deepseek flash），两条平台线。</p>
+
+<table><caption>表 1：DeepSeek 推理部署线一览（口径：页面快照 2026-12-08T22:00+08:00；状态为现读，不是历史复用）</caption>
+<thead><tr><th>部署线</th><th>平台 / 软件栈</th><th>状态</th><th>详情入口</th></tr></thead>
+<tbody>
+<tr><td><b>昇腾 950PR · 7 卡 EP7 回退推理</b></td><td>7×昇腾 950PR（PCIe，无 UB），CANN 9.2.1 + 950-ops，DeepInfer + HCCL 回退层，NPU graph-safe</td><td><span class="pill ok">已验证可用（开发机基线，非对外生产 SLA）</span><br><span class="small">最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）</span></td><td>《deepseek flash》「昇腾 950PR」节；<a href="../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a></td></tr>
+<tr><td><b>h3c K8s GPU 池 · 4 Pod × 6 卡（TP24 / EP24）</b></td><td>4 节点 × 8×RTX PRO 4500 32GB（SM120），K8s v1.35.7，Volcano + LeaderWorkerSet，SGLang 固定镜像 digest</td><td><span class="pill build">部署中：权重回迁</span><br><span class="small">2026-12-08 21:5x 起受控部署；接口与稳定窗口验收完成前不提供任何性能数值</span></td><td>《deepseek flash》「h3c K8s」节；<a href="https://gitlab.ai4everyone.top/mch/deepseek_infer/-/blob/main/k8s/RUNBOOK-restore.md">k8s/RUNBOOK-restore.md</a></td></tr>
+</tbody></table>
+
+<div class="card">
+<h3>子页 · <a href="deepseek-flash/index.html">deepseek flash</a></h3>
+<p>DeepSeek-V4.1-Flash-1017 的部署内容：两条线的形态与约束、已测数据（带口径）、K8s 侧现读状态与判定行、恢复路径、踩过的坑与复现入口。</p>
+<p><a href="deepseek-flash/index.html">进入 deepseek flash →</a></p>
+</div>
+
+<h2>部署件与仓库</h2>
+<ul>
+<li><a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a>：DeepSeek 推理部署统一仓——<code>ascend/</code>（昇腾 950PR 全量部署件，保留原仓历史）与 <code>k8s/</code>（h3c 集群清单、受控恢复执行器、运行手册、状态快照），以及本栏目页面的生成器与机读数据 <code>site/</code>。</li>
+<li><a href="https://gitlab.ai4everyone.top/mch/deepseek_v41f_ascend">mch/deepseek_v41f_ascend</a>：昇腾侧的原始仓库（内容已并入统一仓 <code>ascend/</code>，历史保留）。</li>
+</ul>
+<div class="note">口径：表 1 的「状态」是页面快照时刻的现读；K8s 线在完成受控部署与接口/稳定窗口验收前，不提供任何可引用的线上性能数值。历次判定行见统一仓 <code>docs/PLAN-20261208-consolidation-and-k8s-deploy.md</code> 与 <code>k8s/RUNBOOK-restore.md</code> §8。</div>
+
+<footer>ai4everyone 公开页 · deepseek 栏目 · 内容快照 2026-12-08 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
+</div>
+</body>
+</html>

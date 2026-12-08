@@ -1,0 +1,51 @@
+---
+# Pre-pull the SGLang DeepSeek-V4.1 preview image onto the two nodes that will
+# host the serving pods.
+#
+# Why an explicit pre-pull instead of letting the server pods pull it: the image
+# is ~14 GB compressed and the server pod has a startup budget.  Pulling here
+# separates "can this node get the image at all" from "can the model load",
+# so a registry problem does not look like a model problem.
+#
+# The nodes have no direct internet; m.daocloud.io is this cluster's image proxy
+# (same path already used for calico / volcano / grafana images).
+#
+# dev-dsv41 is a *development* tag and will drift -- the serving manifest must
+# be pinned to the digest this pull resolves to.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: v41f-image-prepull-h3c2
+  namespace: vllm-v41-serving
+spec:
+  backoffLimit: 2
+  completions: 1
+  parallelism: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: v41f-image-prepull-h3c2
+    spec:
+      restartPolicy: Never
+      nodeName: h3c2
+      tolerations:
+        - operator: Exists
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-image-prepull-h3c2
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: prepull
+          image: m.daocloud.io/docker.io/lmsysorg/sglang:dev-dsv41
+          imagePullPolicy: Always
+          command: ["/bin/sh", "-c", "echo PREPULL_OK; python3 -c \"import sys;print(sys.version)\" 2>&1 | head -2; nvidia-smi -L 2>&1 | head -2 || true"]
+          resources:
+            requests:
+              cpu: "4"
+              memory: 8Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi

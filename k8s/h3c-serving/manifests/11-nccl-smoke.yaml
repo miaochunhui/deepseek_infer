@@ -1,0 +1,249 @@
+---
+# Pre-flight: can a 24-rank (3 nodes x 8 GPUs) distributed group actually
+# initialise over this cluster's IB fabric, using the *exact* NCCL environment
+# the serving entrypoint exports?
+#
+# Why this exists: the serving group is the first thing in this directory that
+# would have to happen after a 475 GiB weight load.  If NCCL cannot bring up 24
+# ranks across three nodes -- bad rail selection, a disabled HCA, a mismatch
+# between the env vars and the fabric -- the failure looks like "the model is
+# slow to load" and costs an hour to attribute.  Testing it with an 8 KB tensor
+# costs two minutes on GPUs that are otherwise idle.
+#
+# This is NOT a benchmark.  It answers yes/no: does init_process_group succeed,
+# do all 24 ranks see each other, and does an all_reduce return the right value.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: v41f-nccl-smoke
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+data:
+  smoke.py: |
+    import os, socket, sys, time
+    import torch
+    import torch.distributed as dist
+
+    rank = int(os.environ["RANK"])
+    world = int(os.environ["WORLD_SIZE"])
+    local = int(os.environ.get("LOCAL_RANK", 0))
+
+    torch.cuda.set_device(local)
+    dev = torch.cuda.current_device()
+    name = torch.cuda.get_device_name(dev)
+
+    # record which fabric interface we ended up on -- the entrypoint picks the
+    # first ibs* that is up, and on this cluster that is not the same rail on
+    # every node, so the answer is worth printing rather than assuming
+    iface = os.environ.get("NCCL_SOCKET_IFNAME", "?")
+    hca = os.environ.get("NCCL_IB_HCA", "?")
+
+    dist.init_process_group(backend="nccl", timeout=__import__("datetime").timedelta(minutes=8))
+    t = torch.ones(2048, device="cuda") * (rank + 1)
+    dist.all_reduce(t, op=dist.ReduceOp.SUM)
+    expect = world * (world + 1) / 2
+    got = float(t[0].item())
+    ok = abs(got - expect) < 0.5
+
+    if rank == 0:
+        print("NCCL_SMOKE world=%d expect=%.1f got=%.1f ok=%s" % (world, expect, got, ok), flush=True)
+    print("RANK %02d node=%s gpu=%d name=%s iface=%s hca=%s allreduce_ok=%s"
+          % (rank, socket.gethostname(), dev, name, iface, hca, ok), flush=True)
+    dist.barrier()
+    dist.destroy_process_group()
+    sys.exit(0 if ok else 1)
+
+  entry.sh: |
+    #!/bin/bash
+    # Same contract assertions and NCCL exports as manifests/04-entrypoint-cm.yaml.
+    # Kept deliberately parallel: if the serving entrypoint's env drifts from
+    # this one, this pre-flight stops being evidence about the real launch.
+    set -eu
+    fail() { echo "FATAL: rank contract: $*" >&2; exit 64; }
+    for required in LWS_GROUP_SIZE LWS_WORKER_INDEX LWS_LEADER_ADDRESS; do
+      eval "value=\${$required:-}"
+      [ -n "$value" ] || fail "$required is missing"
+    done
+    [ "$LWS_GROUP_SIZE" = "3" ] || fail "LWS_GROUP_SIZE=$LWS_GROUP_SIZE, expected 3"
+    case "$LWS_WORKER_INDEX" in 0|1|2) ;; *) fail "bad rank $LWS_WORKER_INDEX" ;; esac
+
+    IB_IFACE=
+    for candidate in /sys/class/net/ibs*; do
+      if [ -d "$candidate" ] && [ "$(cat "$candidate/operstate" 2>/dev/null || true)" = up ]; then
+        IB_IFACE="${candidate##*/}"; break
+      fi
+    done
+    [ -n "$IB_IFACE" ] || fail "no active ibs* interface"
+    IB_HCA=
+    for candidate in "/sys/class/net/$IB_IFACE/device/infiniband/"*; do
+      [ -e "$candidate" ] && { IB_HCA="${candidate##*/}"; break; }
+    done
+    [ -n "$IB_HCA" ] || fail "no HCA for $IB_IFACE"
+
+    export NCCL_SOCKET_IFNAME="$IB_IFACE"
+    export GLOO_SOCKET_IFNAME="$IB_IFACE"
+    export NCCL_IB_HCA="=$IB_HCA"
+    export NCCL_IB_DISABLE=0
+    export NCCL_IB_TIMEOUT=22
+    export NCCL_P2P_DISABLE=1
+    export NCCL_NET_GDR_LEVEL=LOC
+    export NCCL_ASYNC_ERROR_HANDLING=1
+    export NCCL_DEBUG="${NCCL_DEBUG:-WARN}"
+    export CUDA_DEVICE_ORDER=PCI_BUS_ID
+
+    echo "SMOKE_START rank=$LWS_WORKER_INDEX ib=$IB_IFACE hca=$IB_HCA leader=$LWS_LEADER_ADDRESS"
+    exec torchrun \
+      --nnodes "$LWS_GROUP_SIZE" \
+      --node_rank "$LWS_WORKER_INDEX" \
+      --master_addr "$LWS_LEADER_ADDRESS" \
+      --master_port 20010 \
+      --nproc_per_node 8 \
+      /opt/v41f-smoke/smoke.py
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-nccl-smoke
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-nccl-smoke
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 3
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-nccl-smoke
+          app.kubernetes.io/component: leader
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        automountServiceAccountToken: false
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-nccl-smoke
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: smoke
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+                add: ["IPC_LOCK"]
+            command: ["/bin/bash", "-lc"]
+            args:
+              - exec /opt/v41f-smoke/entry.sh
+            resources:
+              requests:
+                cpu: "32"
+                memory: 64Gi
+                nvidia.com/gpu: "8"
+                rdma/hca_shared_devices: "1"
+              limits:
+                cpu: "32"
+                memory: 64Gi
+                nvidia.com/gpu: "8"
+                rdma/hca_shared_devices: "1"
+            volumeMounts:
+              - name: smoke
+                mountPath: /opt/v41f-smoke
+                readOnly: true
+              - name: dshm
+                mountPath: /dev/shm
+        volumes:
+          - name: smoke
+            configMap:
+              name: v41f-nccl-smoke
+              defaultMode: 0755
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 32Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-nccl-smoke
+          app.kubernetes.io/component: worker
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        automountServiceAccountToken: false
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-nccl-smoke
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: smoke
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: ["ALL"]
+                add: ["IPC_LOCK"]
+            command: ["/bin/bash", "-lc"]
+            args:
+              - exec /opt/v41f-smoke/entry.sh
+            resources:
+              requests:
+                cpu: "32"
+                memory: 64Gi
+                nvidia.com/gpu: "8"
+                rdma/hca_shared_devices: "1"
+              limits:
+                cpu: "32"
+                memory: 64Gi
+                nvidia.com/gpu: "8"
+                rdma/hca_shared_devices: "1"
+            volumeMounts:
+              - name: smoke
+                mountPath: /opt/v41f-smoke
+                readOnly: true
+              - name: dshm
+                mountPath: /dev/shm
+        volumes:
+          - name: smoke
+            configMap:
+              name: v41f-nccl-smoke
+              defaultMode: 0755
+          - name: dshm
+            emptyDir:
+              medium: Memory
+              sizeLimit: 32Gi

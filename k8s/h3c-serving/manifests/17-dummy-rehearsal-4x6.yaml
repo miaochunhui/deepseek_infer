@@ -1,0 +1,308 @@
+---
+# 4 pods x 6 GPUs = 24 ranks.  Why this shape exists: 24 ranks is what the model's
+# geometry needs (tp_size must divide 72, attn_tp = tp_size/dp_size must divide
+# 32768, engram shards over tp_size), and in this build tp_size_per_node =
+# tp_size // nnodes, so 4 pods x 6 GPUs maps ranks to local devices 0..5 inside a
+# 6-device pod exactly as 3 x 8 maps to 0..7 inside an 8-device pod.
+#
+# Its practical advantage on this shared cluster: it needs SIX free GPUs per node
+# instead of eight, so it can run while another line's pods hold one GPU each on
+# h3c1 and h3c2.  Derived from manifests/14-dummy-rehearsal-lws.yaml with only:
+# name -> v41f-flash-dummy4, size/minMember 3 -> 4, V41F_GROUP_SIZE 3 -> 4,
+# gpus per pod 8 -> 6, nodeAffinity -> all four nodes.  Everything else (dummy
+# weights, ATTN_DP_SIZE=3, CHUNKED_PREFILL=6144) is identical on purpose.
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: PodGroup
+metadata:
+  name: v41f-flash-dummy4
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy4
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  minMember: 4
+  queue: default
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-flash-dummy4
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-flash-dummy4
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 4
+    restartPolicy: None
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy4
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: leader
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy4
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c1
+                  - h3c2
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy4
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: http
+            containerPort: 30000
+          - name: dist
+            containerPort: 20000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          env:
+          - name: V41F_ROLE
+            value: leader
+          - name: V41F_GROUP_SIZE
+            value: '4'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          - name: ATTN_DP_SIZE
+            value: '3'
+          - name: CHUNKED_PREFILL
+            value: '6144'
+          # Measured 2026-09-14: with the engram table in HBM this shape OOMs on the
+          # engram shard itself (Tried to allocate 7.63 GiB with 6.59 GiB free, 24.78
+          # GiB already in use on a 31.37 GiB card).  Host tables cost 6 ranks x
+          # 7.88 GiB = 47.3 GiB per pod here, which the existing 64Gi limit covers.
+          - name: ENGRAM_HOST_TABLE
+            value: '1'
+          resources:
+            requests:
+              cpu: '32'
+              memory: 80Gi
+              nvidia.com/gpu: '6'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 80Gi
+              nvidia.com/gpu: '6'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-flash-dummy4
+          app.kubernetes.io/part-of: h3c-vllm-serving
+          app.kubernetes.io/component: worker
+        annotations:
+          scheduling.k8s.io/group-name: v41f-flash-dummy4
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        schedulerName: volcano
+        automountServiceAccountToken: false
+        securityContext:
+          seccompProfile:
+            type: RuntimeDefault
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: '8'
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+              - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                  - h3c0
+                  - h3c1
+                  - h3c2
+                  - h3c3
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: v41f-flash-dummy4
+              topologyKey: kubernetes.io/hostname
+        tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        containers:
+        - name: sglang
+          image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+              add:
+              - IPC_LOCK
+          ports:
+          - name: dist
+            containerPort: 20000
+          env:
+          - name: V41F_ROLE
+            value: worker
+          - name: V41F_GROUP_SIZE
+            value: '4'
+          - name: DIST_PORT
+            value: '20000'
+          - name: HTTP_PORT
+            value: '30000'
+          - name: FAIL_LINGER
+            value: '0'
+          - name: MODEL_PATH
+            value: /3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          - name: LOAD_FORMAT
+            value: dummy
+          - name: ATTN_DP_SIZE
+            value: '3'
+          - name: CHUNKED_PREFILL
+            value: '6144'
+          # Measured 2026-09-14: with the engram table in HBM this shape OOMs on the
+          # engram shard itself (Tried to allocate 7.63 GiB with 6.59 GiB free, 24.78
+          # GiB already in use on a 31.37 GiB card).  Host tables cost 6 ranks x
+          # 7.88 GiB = 47.3 GiB per pod here, which the existing 64Gi limit covers.
+          - name: ENGRAM_HOST_TABLE
+            value: '1'
+          resources:
+            requests:
+              cpu: '32'
+              memory: 80Gi
+              nvidia.com/gpu: '6'
+              rdma/hca_shared_devices: '1'
+            limits:
+              cpu: '32'
+              memory: 80Gi
+              nvidia.com/gpu: '6'
+              rdma/hca_shared_devices: '1'
+          volumeMounts:
+          - name: entrypoint
+            mountPath: /opt/v41f
+            readOnly: true
+          - name: weights
+            mountPath: /3fs
+            mountPropagation: HostToContainer
+            readOnly: true
+          - name: dshm
+            mountPath: /dev/shm
+          - name: tmp
+            mountPath: /tmp
+          command:
+          - /bin/bash
+          - -lc
+          args:
+          - 'set -eu
+
+            exec /opt/v41f/v41f-entrypoint.sh
+
+            '
+        volumes:
+        - name: entrypoint
+          configMap:
+            name: v41f-entrypoint
+            defaultMode: 493
+        - name: weights
+          persistentVolumeClaim:
+            claimName: v41f-weights-3fs
+            readOnly: true
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Gi

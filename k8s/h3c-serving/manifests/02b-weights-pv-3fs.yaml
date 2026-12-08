@@ -1,0 +1,70 @@
+---
+# Weights volume — 3FS, via the node's own FUSE mount.
+#
+# Replaces the earlier NFS PV (server 192.168.2.189, path /data/k8s/v41f-weights).
+# Why the change:
+#   * the NFS server was hadoop6's local disk -- a single point of failure, and
+#     the only path by which three pods could read one checkpoint;
+#   * NFSv3 against that server hangs in mountd's MOUNT procedure (verified
+#     failing even over loopback on the server itself), so the volume only ever
+#     worked by accident of the kernel defaulting to v4.2;
+#   * 3FS is already mounted on all four nodes, so no server needs to be up for
+#     the pods to read weights.
+#
+# Measured before adopting (see manifests/10-hostpath-probe.yaml for the full
+# record): a hostPath of /3fs DOES expose the real FUSE filesystem inside the
+# container -- all three shapes tested reached fuse.hf3fs and read back a marker
+# written on hadoop6.  There is no node-local shadow-directory trap here.
+#
+# hostPath /3fs (not the subdirectory) is deliberate: it is the cluster
+# precedent (PV devtest-3fs), and it is the only shape that also survives a FUSE
+# remount after the pod has started -- ops/kubernetes/3fs-mount-guard records a
+# 2026-08-23 incident where the FUSE daemon died and the mountpoint silently
+# degraded to a node-local directory.
+#
+# type: Directory is mandatory.  DirectoryOrCreate would let the kubelet create
+# a real empty directory on the node's system disk when 3FS is down -- turning a
+# storage outage into a pod that starts happily and reads nothing.
+#
+# The consumer side must mirror this: volumeMount.mountPropagation
+# HostToContainer.  Without it the pod keeps a stale mount across a remount.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: v41f-weights-3fs
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+    storage: 3fs
+spec:
+  # Nominal only.  hostPath enforces nothing; this is an admission-time number,
+  # not a reservation or a quota.  The real ceiling is 3FS pool free space
+  # (18.86 TB logical free at migration time, against 489 GiB of data).
+  capacity:
+    storage: 1Ti
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: v41f-3fs-hostpath
+  hostPath:
+    path: /3fs
+    type: Directory
+  claimRef:
+    namespace: vllm-v41-serving
+    name: v41f-weights-3fs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: v41f-weights-3fs
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: v41f-3fs-hostpath
+  volumeName: v41f-weights-3fs
+  resources:
+    requests:
+      storage: 600Gi

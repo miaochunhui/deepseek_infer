@@ -1,0 +1,7 @@
+vocab-pad patch applied (TP=16)
+WARN: LOAD_FORMAT=dummy -- skipping the weight-shard precondition (dummy rehearsal, tokens will be garbage)
+rank=0 role=leader ib_iface=ibs3 leader=v41f-flash-dummy2-0.v41f-flash-dummy2.vllm-v41-serving
+launching: tp=16 ep=8 nnodes=2 rank=0 ctx=131072 memfrac=0.80
+/sgl-workspace/sglang/python/sglang/launch_server.py:63: UserWarning: 'python -m sglang.launch_server' is still supported, but 'sglang serve' is the recommended entrypoint.
+  Example: sglang serve --model-path <model> [options]
+  warnings.warn(

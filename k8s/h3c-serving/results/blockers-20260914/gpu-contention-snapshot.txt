@@ -1,0 +1,7 @@
+2026-09-14 00:05:19
+per-node free GPUs (rehearsal+deploy need 3 nodes x 8):
+  h3c0: 8/8 free  held_by=-
+  h3c1: 7/8 free  held_by=threefs-smoke/gpu-fe-worker-56c7b897d9-77rn6:1
+  h3c2: 7/8 free  held_by=threefs-smoke/fe-g4h-hfd35-ob-gini-bid-l1-f3dfb1-7fkmk:1
+  h3c3: 8/8 free  held_by=-
+download: 34/48 shards

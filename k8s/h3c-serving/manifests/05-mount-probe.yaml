@@ -1,0 +1,64 @@
+---
+# Storage pre-flight: is the weights volume really 3FS, and really readable?
+#
+# Run before the serving group.  It answers two questions that a "pod started"
+# check cannot:
+#   1. is the path backed by the 3FS FUSE filesystem, or by a node-local
+#      directory that merely sits at the same place?  A FUSE daemon that has died
+#      degrades the mountpoint to a plain directory, after which pods read and
+#      write the node's own disk without reporting any error.
+#   2. can the container actually read the checkpoint through it?
+#
+# The fstype check reads /proc/self/mounts rather than `stat -f`: busybox
+# reports hf3fs as UNKNOWN through stat, so a stat-based check is a false
+# negative.  See manifests/10-hostpath-probe.yaml for the measurement record.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: v41f-mount-probe
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-mount-probe
+spec:
+  restartPolicy: Never
+  nodeName: h3c0
+  containers:
+    - name: probe
+      image: m.daocloud.io/docker.io/library/busybox:1.36
+      imagePullPolicy: IfNotPresent
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          M=/3fs/research3fs/data/deepseek-v41-flash-serving/weights
+          echo MOUNT_PROBE_BEGIN
+          echo "--- 1. is this really 3FS? ---"
+          awk '$3=="fuse.hf3fs"{print "FUSE_LINE:", $2, $3}' /proc/self/mounts
+          awk '$2=="/3fs/research3fs" && $3=="fuse.hf3fs"' /proc/self/mounts | grep -q . \
+            && echo REACHES_FUSE=yes || echo REACHES_FUSE=no
+          echo "--- 2. is the checkpoint readable? ---"
+          echo "entries: $(ls $M 2>/dev/null | wc -l)"
+          echo "safetensors present: $(ls $M/*.safetensors 2>/dev/null | wc -l)"
+          echo "in-flight .incoming: $(ls $M/*.incoming 2>/dev/null | wc -l)"
+          ls -l $M/model.safetensors.index.json $M/config.json 2>/dev/null || echo "index/config missing"
+          test -f $M/config.json && echo CONFIG_READABLE || echo CONFIG_MISSING
+          head -c 100 $M/config.json 2>/dev/null; echo
+          echo "--- 3. who is this pod? ---"
+          echo "uid=$(id -u 2>/dev/null || echo unknown)"
+          echo MOUNT_PROBE_END
+      resources:
+        requests:
+          cpu: 1
+          memory: 256Mi
+        limits:
+          cpu: "1"
+          memory: 256Mi
+      volumeMounts:
+        - name: weights
+          mountPath: /3fs
+          mountPropagation: HostToContainer
+          readOnly: true
+  volumes:
+    - name: weights
+      persistentVolumeClaim:
+        claimName: v41f-weights-3fs
+        readOnly: true

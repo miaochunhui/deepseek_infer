@@ -1,0 +1,120 @@
+            ^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_loader/loader.py", line 1596, in load_model
+    model = _initialize_model(
+            ^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_loader/loader.py", line 297, in _initialize_model
+    return model_class(**kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 4196, in __init__
+    self.model = DeepseekV4Model(
+                 ^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 3472, in __init__
+    self.layers, self.start_layer, self.end_layer = make_layers(
+                                                    ^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/common.py", line 1465, in make_layers
+    + get_offloader().wrap_modules(
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/offloader.py", line 40, in wrap_modules
+    return list(all_modules_generator)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/common.py", line 1467, in <genexpr>
+    layer_fn(idx=idx, prefix=add_prefix(idx, prefix))
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 3474, in <lambda>
+    lambda idx, prefix: DeepseekV4DecoderLayer(
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 2209, in __init__
+    self.self_attn = self._build_self_attn(
+                     ^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 2288, in _build_self_attn
+    return MQALayer(
+           ^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 1004, in __init__
+    super().__init__(
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 865, in __init__
+    self.wq_b = ColumnParallelLinear(
+                ^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/layers/linear.py", line 365, in __init__
+    self.output_size_per_partition = divide(self.output_size, tp_size)
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/distributed/utils.py", line 63, in divide
+    ensure_divisibility(numerator, denominator)
+  File "/sgl-workspace/sglang/python/sglang/srt/distributed/utils.py", line 55, in ensure_divisibility
+    assert numerator % denominator == 0, "{} is not divisible by {}".format(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 32768 is not divisible by 24
+
+[2026-09-13 13:47:35] Received sigquit from a child process. It usually means the child failed.
+[2026-09-13 13:47:35] kill_process_tree called: parent_pid=1, include_parent=True, pid=1
+[2026-09-13 13:47:35 TP7 EP7] Scheduler hit an exception: Traceback (most recent call last):
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 5680, in run_scheduler_process
+    scheduler = Scheduler(
+                ^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 562, in __init__
+    self.init_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1083, in init_model_worker
+    self.init_tp_model_worker()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 1005, in init_tp_model_worker
+    self.tp_worker = TpModelWorker(**worker_kwargs)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/tp_worker.py", line 351, in __init__
+    self._init_model_runner()
+  File "/sgl-workspace/sglang/python/sglang/srt/managers/tp_worker.py", line 483, in _init_model_runner
+    self._model_runner = ModelRunner(
+                         ^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 469, in __init__
+    self.initialize()
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 661, in initialize
+    self.load_model()
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner.py", line 1186, in load_model
+    loaded = load_model_with_memory_saver(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_executor/model_runner_components/load_model_utils.py", line 309, in load_model_with_memory_saver
+    model = loader.load_model(
+            ^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_loader/loader.py", line 1596, in load_model
+    model = _initialize_model(
+            ^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/model_loader/loader.py", line 297, in _initialize_model
+    return model_class(**kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 4196, in __init__
+    self.model = DeepseekV4Model(
+                 ^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 3472, in __init__
+    self.layers, self.start_layer, self.end_layer = make_layers(
+                                                    ^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/common.py", line 1465, in make_layers
+    + get_offloader().wrap_modules(
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/offloader.py", line 40, in wrap_modules
+    return list(all_modules_generator)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/utils/common.py", line 1467, in <genexpr>
+    layer_fn(idx=idx, prefix=add_prefix(idx, prefix))
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 3474, in <lambda>
+    lambda idx, prefix: DeepseekV4DecoderLayer(
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 2209, in __init__
+    self.self_attn = self._build_self_attn(
+                     ^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 2288, in _build_self_attn
+    return MQALayer(
+           ^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 1004, in __init__
+    super().__init__(
+  File "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py", line 865, in __init__
+    self.wq_b = ColumnParallelLinear(
+                ^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/layers/linear.py", line 365, in __init__
+    self.output_size_per_partition = divide(self.output_size, tp_size)
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/sgl-workspace/sglang/python/sglang/srt/distributed/utils.py", line 63, in divide
+    ensure_divisibility(numerator, denominator)
+  File "/sgl-workspace/sglang/python/sglang/srt/distributed/utils.py", line 55, in ensure_divisibility
+    assert numerator % denominator == 0, "{} is not divisible by {}".format(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 32768 is not divisible by 24
+
+[2026-09-13 13:47:35] Received sigquit from a child process. It usually means the child failed.
+[2026-09-13 13:47:35] kill_process_tree called: parent_pid=1, include_parent=True, pid=1
+[2026-09-13 13:47:35] kill_process_tree called: parent_pid=1, include_parent=False, pid=1

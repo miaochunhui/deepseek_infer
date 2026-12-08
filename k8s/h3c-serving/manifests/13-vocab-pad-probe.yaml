@@ -1,0 +1,192 @@
+---
+# Probe: is the vocab assert the ONLY thing blocking TP=24?
+#
+# SGLang already contains the mechanism to serve a vocab that is not divisible by
+# the TP size -- it is just gated to CPU:
+#
+#   vocab_parallel_embedding.py:265-271
+#     # Support the case where the vocab size is not divisible by the TP size.
+#     if (
+#         _is_cpu                                        # <-- GPU never takes this path
+#         and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0
+#     ):
+#         padding_size *= self.tp_size
+#
+# vLLM pads the vocab on GPU by default, so padding is a standard technique, not
+# a hack.  If lifting the `_is_cpu` guard lets model construction through at
+# TP=24, then the 3-node x 8-GPU shape becomes viable after all -- TP=24 already
+# satisfies the other constraint (2304/24 = 96, 96 % 32 == 0).
+#
+# This probe only needs to answer one question: does the VocabParallelEmbedding
+# assert go away?  It will still die later on missing weight shards, which is
+# fine and expected.
+#
+# The sed is deliberately narrow and verified: it rewrites that one guard and
+# prints the patched lines so the log proves what changed.  It patches a copy of
+# the file inside the container only -- the image is untouched.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: v41f-vocab-pad-probe
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/part-of: h3c-vllm-serving
+data:
+  entry.sh: |
+    #!/bin/bash
+    set -uo pipefail
+    F=/sgl-workspace/sglang/python/sglang/srt/layers/vocab_parallel_embedding.py
+    echo "VOCAB_PAD_PROBE_BEGIN rank=${LWS_WORKER_INDEX:-?}"
+    echo "--- before ---"
+    sed -n '264,272p' "$F"
+    # Patch exactly one guard: the `_is_cpu` conjunct in the vocab-padding
+    # branch.  A blanket sed on `_is_cpu` could hit other uses, so this matches
+    # the whole three-line condition and asserts the replacement happened.
+    # Patch exactly one guard: the `_is_cpu` conjunct in the vocab-padding
+    # branch.  A blanket sed could hit other uses of _is_cpu, so this matches the
+    # whole condition verbatim and refuses if it is not found.  Single-line python
+    # on purpose: a heredoc body at column 0 would break this YAML block scalar.
+    python3 -c "F='/sgl-workspace/sglang/python/sglang/srt/layers/vocab_parallel_embedding.py';s=open(F).read();old='if (\n            _is_cpu\n            and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0\n        ):';new='if (\n            True  # patched by v41f probe: was _is_cpu\n            and pad_vocab_size(self.org_vocab_size, padding_size) % self.tp_size != 0\n        ):';assert old in s,'guard not found verbatim -- refusing a blind patch';open(F,'w').write(s.replace(old,new,1));print('VOCAB_PAD_PATCHED ok')"
+    echo "--- after ---"
+    sed -n '264,272p' "$F"
+    echo "--- launching tp=24 on partial weights; only the vocab assert matters ---"
+    M=/3fs/research3fs/data/deepseek-v41-flash-serving/weights
+    timeout 600 python3 -m sglang.launch_server \
+      --model-path "$M" --trust-remote-code \
+      --tp-size 24 --ep-size 24 \
+      --nnodes "${LWS_GROUP_SIZE:-3}" --node-rank "${LWS_WORKER_INDEX:-0}" \
+      --dist-init-addr "${LWS_LEADER_ADDRESS}:20000" \
+      --context-length 4096 --mem-fraction-static 0.5 \
+      --host 127.0.0.1 --port 30099 > /tmp/probe.log 2>&1
+    rc=$?
+    echo "LAUNCH_RC=$rc"
+    echo "--- did the vocab assert fire? ---"
+    if grep -q "is not divisible by" /tmp/probe.log; then
+      echo "VOCAB_ASSERT=STILL_FIRING"
+      grep -n "is not divisible by" /tmp/probe.log | head -3
+    else
+      echo "VOCAB_ASSERT=GONE"
+    fi
+    echo "--- other errors ---"
+    grep -iE "error|exception|assert|not divisible|missing|no such" /tmp/probe.log \
+      | grep -viE "ASYNC_ERROR_HANDLING" | tail -6
+    echo "VOCAB_PAD_PROBE_END"
+---
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: v41f-vocab-pad-probe
+  namespace: vllm-v41-serving
+  labels:
+    app.kubernetes.io/name: v41f-vocab-pad-probe
+    app.kubernetes.io/part-of: h3c-vllm-serving
+spec:
+  replicas: 1
+  startupPolicy: LeaderCreated
+  leaderWorkerTemplate:
+    size: 3
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-vocab-pad-probe
+          app.kubernetes.io/component: leader
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-vocab-pad-probe
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: probe
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: ["ALL"], add: ["IPC_LOCK"]}
+            command: ["/bin/bash", "-lc"]
+            args: ["exec /opt/probe/entry.sh"]
+            env:
+              - {name: LWS_GROUP_SIZE, value: "3"}
+            resources:
+              requests: {cpu: 32, memory: 64Gi, nvidia.com/gpu: "8", rdma/hca_shared_devices: "1"}
+              limits: {cpu: "32", memory: 64Gi, nvidia.com/gpu: "8", rdma/hca_shared_devices: "1"}
+            volumeMounts:
+              - {name: probe, mountPath: /opt/probe, readOnly: true}
+              - {name: weights, mountPath: /3fs, mountPropagation: HostToContainer, readOnly: true}
+              - {name: dshm, mountPath: /dev/shm}
+        volumes:
+          - name: probe
+            configMap: {name: v41f-vocab-pad-probe, defaultMode: 0755}
+          - name: weights
+            persistentVolumeClaim: {claimName: v41f-weights-3fs, readOnly: true}
+          - name: dshm
+            emptyDir: {medium: Memory, sizeLimit: 4Gi}
+    workerTemplate:
+      metadata:
+        labels:
+          app.kubernetes.io/name: v41f-vocab-pad-probe
+          app.kubernetes.io/component: worker
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        runtimeClassName: nvidia
+        nodeSelector:
+          gpu.h3c.io/pool: general
+          nvidia.com/gpu.count: "8"
+          rdma.h3c.io/network: ib
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values: ["h3c0", "h3c1", "h3c3"]
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: v41f-vocab-pad-probe
+                topologyKey: kubernetes.io/hostname
+        containers:
+          - name: probe
+            image: m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860
+            imagePullPolicy: IfNotPresent
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: ["ALL"], add: ["IPC_LOCK"]}
+            command: ["/bin/bash", "-lc"]
+            args: ["exec /opt/probe/entry.sh"]
+            env:
+              - {name: LWS_GROUP_SIZE, value: "3"}
+            resources:
+              requests: {cpu: 32, memory: 64Gi, nvidia.com/gpu: "8", rdma/hca_shared_devices: "1"}
+              limits: {cpu: "32", memory: 64Gi, nvidia.com/gpu: "8", rdma/hca_shared_devices: "1"}
+            volumeMounts:
+              - {name: probe, mountPath: /opt/probe, readOnly: true}
+              - {name: weights, mountPath: /3fs, mountPropagation: HostToContainer, readOnly: true}
+              - {name: dshm, mountPath: /dev/shm}
+        volumes:
+          - name: probe
+            configMap: {name: v41f-vocab-pad-probe, defaultMode: 0755}
+          - name: weights
+            persistentVolumeClaim: {claimName: v41f-weights-3fs, readOnly: true}
+          - name: dshm
+            emptyDir: {medium: Memory, sizeLimit: 4Gi}

@@ -1,0 +1,13 @@
+
+=== DeepSeek-V4.1-Flash weight breakdown (from safetensors headers) ===
+total tensors: 96085   total: 510286023000 bytes = 475.24 GiB = 510.29 GB
+
+routed MoE experts                 268.95 GiB   56.6%   92160 tensors   [I8=253.1GiB, F8_E8M0=15.8GiB]
+engram (conditional memory)        189.13 GiB   39.8%      12 tensors   [F8_E4M3=183.4GiB, F8_E8M0=5.7GiB, BF16=0.0GiB]
+mtp / DSpark draft                   7.39 GiB    1.6%    2401 tensors   [I8=6.3GiB, F8_E4M3=0.5GiB, F8_E8M0=0.4GiB, BF16=0.1GiB, F32=0.0GiB]
+attention                            4.87 GiB    1.0%     723 tensors   [F8_E4M3=4.8GiB, F32=0.1GiB, BF16=0.0GiB, F8_E8M0=0.0GiB]
+embed / head                         2.47 GiB    0.5%       2 tensors   [BF16=2.5GiB]
+shared expert                        1.32 GiB    0.3%     240 tensors   [F8_E4M3=1.3GiB, F8_E8M0=0.0GiB]
+vision encoder + aligner             0.77 GiB    0.2%     259 tensors   [BF16=0.8GiB]
+other/dense                          0.28 GiB    0.1%     168 tensors   [BF16=0.3GiB, F32=0.0GiB]
+mHC residual mixing                  0.07 GiB    0.0%     120 tensors   [F32=0.1GiB]
