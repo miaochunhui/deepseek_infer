@@ -26,6 +26,9 @@ CL="sudo -n -u infra ssh -o BatchMode=yes zfs"                     # zfs = coldl
 $CL 'curl -sS -m 15 "http://127.0.0.1:18081/status?path=data/deepseek-v41-flash-serving/weights"; echo; curl -sS -m 15 http://127.0.0.1:18081/healthz' | python3 -m json.tool | grep -E '"in_3fs"|"in_backup"|"ok"|"ready"|"used_pct"|"state"'
 $K get nodes -o custom-columns='NODE:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,GPU_ALLOC:.status.allocatable.nvidia\.com/gpu'
 $K -n vllm-v41-serving get lws,podgroup,pods,svc,endpointslices,pvc
+# 共享池占用（allocatable ≠ 空闲）：谁在占 GPU？每节点还剩多少 requests 余量？（S1 容量门按此判 budget_fits）
+$K get pods -A --field-selector=status.phase=Running -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,START:.status.startTime,GPU:.spec.containers[*].resources.requests.nvidia\.com/gpu,NODE:.spec.nodeName' | awk 'NR==1 || $4!="<none>"'
+$K describe node h3c0 | sed -n '/Allocated resources:/,/Events:/p'
 sudo -n -u infra python3 -B /data/dev/deepseek_infer/k8s/tools/retire_stale_objects.py --check   # 判据：LEFTOVER_RETIRE_CHECK verdict=ACTIONABLE|CLEAN
 ```
 
@@ -163,8 +166,14 @@ sudo -n -u infra python3 -B $W/ops/h3c-gpu-cluster/repair-20261010/serving/evide
 | 21:47:22 | 2A 结果 | **failed** `plan_invalid`（uid 1002 属主目录被 strict 策略拒绝），留 2.7 GB 局部数据 | `job-3b80bd39ab30-latest.json` |
 | 21:51:52 | 2B preflight | **PASS** `snapshot_present=true target_is_hf3fs=true write_probe=OK free_bytes=44630471081984` | `restore-preflight.json`、`restore-plan.out` |
 | 21:52:0x | 2B dry-run | `{"shard":"data/deepseek-v41-flash-serving","verdict":"PASS","rc":0,"dry_run":true}`，待传 508,017,267,868 B | `restore-dryrun.out` |
-| 21:52:05 | 2B 正式恢复 | `v41f-restore-single-20261208.service` active（MainPID 481315） | `restore-launch.txt` |
-| （后续步骤完成后回填） | 2B 完成 → 3 → 4 → 5 → 6 | — | `$S/…` |
+| 21:52:05 | 2B 正式恢复 | `v41f-restore-single-20261208.service` active（MainPID 481315）；实测约 145 MB/s（`du -sb` 差分） | `restore-launch.txt` |
+| 21:53:17 | S1 `check`（只读采集） | `SERVING_REPAIR verdict=FAIL … mode=check rc=1`（resident UNMET；precheck-20261208T2155），证明 capture 链路可用 | `$S/precheck-20261208T2155/report.json` |
+| 21:53 | 遗留对象预检 | `LEFTOVER_RETIRE_CHECK verdict=ACTIONABLE podgroup=present configmap=present uid_pg=47871952-… rv_pg=34081615 uid_cm=d61a829d-… rv_cm=33045795` | 本任务 `retire-check-1.txt` |
+| 22:08:22 | 归档执行器单元自检 | `SERVING_SELFTEST verdict=PASS … tests=50 failures=0 errors=0 skipped=0`（CPU + 假 API） | `$S/selftest-20261208T140821Z/unittest.log` |
+| 22:08–22:09 | 节点三件套只读预检（四节点，命令同 `preflight_assets.node_check`） | 4/4：`ctr images check` 精确回显固定 digest；`/3fs/research3fs` = `fuse.hf3fs`；`rdma -j link show` → `ibp23s0`/`ibp168s0` 均 `ACTIVE`+`LINK_UP`；`ibs3`/`ibs4` operstate=up 并映射到两 HCA | 会话输出（本手册 §3 的 3-2 会官方复验） |
+| 22:09–22:13 | **共享池占用现读** | `sfagg-g885…g896` 12 个 Running Pod（`app=sfagg-seat`，四节点各 3 个；各 1 GPU / 32 CPU / 21Gi；`bash -lc 'sleep 21600'`；startedAt 16:55:04–16:55:13）⇒ 约 **22:55:04–22:55:13 到期**；`describe node h3c0`：gpu requests=3、memory requests=81892Mi ⇒ 每节点余 GPU 5、内存约 23Gi < 需 6 / 80Gi ⇒ S1 `budget_fits=false`，窗口释放前 apply 会被 gate 拒绝（不抢占、不改配额） | `kubectl get pods -A`、`kubectl describe node h3c0`；22:15 已在公开页 v2 更正 21:46 首读的「无其他 GPU 负载占用」误述 |
+| 22:10–22:12 | 公开页 v2 更正发布 + 三处镜像同步 | 见 `../docs/PLAN-…md` §5.2（module 2026-12-08.2；index v12 `f649e8c9df923165`；mch/web `90d9ecc1`） | — |
+| （后续步骤完成后回填：2B 完成 → 3 → 4 → 5 → 6） | — | — | `$S/…` |
 
 ## 9. 已知边界
 
