@@ -58,7 +58,7 @@ pre{background:var(--code);border:1px solid var(--line);border-radius:6px;paddin
 .kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
 .kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
 .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
-.pill.ok{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.ok,.pill.live,.pill.ready{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
 .pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
@@ -205,7 +205,7 @@ def page_flash(data: dict) -> str:
     ascend_pill = data["card"]["ascend_pill"]
 
     comparison = [
-        ["定位", "开发机上的 EP7 回退推理基线（功能 + 性能验证）", "共享 K8s GPU 池上的常驻推理服务（本次部署目标）"],
+        ["定位", "开发机上的 EP7 回退推理基线（功能 + 性能验证）", "共享 K8s GPU 池上的常驻推理服务（2026-12-08 受控部署上线）"],
         ["硬件", "7×昇腾 950PR（每卡 HBM 131072 MiB），PCIe 互联，UB 全 DOWN", "4 节点 × 8×RTX PRO 4500 32GB（SM120），每 Pod 分 6 卡，共 24 卡"],
         ["软件栈", "openEuler 24.04 + CANN 9.2.1 + 950-ops；DeepInfer @5537415 + 5 件补丁 + 3 个 vendor 补丁；torch-npu 2.13", "Ubuntu 24.04 + K8s v1.35.7 + Volcano + LeaderWorkerSet；<code>lmsysorg/sglang@sha256:4a5d132a…</code>（固定 digest，节点已预置）"],
         ["并行 / 关键开关", "EP7（cp=1 / dp=7），HCCL all-to-all 回退 DeepEP；graph-safe 静态 EP（C=mean+6σ+16）；关闭 EPLB 周期重排", "TP24 / EP24（4 节点 × 6 卡），<code>--enable-dp-attention --dp-size 3</code>，chunked prefill 6144，engram 宿主表（private），mem-fraction 0.80"],
@@ -274,11 +274,11 @@ def page_flash(data: dict) -> str:
 <li><b>版本与口径史</b>：v13（stat 6σ+16 容量溢出）数据已作废、仅作历史证据；v13.1（batch 512 安全容量版）、v13.3（dispatch-only NOZERO 同窗配对 delta）、v13.4（batch 2048）、v13.5（AIV 通信展开 + graph-int1，当前主表口径）、v13.8（dispatch dedup 运行门，当前版本页）。详见 <a href="{esc(asc_link)}">昇腾 950PR · DSv41f 推理部署</a> 与 <a href="{esc(REPO)}/tree/main/ascend">ascend/</a>。</li>
 </ul>
 
-<h2>3. h3c K8s：目标形态与现读状态</h2>
-{table("表 3：h3c K8s 目标形态（口径：清单值与 scheduler requests，不是实测利用率；现读时刻 2026-12-08）",
+<h2>3. h3c K8s：部署形态与现读状态</h2>
+{table("表 3：h3c K8s 部署形态（口径：清单值与 scheduler requests，不是实测利用率；2026-12-08 已上线）",
        ["项", "值", "出处 / 口径"], target)}
 
-<h3>部署进展与现读判定</h3>
+<h3>本次部署与验收判定（2026-12-08）</h3>
 {data["k8s_status_html"]}
 
 <h3>已经发生过什么（历史与本次分开看）</h3>

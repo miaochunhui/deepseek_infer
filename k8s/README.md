@@ -27,7 +27,8 @@
 
 | 事实 | 值 | 口径 / 时刻 | 证据 |
 |---|---|---|---|
-| S1 执行器单元自检 | 50/50 PASS | CPU + 假 API；2026-12-04（本仓 15 文件与评审工作树逐字节一致） | `handoff` 见 `/hf3fs-jd/data/tmp/h3c-page-fix-20261204/serving-prep/report.md` |
+| **2026-12-08 受控部署（当前在线）** | 权重冷备回迁 PASS（21:52:05–22:52:19）→ 遗留对象退役 PASS（22:52:53）→ apply `CREATED_NOT_ACCEPTED`（22:55:55，plan_sha `ac7d3a48…`）→ 四 Pod Ready（23:05:43，加载 9m38s，54 帧无重启）→ HTTP 首采 `HTTP_ACCEPTED_STABILITY_PENDING`（23:06:26）→ 二采 **`RESIDENT_ACCEPTED_HA_UNMET`**（23:17:48，间隔 681.74 s）→ 全量 sha256 `PASS`（23:23:16，48/48 分片逐字节 == 历史校验和） | 单组四节点 TP24；两次真 completion 均为 `{content:"4", completion_tokens:2}`；Pod 位于 h3c2(leader)/h3c1/h3c0/h3c3、restarts=0、UID 集不变；**HA UNMET；性能/并发/长上下文未测** | `RUNBOOK-restore.md` §8、`status/status-20261208.json`；S1 证据根 `/hf3fs-jd/data/tmp/k8s-repair-20261010/s1/{apply,startup,http,evidence,assets-v41f-fullsha}-*20261208-*` |
+| S1 执行器单元自检 | 50/50 PASS | CPU + 假 API；2026-12-04（本仓 15 文件与评审工作树逐字节一致）；2026-12-08 22:08 用归档副本重跑同值（`k8s/serving-support/run_s1_selftest.py`） | `$S/selftest-20261208T140821Z/unittest.log`；12-04 版见 `/hf3fs-jd/data/tmp/h3c-page-fix-20261204/serving-prep/report.md` |
 | 真实端到端运行 | 4/4 Pod Ready、restarts=0、连续 ~5h46m | 2026-09-15，**shell 入口 + 运行时补丁**；用户要求停服让出 GPU；**未做压测/并发/长上下文** | `h3c-serving/HANDOFF.md` D15–D17 |
 | 历史性能/容量数字 | 无可引用线上数据 | — | — |
 | 2026-10 的 S1 恢复尝试 | `CREATED_NOT_ACCEPTED`（创建了 LWS/PG/launcher 但未通过验收；3FS 重建后权重丢失） | 2026-10-10 ~ 10-12；页面快照见 infra `docs/external/domains/h3c-gpu-cluster.html` | `h3c-serving/HANDOFF.md`、`k8s-repair-20261010` 证据根 |

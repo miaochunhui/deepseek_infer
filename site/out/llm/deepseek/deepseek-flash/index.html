@@ -30,7 +30,7 @@ pre{background:var(--code);border:1px solid var(--line);border-radius:6px;paddin
 .kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
 .kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
 .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
-.pill.ok{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.ok,.pill.live,.pill.ready{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
 .pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
@@ -55,15 +55,15 @@ ul,ol{padding-left:22px}
 </div>
 
 <h2>1. 两条部署线对照</h2>
-<table><caption>表 1：昇腾 950PR 与 h3c K8s 两条部署线对照（口径：形态取清单/交接文档；状态取页面快照 2026-12-08T22:15+08:00）</caption>
+<table><caption>表 1：昇腾 950PR 与 h3c K8s 两条部署线对照（口径：形态取清单/交接文档；状态取页面快照 2026-12-08T23:23+08:00）</caption>
 <thead><tr><th>维度</th><th>昇腾 950PR（已验证）</th><th>h3c K8s（本次部署目标）</th></tr></thead>
 <tbody>
-<tr><td>定位</td><td>开发机上的 EP7 回退推理基线（功能 + 性能验证）</td><td>共享 K8s GPU 池上的常驻推理服务（本次部署目标）</td></tr>
+<tr><td>定位</td><td>开发机上的 EP7 回退推理基线（功能 + 性能验证）</td><td>共享 K8s GPU 池上的常驻推理服务（2026-12-08 受控部署上线）</td></tr>
 <tr><td>硬件</td><td>7×昇腾 950PR（每卡 HBM 131072 MiB），PCIe 互联，UB 全 DOWN</td><td>4 节点 × 8×RTX PRO 4500 32GB（SM120），每 Pod 分 6 卡，共 24 卡</td></tr>
 <tr><td>软件栈</td><td>openEuler 24.04 + CANN 9.2.1 + 950-ops；DeepInfer @5537415 + 5 件补丁 + 3 个 vendor 补丁；torch-npu 2.13</td><td>Ubuntu 24.04 + K8s v1.35.7 + Volcano + LeaderWorkerSet；<code>lmsysorg/sglang@sha256:4a5d132a…</code>（固定 digest，节点已预置）</td></tr>
 <tr><td>并行 / 关键开关</td><td>EP7（cp=1 / dp=7），HCCL all-to-all 回退 DeepEP；graph-safe 静态 EP（C=mean+6σ+16）；关闭 EPLB 周期重排</td><td>TP24 / EP24（4 节点 × 6 卡），<code>--enable-dp-attention --dp-size 3</code>，chunked prefill 6144，engram 宿主表（private），mem-fraction 0.80</td></tr>
 <tr><td>权重</td><td>DeepSeek-V4.1-Flash-1017，48 分片逐文件 sha256 与 ModelScope 一致（约 510 GB，机器本地 <code>DEEPINFER_HF_MODEL_DIR</code>）</td><td>同一份权重，3FS：<code>/3fs/research3fs/data/deepseek-v41-flash-serving/weights</code>（hostPath PV）</td></tr>
-<tr><td>状态</td><td><span class="pill ok">已验证可用（开发机基线）</span><br><span class="small">最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）</span></td><td><span class="pill build">部署中：权重回迁 · 等 GPU 窗口</span><br><span class="small">共享池被另一租户的 6 小时资源预留占用（每节点 3 张 GPU，约 22:55 到期）；S1 容量门通过后才 apply，验收完成前不提供任何性能数值</span></td></tr>
+<tr><td>状态</td><td><span class="pill ok">已验证可用（开发机基线）</span><br><span class="small">最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）</span></td><td><span class="pill live">已上线 · 单组非 HA（性能未测）</span><br><span class="small">4 Pod × 6 卡 TP24；接口与 681.74 秒稳定窗口双采通过；单组非 HA；性能/并发/长上下文未测；运行需共享池窗口</span></td></tr>
 <tr><td>入口</td><td><a href="../../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a>（版本页 v13.8）</td><td><a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a> · <code>k8s/RUNBOOK-restore.md</code> · <code>k8s/README.md</code></td></tr>
 </tbody></table>
 
@@ -84,8 +84,8 @@ ul,ol{padding-left:22px}
 <li><b>版本与口径史</b>：v13（stat 6σ+16 容量溢出）数据已作废、仅作历史证据；v13.1（batch 512 安全容量版）、v13.3（dispatch-only NOZERO 同窗配对 delta）、v13.4（batch 2048）、v13.5（AIV 通信展开 + graph-int1，当前主表口径）、v13.8（dispatch dedup 运行门，当前版本页）。详见 <a href="../../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a> 与 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer/tree/main/ascend">ascend/</a>。</li>
 </ul>
 
-<h2>3. h3c K8s：目标形态与现读状态</h2>
-<table><caption>表 3：h3c K8s 目标形态（口径：清单值与 scheduler requests，不是实测利用率；现读时刻 2026-12-08）</caption>
+<h2>3. h3c K8s：部署形态与现读状态</h2>
+<table><caption>表 3：h3c K8s 部署形态（口径：清单值与 scheduler requests，不是实测利用率；2026-12-08 已上线）</caption>
 <thead><tr><th>项</th><th>值</th><th>出处 / 口径</th></tr></thead>
 <tbody>
 <tr><td>节点与 GPU</td><td>h3c0–h3c3；每节点 <code>nvidia.com/gpu</code> allocatable=8（共 32），标签 <code>NVIDIA-RTX-PRO-4500-Blackwell</code>（显存标签 32623 MiB）；每节点 memory allocatable 约 103.5 GiB（<code>108543656Ki</code>）</td><td>2026-12-08 现读 <code>kubectl</code></td></tr>
@@ -97,22 +97,23 @@ ul,ol{padding-left:22px}
 <tr><td>为什么是 4×6</td><td>475.24 GiB 权重在 32 GB 卡上至少需 16 卡；3×8 TP24 方案被实测判死；engram 宿主表 7.88 GiB/rank（47.3 GiB/Pod），64Gi 上限 OOM、80Gi 可行；engram 不能回 HBM（24 rank 实测 OOM）</td><td><code>HANDOFF.md</code> §2.7–§2.10、D5–D9</td></tr>
 </tbody></table>
 
-<h3>部署进展与现读判定</h3>
-<p>2026-12-08 21:5x 取得 owner 明确部署指令后开始受控部署。当前处于<b>权重回迁</b>阶段，并且共享 GPU 池正被<b>另一租户的 6 小时资源预留</b>占用（每节点 3 张 GPU）；S1 的容量门只有在四节点各空出 ≥6 张 GPU、≥80Gi 内存后才允许 apply——在此之前不创建负载，本页不给 K8s 线任何「已上线」结论或性能数值。</p>
-<table><caption>表 4：h3c K8s 侧现读检查点（口径：2026-12-08 21:46–22:15 +08 现读；每行给判定行摘要，完整证据在统一仓 k8s/RUNBOOK-restore.md §8）</caption>
-<thead><tr><th>检查点</th><th>现读事实</th><th>证据 / 口径</th></tr></thead>
+<h3>本次部署与验收判定（2026-12-08）</h3>
+<p><b>2026-12-08 22:55:55（+08）受控 apply 创建负载；23:05:43 四 Pod Ready（模型加载 9 分 38 秒）；23:06:26 与 23:17:48 两次真实验收通过（间隔 681.74 秒，Pod UID / 所在节点 / 重启集逐一不变），23:18 证据汇总通过——h3c K8s 线已上线。</b>它是一套<b>单组四节点 TP24</b> 形态：<b>不是高可用</b>（丢任一节点即停；HA 评估 UNMET），<b>本轮未做性能 / 并发 / 长上下文压测</b>；运行占用 24/32 张 GPU，需要共享 GPU 池窗口（本次窗口在另一租户的 6 小时资源预留到期后打开）。</p>
+<table><caption>表 4：h3c K8s 本次部署与验收判定行（口径：2026-12-08 21:35–23:18 +08 现读；完整证据在统一仓 k8s/RUNBOOK-restore.md §8 与 k8s/status/status-20261208.json）</caption>
+<thead><tr><th>检查点</th><th>现读事实 / 判定行</th><th>证据 / 口径</th></tr></thead>
 <tbody>
-<tr><td>节点与 GPU（allocatable）</td><td>h3c0–h3c3 全部 Ready；每节点 <code>nvidia.com/gpu</code> allocatable=8（共 32）。allocatable 是节点上报的可分配量，不等于空闲量</td><td><code>kubectl get nodes</code>（21:46）</td></tr>
-<tr><td>其他租户占用（22:09 现读）</td><td>命名空间 <code>sfagg-g885…sfagg-g896</code> 共 12 个 Running Pod（标签 <code>app=sfagg-seat</code>，按可用区分到四节点各 3 个），每个 requests = 1 GPU / 32 CPU / 21Gi；容器命令为 <code>bash -lc 'sleep 21600'</code>（6 小时资源预留），<code>startedAt</code> 为 16:55:04–16:55:13 +08，即<b>约 22:55 到期释放</b>（是否续占下一批未知）</td><td><code>kubectl get pods -A</code>、<code>kubectl -n sfagg-g885 get pod g885-pod -o json</code>（22:09–22:13）</td></tr>
-<tr><td>S1 容量门</td><td>执行器要求每节点空闲 ≥ 32 CPU / 80Gi / 6 GPU / 1 RDMA。现读每节点 GPU 余 5、内存余约 23Gi（<code>memory requests 81892Mi</code>）⇒ <code>budget_fits=false</code>，apply 会在动任何资源之前被拒（<code>four-node budget unavailable or pending GPU competition</code>）。<b>不抢占其他租户 Pod、不改配额</b>，等预留到期且无新占用后再 apply</td><td><code>serving_repair.py capacity()/apply_gate()</code>；<code>kubectl describe node h3c0</code>（22:11）</td></tr>
-<tr><td>namespace 现状</td><td><code>vllm-v41-serving</code> 无 Pod / LeaderWorkerSet；Service <code>v41f-flash-openai</code> 保留，EndpointSlice 端点为空</td><td><code>kubectl -n vllm-v41-serving get …</code>（21:46）</td></tr>
-<tr><td>权重热路径</td><td><code>/3fs/research3fs/data/deepseek-v41-flash-serving</code> 在 21:35 现读<b>不存在</b>（3FS 重建后未回迁）；当前正在回迁写入</td><td><code>ls</code> rc=2（21:35）；冷备登记见下一行</td></tr>
-<tr><td>冷湖冷备</td><td><code>in_backup=true</code>，<code>/size</code>=<code>510313511346 B complete=true</code>，快照 <code>@final-verified-20261019T0930Z</code>（只读挂载）</td><td>hydrator <code>/status</code>、<code>/size</code>（21:46）；<code>in_3fs=false</code></td></tr>
-<tr><td>存储容量门</td><td><code>CAPACITY_GUARD state=OK … used_pct=40.479 soft_pct=68.000 hard_pct=70.000</code>（source=admin_cli，age=0）。21:35 首读曾为 <code>state=BLOCK used_pct=70.202 reason=hard_threshold</code>；本次未改任何 guard 配置</td><td>hydrator <code>/healthz</code>（21:46）</td></tr>
-<tr><td>hydrator 回拉</td><td>job <code>3b80bd39ab30</code>：21:46:50 入队，21:47:22 <b>failed</b>，<code>failure_kind=plan_invalid</code>——strict 路径策略要求目标各级目录属主为 root/service，而数据集源树属主为 uid 1002；不重试、不改工具</td><td>job JSON；详见运行手册 §2A</td></tr>
-<tr><td>权重回迁（进行中）</td><td>SOP 执行器 <code>restore-all.py</code> 单 shard <code>--only data/deepseek-v41-flash-serving</code>：preflight PASS、dry-run PASS（待传 508,017,267,868 B）；21:52:05 起 transient systemd 单元 <code>v41f-restore-single-20261208</code>，按计划内校验 <code>.verify-cache.json</code> 与 48 分片结构</td><td>运行手册 §2B / §8；原位续传、保留 uid 与 mtime_ns、源只读</td></tr>
-<tr><td>遗留对象</td><td>PodGroup <code>v41f-flash-serving</code>（Inqueue；2026-10-12 起 1 Succeeded/3 Failed；无 ownerRefs）与 immutable ConfigMap <code>v41f-repair-python-launcher</code>（字节与执行器 launcher 同 sha）仍在，待权重校验通过后按工具备份并退役</td><td><code>retire_stale_objects.py --check</code> → <code>LEFTOVER_RETIRE_CHECK verdict=ACTIONABLE</code>（21:53）</td></tr>
-<tr><td>接口与稳定窗口验收</td><td><b>NOT_RUN</b>（尚未到 apply 阶段）；四节点单 TP 组不构成高可用</td><td>首个可信的「已上线」结论只能来自两次间隔 600–900 s 的验收采集</td></tr>
+<tr><td>权重冷备回迁</td><td>冷备（只读快照 <code>@final-verified-20261019T0930Z</code>）→ 3FS：21:52:05–22:52:19，SOP 执行器 <code>restore-all.py</code> 单 shard；<code>verdict=PASS rc=0</code>；目标目录 510,313,376,139 B、48 个 safetensors；原位续传、保留 uid 与 mtime_ns、源只读</td><td>SOP verify：<code>diff_lines=0 / sampled=20 / mismatched=0</code>；全量 sha256：PASS（<code>assets-v41f-fullsha-20261208</code>：22:52:47–23:23:16 逐字节读取 510 GB，48/48 分片 <code>current_sha256</code> == 历史校验和，<code>current_full_sha256=PASS</code>；历史 size/mtime_ns 未变；4/4 节点、入口字节一致）</td></tr>
+<tr><td>hydrator 回拉失败留痕</td><td>先走官方 hydrator（21:46:50 <code>/fetch</code>，confirm=true）：21:47:22 <b>failed</b>，<code>failure_kind=plan_invalid</code>——v3 strict 路径策略要求目标各级目录属主为 root/service，而数据集源树属主为 uid 1002；不重试、不改工具，改走 SOP 执行器</td><td>job <code>3b80bd39ab30</code> JSON；统一仓 <code>k8s/RUNBOOK-restore.md</code> §2A</td></tr>
+<tr><td>存储容量门</td><td>21:35 首读 <code>CAPACITY_GUARD state=BLOCK used_pct=70.202</code>（hard 70）；21:46 起 <code>state=OK used_pct=40.479</code>（soft 68 / hard 70）；本次<b>未改</b> <code>guard.json</code>（mtime 仍 2026-12-04 17:55:07）。回迁 510 GB 后约 41.4%</td><td>hydrator <code>/healthz</code>；<code>guard.json</code> 原文 note</td></tr>
+<tr><td>共享 GPU 池窗口</td><td>另一租户 12 个 6 小时资源预留 Pod（<code>sfagg-g885…g896</code>；各 1 GPU / 32 CPU / 21Gi，四节点各 3 个；<code>sleep 21600</code>；startedAt 16:55:04–16:55:13）于 22:55:04–13 到期。S1 容量门要求每节点空闲 ≥32 CPU / 80Gi / 6 GPU / 1 RDMA，预留存续期间 <code>budget_fits=false</code>（apply 会在动资源之前被拒）——不抢占、不改配额；22:55:20 现读 <code>running_sfagg_pods=0</code>，22:55:28 prepare 得到 <code>budget_fits=true</code></td><td><code>kubectl get pods -A</code>、<code>kubectl describe node h3c0</code>（22:09–22:55）</td></tr>
+<tr><td>遗留对象退役</td><td>10 月未完成 apply 的两件残留：PodGroup <code>v41f-flash-serving</code>（uid <code>47871952…</code> rv 34081615，Inqueue / 无 ownerRefs）与 immutable ConfigMap <code>v41f-repair-python-launcher</code>（uid <code>d61a829d…</code> rv 33045795，字节与执行器 launcher 同 sha）——备份 live JSON 后按 UID/RV 前置删除并验 NotFound：<code>LEFTOVER_RETIRE verdict=PASS retired=2</code></td><td>22:52:53；证据 <code>…/s1/leftovers-retire-20261208T145252Z</code></td></tr>
+<tr><td>S1 apply</td><td>22:55:55 <code>SERVING_REPAIR verdict=CREATED_NOT_ACCEPTED mode=apply rc=0</code>；<code>plan_sha256=ac7d3a48…</code>；fresh assets（22:55:35）：48 分片结构 PASS、历史元数据未变、4/4 节点镜像完整解包 + fuse.hf3fs + 索引 sha 一致 + RDMA ACTIVE + 入口 ConfigMap 字节一致；receipt <code>complete=true</code>：LWS uid <code>218b42e0…</code>、PodGroup uid <code>bb7f9260…</code>、launcher ConfigMap uid <code>cedabfad…</code></td><td>审批如实记录 owner 2026-12-08 指令；创建 ≠ 上线，见下行</td></tr>
+<tr><td>启动观察</td><td>54 帧 / 每 10 s：<code>SERVING_STARTUP verdict=READY_FOR_HTTP_NOT_ACCEPTED</code>（23:05:43.489506）；加载 9 分 38 秒（预算 600 s）；全程无重启、无 Pod UID 变化</td><td><code>…/s1/startup-v41f-20261208-a</code></td></tr>
+<tr><td>接口 + 稳定窗口</td><td>#1 <code>HTTP_ACCEPTED_STABILITY_PENDING</code>（23:06:26.587）→ #2 <b><code>RESIDENT_ACCEPTED_HA_UNMET</code></b>（23:17:48.330，间隔 681.743 秒）；两次均为真实请求：<code>/health</code> 成功、<code>/v1/models</code> 含 <code>deepseek-v4.1-flash</code>、<code>/v1/chat/completions</code> 返回 <code>{model: deepseek-v4.1-flash, content: “4”, completion_tokens: 2, finish_reason: stop}</code>；四 Pod 位于 h3c2（leader）/ h3c1 / h3c0 / h3c3、restarts=0、UID 集不变；Ready endpoint 的 targetRef.uid = leader Pod uid <code>64fbb344…</code></td><td><code>…/s1/http-v41f-20261208-a|b/acceptance.json</code></td></tr>
+<tr><td>证据汇总</td><td><code>SERVING_EVIDENCE verdict=RESIDENT_ACCEPTED_HA_UNMET startup_at=23:05:43.489506 snapshots=54 uid_changes=0</code></td><td><code>…/s1/evidence-v41f-20261208-r3/evidence.json</code></td></tr>
+<tr><td>终态快照（23:18:18）</td><td>EndpointSlice <code>v41f-flash-openai-79srn</code> → <code>[192.168.1.192] ready=true target=v41f-flash-serving-0</code>；配额 used = 128 CPU / 320Gi / 24 GPU / pods 4；四节点 <code>nvidia.com/gpu requests=6</code>；<code>running_sfagg_pods=0</code>（暂无新一批续占）；leader <code>restartCount=0</code></td><td>只读快照；统一仓 <code>k8s/status/status-20261208.json</code></td></tr>
+<tr><td>高可用</td><td><b>UNMET</b>：单组四节点 TP24，丢任一节点即停；双组热备需 ≥48 张 GPU，本池 32 张；<code>SERVING_HA verdict=RESIDENT_RECOVERY_CANDIDATE_EXISTS_HA_UNMET</code></td><td><code>…/s1/ha-v41f-20261208-a/ha.json</code></td></tr>
+<tr><td>未测项与边界</td><td>性能 / 并发 / 长上下文（131072）/ 持续监控 <b>未做</b>；两次采集只证明两个时刻；无 liveness 探针，OOM 或重启会触发 LWS <code>RecreateGroup</code> 整组重载；Service 为 ClusterIP，不对外暴露</td><td>口径声明；见统一仓 <code>k8s/README.md</code> §边界</td></tr>
 </tbody></table>
 
 <h3>已经发生过什么（历史与本次分开看）</h3>
@@ -122,7 +123,7 @@ ul,ol{padding-left:22px}
 <tr><td>2026-09-13～15</td><td>从零交付：权重国内源下载 89/89 sha256 通过；显存账、TP 形态否决与 dp-attention 方案；逐层排障到起服</td><td>运行时补丁后 4/4 Pod Ready、restarts=0、连续约 5h46m；随后按用户要求停服让出 GPU；<b>未做压测/并发/长上下文</b></td></tr>
 <tr><td>2026-10-10～12</td><td>受控恢复尝试（S1 工单链）</td><td><code>CREATED_NOT_ACCEPTED</code>：创建了负载但未通过验收；<code>unresolved</code> 项保留；之后 3FS 重建，权重热路径缺失</td></tr>
 <tr><td>2026-12-04</td><td>现状取证 + 页面纠偏 + S1 执行器单元自检</td><td>确认权重热路径不存在、冷备完整；S1 自检 50/50 PASS；把 h3c 集群页改为按现读证据生成</td></tr>
-<tr><td>2026-12-08</td><td>统一仓收口 + 本次受控部署</td><td>owner 明确「直接部署」后启动受控部署：hydrator 回拉因 strict 路径策略不兼容 uid 1002 属主的数据集而失败，改用 SOP 执行器 restore-all.py 单 shard 回迁权重；同时现读发现共享池被另一租户的 6 小时资源预留占用（每节点 3 GPU），S1 容量门在窗口释放前拒绝 apply；随后清理遗留对象并由 S1 执行器 prepare → apply → 接口/稳定窗口验收（执行记录见运行手册 §8）</td></tr>
+<tr><td>2026-12-08</td><td>统一仓收口 + 本次受控部署</td><td>owner 明确「直接部署」后受控部署完成：权重冷备回迁（hydrator 的 strict 路径策略不兼容 uid 1002 属主 → 改走 SOP 执行器；21:52:05–22:52:19 PASS）→ 退役 10 月遗留对象 → 等另一租户 6 小时资源预留到期（22:55:20 窗口打开）→ S1 prepare / fresh assets / owner 审批 / apply（22:55:55 CREATED_NOT_ACCEPTED）→ 模型加载 9 分 38 秒（23:05:43 READY）→ 两次真实验收（23:06:26 / 23:17:48，间隔 681.74 秒；RESIDENT_ACCEPTED_HA_UNMET）。边界：单组非 HA，性能/并发/长上下文未测</td></tr>
 </tbody></table>
 
 <h2>4. 踩过的坑（按代价排序）</h2>
@@ -157,7 +158,7 @@ ul,ol{padding-left:22px}
 <li><b>时效</b>：K8s 侧状态以页面快照时刻为准；实时判定行与证据路径见统一仓的运行手册执行记录。</li>
 </ul>
 
-<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-08T22:15+08:00 · 内容快照 2026-12-08 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-08T23:23+08:00 · 内容快照 2026-12-08 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
 </div>
 </body>
 </html>

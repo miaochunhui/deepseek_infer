@@ -37,12 +37,12 @@
 | 阶段 | 内容 | 写集 | 状态（2026-12-08） |
 |---|---|---|---|
 | P-M | 只读盘点：集群现状、权重路径、hydrator、遗留对象、文档链 | 无（只读） | DONE（见 §4） |
-| P-A | 统一仓内容落盘与本地提交：`ascend/` 历史合并、`k8s/**`、README、本计划、页面源 | `/data/dev/deepseek_infer` | DOING |
-| P-B | 推送 `deepseek_infer` | GitLab `mch/deepseek_infer` | **BLOCKED**：机器身份 `infra` 无写权限（ls-remote 可读、push 分支与 main 均被拒）；待 owner 授权 |
-| P-C | 文档页：源与生成 → `mch/web` 注册/注入/LOCALPATH/门 → 发布 → upstream 首页入口 → 回读 | `mch/web` + infra opensource-deploy 共享工作树 | TODO |
-| P-D | 权重回迁（冷湖 hydrator，内网回写） | `/3fs/research3fs/data/deepseek-v41-flash-serving/weights` | **DOING**：21:46 复查 guard 已自行回到 `OK 40.479%`（未改任何 guard 配置），21:46:50 提交 hydrator job `3b80bd39ab30`（confirm=true，operator=owner 2026-12-08 部署指令） |
-| P-E | 清理 10 月遗留 PodGroup/ConfigMap → S1 全链 apply → HTTP+稳定窗口验收 | `vllm-v41-serving` | **待开始**：清理为部署必要前置（范围最小、先备份、UID/RV 前置）；运行时验收待 P-D 完成 |
-| P-F | 文档页回填真状态、终报 | 同 P-C | TODO（依赖 P-D/P-E 的真实结果） |
+| P-A | 统一仓内容落盘与本地提交：`ascend/` 历史合并、`k8s/**`、README、本计划、页面源、状态件 | `/data/dev/deepseek_infer` | DONE（本地 `main`；待 P-B 推送） |
+| P-B | 推送 `deepseek_infer` | GitLab `mch/deepseek_infer` | **BLOCKED**：机器身份 `infra` 无写权限（ls-remote 可读，push main/新分支均被拒；22:07 复测同）；待 owner 给 `infra` 加 Developer/Maintainer |
+| P-C | 文档页：源与生成 → `mch/web` upstream 镜像登记 → `module_release` 发布 → 首页 compose → 镜像 sync → 门 → 回读 | `mch/web` + infra opensource-deploy 共享工作树 + deepseek_infer `site/` | DONE（v1 上线 22:03；v2 更正 22:11；回读/门 PASS）；最终态 v3 回填见 P-F |
+| P-D | 权重冷备回迁（SOP 执行器 `restore-all.py`，内网回写） | `/3fs/research3fs/data/deepseek-v41-flash-serving/weights` | **DONE**（21:52:05–22:52:19，`verdict=PASS rc=0`，510,313,376,139 B；SOP verify PASS；hydrator 回拉因 v3 strict 路径策略不兼容 uid 1002 属主而失败，已留痕） |
+| P-E | 清理 10 月遗留 PodGroup/ConfigMap → S1 prepare/assets/owner 审批/apply → 启动观察 → HTTP 双采 + 稳定窗口 | `vllm-v41-serving` | **DONE**：退役 22:52:53；窗口 22:55:20；apply 22:55:55 `CREATED_NOT_ACCEPTED`；READY 23:05:43；HTTP #1 23:06:26；#2 **`RESIDENT_ACCEPTED_HA_UNMET`** 23:17:48（间隔 681.74 s）；HA UNMET 为固有边界 |
+| P-F | 文档页 v3「已上线 · 单组非 HA」回填、状态文件、全量 sha256 回填、终报 | 同 P-C + 本仓 | DONE：页面 v3 上线（23:24，§5.2）；全量 sha256 PASS（23:23:16）；状态文件 `k8s/status/status-20261208.json`；仅有 P-B（推送权限）仍挂起 |
 
 ## 4. 数据说话（2026-12-01～08 现读；判定行可复跑）
 
@@ -70,7 +70,15 @@
 - `git push --dry-run`（身份 `infra`，经 `id_ed25519_gitlab`）：`deepseek_infer` main/新分支均 `Could not read from remote repository`；`deepseek_v41f_ascend` 同样被拒；`mch/web` 通过（有写权限）。
 - 结论：推送统一仓前需 owner 给 GitLab 用户 `infra` 授予 `mch/deepseek_infer` 写权限（Developer 可推分支；若 `main` 受保护需 Maintainer），或提供其它可用身份。
 
-### 4.4 文档站链路
+### 4.4 部署终态（2026-12-08 23:25 +08 现读；逐条判定行见 §5.1、机读件见 `k8s/status/status-20261208.json`）
+
+- **服务状态**：`RESIDENT_ACCEPTED_HA_UNMET`。`vllm-v41-serving/v41f-flash-serving` 4 Pod × 6 GPU（TP24/EP24，dp-attention=3），四 Pod `Ready=true`、`restarts=0`，分别在 h3c2（leader）/h3c1/h3c0/h3c3；Service `v41f-flash-openai:8082`（ClusterIP）Ready endpoint `192.168.1.192` → leader Pod。
+- **验收链**：apply `CREATED_NOT_ACCEPTED`（22:55:55）→ READY `READY_FOR_HTTP_NOT_ACCEPTED`（23:05:43，加载 9m38s）→ HTTP #1 `HTTP_ACCEPTED_STABILITY_PENDING`（23:06:26）→ #2 `RESIDENT_ACCEPTED_HA_UNMET`（23:17:48，间隔 681.74 s）→ `SERVING_EVIDENCE … uid_changes=0`；两次真 completion 均 `{content:"4", completion_tokens:2}`。
+- **权重**：回迁 `restore-all.py` PASS（510,313,376,139 B，48 分片）；SOP verify `diff_lines=0 / sampled=20 / mismatched=0`；全量 sha256 `PASS`（48/48 分片逐字节 == 历史校验和，30m29s）。
+- **边界**：HA `UNMET`（单组；双组需 ≥48 GPU）；性能/并发/长上下文/持续监控未测；运行需共享池窗口（本次窗口 22:55:20 打开，另一租户 12 个 6h 预留到期）；ClusterIP 不对外。
+- **未收口**：仅剩 P-B（GitLab 推送权限）。运维注意：Pod OOM/重启会触发 LWS `RecreateGroup` 整组重载；停服删整组（见 RUNBOOK §7）。
+
+### 4.5 文档站链路
 
 - `/projects/opensource/` 匿名可读；`index.html` 为 upstream 单写页（owner=`opensource-site`，cron `*/10` compose-index），`mch/web` 只做镜像登记（`mode=upstream`）。
 - `mch/web`：`sites/opensource/**` 为我方 injected 页真源，注册表 `ops/page-version/data/page-versions-opensource.json`；发布 `ops/opensource-store/publish_opensource.py --paths-file … --dry-run/--i-confirm`；门 `check_page_versions.py --site opensource --check`、`inject_page_version.py --site opensource --check`、`check-opensource-pages.py --check [--live]`、`check-local-paths.py`。
@@ -84,7 +92,7 @@
    - 21:46:50 先走官方 hydrator `/fetch`（首选、最省事）；21:47:22 失败，`failure_kind=plan_invalid`：hydrator v3（12-04 上线的 strict 策略）要求目标各级目录属主为 root/service，而冷备源树属主为 uid 1002，`rsync -aHAX --numeric-ids` 保属主复制出的 `weights` 目录被 `_safe_dir_fd` 拒绝（rsync rc=20，留下 2.7G 局部数据）。未修改 hydrator 任何配置/代码。
    - 21:51:52 改用 SOP 执行器 `restore-all.py`（`ops/3fs-storage/frozen-full-backup-20261014/SOP-ZFS-TO-3FS-RESTORE.md` 规定的恢复执行器；preflight PASS：`snapshot_present=true, target_is_hf3fs=true, write_probe=OK, free_bytes=44,630,471,081,984`）；dry-run PASS（total 510,313,511,346 B）。
    - 21:52:05 经 coldlake01 root 以 transient systemd 单元 `v41f-restore-single-20261208.service` 启动正式恢复（`--only data/deepseek-v41-flash-serving --ack RESTORE_3FS_FROM_ZFS`）。这是 SOP 规定路径，产物属主/元数据与历史一致（rsync 保留 uid 1002 与 mtime_ns），未绕过任何配置或审批门。
-2. **P-E 遗留对象清理 —— 已经 owner 明确授权**（同上「直接部署」指令），待权重校验通过后、apply 前执行。范围仅 PodGroup `v41f-flash-serving` 与 immutable ConfigMap `v41f-repair-python-launcher`（10 月一次未完成 apply 的残留，无 ownerRefs/receipt；S1 apply 门要求二者不存在）。执行前先落 live JSON+哈希备份，按 UID/resourceVersion 前置删除并验 NotFound；不动 Service/PV/PVC/ConfigMap `v41f-entrypoint`。回滚点 = 备份 JSON（内容可逐字重建，但新对象 UID 不可恢复）。
+2. **P-E 遗留对象清理 —— 已经 owner 明确授权并于 22:52:53 执行**（`LEFTOVER_RETIRE verdict=PASS retired=2`，见 §5.1）。范围仅 PodGroup `v41f-flash-serving` 与 immutable ConfigMap `v41f-repair-python-launcher`（10 月一次未完成 apply 的残留，无 ownerRefs/receipt；S1 apply 门要求二者不存在）。执行前先落 live JSON+哈希备份，按 UID/resourceVersion 前置删除并验 NotFound；不动 Service/PV/PVC/ConfigMap `v41f-entrypoint`。回滚点 = 备份 JSON（内容可逐字重建，但新对象 UID 不可恢复）。
 3. **P-B 推送权限 —— 仍需 owner 处理**：给 GitLab 用户 `infra` 加 `mch/deepseek_infer` 写权限（Developer 可推分支；若 `main` 受保护需 Maintainer），或指定其它可用身份/凭据路径。本仓本地提交已就绪，权限到位即可 push。
 
 ### 5.1 生产动作台账（按时间）
@@ -108,6 +116,10 @@
 | 22:56:05–23:05:43 | 启动观察（`observe_startup.py --watch`，每 10 s 一帧，共 54 帧） | 终帧 `SERVING_STARTUP verdict=READY_FOR_HTTP_NOT_ACCEPTED … snapshots=54`，rc=0；模型加载 9 分 38 秒（预算 600 s）；全程无重启/无 Pod UID 变化；leader 日志见 `[dsv41-eager-trim] … hook armed`（pd 115/116） | 只读观察 | — | `$S/startup-v41f-20261208-a/{snapshot-*.json,*.log,startup.json}` |
 | 23:05:46–23:06:26 | HTTP 验收首采（`accept_serving.py --chair-released-http`） | `SERVING_ACCEPTANCE verdict=HTTP_ACCEPTED_STABILITY_PENDING captured_at=2026-12-08T23:06:26.586514+08:00 rc=0`；`health_http_success=true`；真实 completion 返回 `{"model":"deepseek-v4.1-flash","content":"4","completion_tokens":2,"finish_reason":"stop"}`；4 Pod 位于 h3c2(leader)/h3c1/h3c0/h3c3，restarts=0；Ready endpoint = leader Pod UID | owner 部署指令（含验收所需的一次有界合成请求） | — | `$S/http-v41f-20261208-a/acceptance.json` |
 | 23:06:32 | 运行期 cgroup/GPU 观测（非验收） | `SERVING_RUNTIME verdict=RUNTIME_OBSERVED_NOT_HTTP_ACCEPTANCE … rc=0` | 只读 | — | `$S/runtime-v41f-20261208-a/runtime.json` |
+| 22:52:47–23:23:16 | 全量 sha256 校验（后台，`preflight_assets --full-sha256`） | `SERVING_ASSETS verdict=ASSETS_STRUCTURALLY_READY_NOT_STARTED captured_at=2026-12-08T22:52:47.044739+08:00 rc=0`；`weights.current_full_sha256=PASS`，48/48 分片 `current_sha256 == historic_checksum`，历史 size/mtime_ns 未变，4/4 节点 PASS，入口字节一致；30 分 29 秒读完 510 GB | 只读 | — | `$S/assets-v41f-fullsha-20261208/assets.json` |
+| 23:17:48 | HTTP 稳定二采（与首采间隔 681.743241 s ∈ [600, 900]） | **`SERVING_ACCEPTANCE verdict=RESIDENT_ACCEPTED_HA_UNMET captured_at=2026-12-08T23:17:48.329755+08:00 rc=0`**；四 Pod 名单/UID/节点/restarts 与首采逐一相同；completion 同值；`single_node_ha=UNMET` | owner 部署指令 | — | `$S/http-v41f-20261208-b/acceptance.json` |
+| 23:18:0x | 证据汇总 `evidence_report` | `SERVING_EVIDENCE verdict=RESIDENT_ACCEPTED_HA_UNMET startup_at=2026-12-08T23:05:43.489506+08:00 snapshots=54 uid_changes=0`。**首轮两次失败留痕**：① `--runtime` 误传目录 → `IsADirectoryError`（目录 `evidence-v41f-20261208-a` 留存）；② `--http` 误传目录 → `IsADirectoryError`（目录 `evidence-v41f-20261208-r2` 留存）；改正为 `--runtime …/runtime.json --http …/acceptance.json` 后第三次成功 | 只读 | — | `$S/evidence-v41f-20261208-r3/evidence.json` |
+| 23:18:18 / 23:25:14 | 终态快照与在网复查（只读） | EndpointSlice `v41f-flash-openai-79srn` → `[192.168.1.192] ready=true target=v41f-flash-serving-0`；配额 used = 128 CPU / 320Gi / 24 GPU / pods 4；四节点 `nvidia.com/gpu requests=6`；`running_sfagg_pods=0`；23:25:14 四 Pod Ready、restarts=0 | 只读 | — | 本任务 `final-snapshot/`；本仓 `k8s/status/status-20261208.json` |
 
 ### 5.2 文档页发布台账（三处写集；全部为新增/追加，无回滚动作）
 
@@ -123,7 +135,11 @@
 | 22:11 | infra 生产者共享分支 | `projects/deepseek-flash.json` + `index-page-versions.json` 同步；提交 `cd0a4f52d9` 并 push | 单笔旁路 88 同因 | — |
 | 22:12 | `mch/web` | 首页镜像 v10（live v12）+ 两页 v2（`llm/index.html` unchanged）；提交 `90d9ecc1`，已 push `main` | `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3 repaired=0 failed=0 mode=write`；`OPENSOURCE_PAGES … pages=103 … problems=0`；pre-commit PASS | `mch/web` git log |
 
-> 页面当前状态为「部署中：权重回迁 · 等 GPU 窗口」。部署验收收口后按 `site/README.md`「更新」节升 v3 重发（module_version `2026-12-08.3`）。
+| 23:23–23:24 | deepseek_infer `site/` + opensource 双 edge | **v3 终态**（module_version `2026-12-08.3`）：三页改为「已上线 · 单组非 HA（性能未测）」，表 4 换入本次部署与验收判定行；`compose-index --i-confirm` 首页 v13 | `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=b4842f1fab242894 registry_unchanged=0`；`OPENSOURCE_INDEX_PV … version=v13 … core=efa0b7788237`；`OPENSOURCE_INDEX_COMPOSE … index_sha=4a692d32126e4ed4`；匿名回读三页 200 且 sha=`30418c38b763`/`90838ccd389f`/`b9f4969be57a`，首页 v13 含 `class="pill live"`「已上线 · 单组非 HA（性能未测）」 | `module-release-v3.json`、`files-compose-index-20261208T232407.json`、`compose-{check,run}-3.log`、`index-live-v13.html` |
+| 23:24 | infra 生产者共享分支 | `projects/deepseek-flash.json` + `index-page-versions.json`；提交 `6a6e9c73de` 并 push | 单笔旁路 88 同因 | — |
+| 23:24 | `mch/web` | 首页镜像 v11（live v13）+ 三页 v2/v3/v3（`llm/index.html` 因内联 CSS 增 pill live/ready 亦更新）；提交 `31dc5a25`，已 push `main` | `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 changed=4 recorded=4 repaired=0 failed=0 mode=write`；`OPENSOURCE_PAGES verdict=PASS pages=103 … problems=0`；pre-commit `WEB_PRECOMMIT verdict=PASS checks=11 staged=5` | `mch/web` git log |
+
+> 页面当前状态（终态）为「已上线 · 单组非 HA（性能未测）」，module `2026-12-08.3`，首页原生版本 v13。公开页：<https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/>。
 
 ## 6. ROI 排序的下一步
 
@@ -133,3 +149,5 @@
 ## 7. 耗时
 
 - 2026-12-08 14:30 起只读盘点；16:25 前后完成 P-M；期间服务两次重启造成约 5h 等待；21:35 续作。
+- 终态时间线（+08）：21:46:50 hydrator 入队（失败留痕）→ 21:52:05 SOP 回迁启动 → 22:52:19 回迁完成 → 22:52:53 遗留退役 → 22:55:20 GPU 窗口 → 22:55:55 apply → 23:05:43 READY → 23:17:48 验收通过 → 23:18 证据汇总 → 23:23:16 全量 sha256 PASS → 23:24 页面 v3 上线并同步三处镜像。
+- 回迁 + 校验 + 部署 + 验收合计约 1h39m（21:46:50–23:25:14），最长单项是冷备回迁 1h00m14s；模型加载 9m38s；稳定窗口 11m22s。

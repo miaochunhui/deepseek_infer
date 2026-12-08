@@ -2,7 +2,7 @@
  "schema": 1,
  "id": "deepseek-flash",
  "owner": "deepseek-infer",
- "version": "2026-12-08.2",
+ "version": "2026-12-08.3",
  "pages": [
   {
    "path": "llm/index.html",
@@ -35,12 +35,12 @@
   "tagline": "昇腾 EP7 实测 + h3c K8s 4×6 卡部署",
   "highlights": [
    "昇腾 EP7：174.8 tok/s/GPU（N=16）",
-   "h3c K8s：4 Pod × 6 卡 TP24",
+   "h3c K8s：4×6 卡 TP24 已上线（单组非 HA）",
    "部署件统一收口 deepseek_infer"
   ],
   "status": {
-   "label": "部署中：权重回迁 · 等 GPU 窗口",
-   "level": "build"
+   "label": "已上线 · 单组非 HA（性能未测）",
+   "level": "live"
   },
   "links": [
    {

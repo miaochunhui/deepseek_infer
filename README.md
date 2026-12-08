@@ -7,12 +7,12 @@
 
 ## 表 1：两条部署线现状（口径见「口径」列）
 
-> 快照时刻 2026-12-08 22:0x +08。**表内 K8s 行会随本次部署推进而过期，实时状态以 `docs/PLAN-…md` §4/§5 与 `k8s/status/` 为准。**
+> 快照时刻 2026-12-08 23:18 +08。实时判定行与证据路径以 `docs/PLAN-…md` §4/§5、`k8s/RUNBOOK-restore.md` §8 与 `k8s/status/` 为准。
 
 | 线 | 硬件 / 软件栈 | 并行形态 | 状态 | 口径与证据入口 |
 |---|---|---|---|---|
 | 昇腾 950PR | 7×950PR（PCIe，无 UB），CANN 9.2.1 + 950-ops，DeepInfer @`5537415` + 本仓补丁，HCCL 回退层 | EP7（cp=1, dp=7），NPU graph-safe | **可用（开发机基线，不是对外生产服务/SLA）**；最新版本 v13.8，主表数值口径 v13.5 | `ascend/README.md`、`ascend/deploy/docs/RESULTS.md`；N=16（7 rank×16=112 路）稳态；公开页 <https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f.html> |
-| h3c K8s | 4 节点 × 8×RTX PRO 4500 32GB（SM120），Ubuntu 24.04，K8s v1.35.7，Volcano gang + LeaderWorkerSet；镜像 `lmsysorg/sglang@sha256:4a5d132a…`（`imagePullPolicy: Never`，节点已预置） | 4 Pod × 6 GPU = TP24 / EP24，dp-attention=3，engram 宿主表（private） | **部署进行中**（2026-12-08 起；权重冷备回迁 → 遗留对象清理 → S1 受控 apply → HTTP + 稳定窗口验收）。未验收前不得引用为在线服务 | `k8s/README.md`、`k8s/RUNBOOK-restore.md`、`k8s/h3c-serving/HANDOFF.md`；无新性能数据；历史唯一一次端到端运行是 2026-09-15 的 5h46m（当时未做压测） |
+| h3c K8s | 4 节点 × 8×RTX PRO 4500 32GB（SM120），Ubuntu 24.04，K8s v1.35.7，Volcano gang + LeaderWorkerSet；镜像 `lmsysorg/sglang@sha256:4a5d132a…`（`imagePullPolicy: Never`，节点已预置） | 4 Pod × 6 GPU = TP24 / EP24，dp-attention=3，engram 宿主表（private） | **已上线（2026-12-08 受控部署）**：22:55:55 apply → 23:05:43 四 Pod Ready（加载 9m38s）→ 23:06:26 / 23:17:48 两次真实验收通过（间隔 681.74 s，Pod UID/位置/重启集不变）。**单组非 HA；性能/并发/长上下文未测**；运行需共享 GPU 池窗口 | `k8s/README.md`、`k8s/RUNBOOK-restore.md` §8、`k8s/status/status-20261208.json`；判定行 `SERVING_ACCEPTANCE verdict=RESIDENT_ACCEPTED_HA_UNMET`、`SERVING_EVIDENCE verdict=RESIDENT_ACCEPTED_HA_UNMET … uid_changes=0`；公开页 <https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/> |
 
 ## 目录
 

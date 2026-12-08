@@ -1,0 +1,112 @@
+{
+ "schema": "deepseek-flash-k8s-status/1",
+ "captured_at": "2026-12-08T23:25+08:00",
+ "model": {
+  "name": "DeepSeek-V4.1-Flash-1017",
+  "served_model_name": "deepseek-v4.1-flash",
+  "weights_directory_bytes": 510313376139,
+  "safetensors_shards": 48
+ },
+ "service": {
+  "state": "RESIDENT_ACCEPTED_HA_UNMET",
+  "meaning": "resident OpenAI-compatible endpoint accepted by two live captures 681.74 s apart; NOT highly available; performance not measured",
+  "namespace": "vllm-v41-serving",
+  "workload": {"kind": "LeaderWorkerSet", "name": "v41f-flash-serving", "uid": "218b42e0-d01a-48d5-91df-2e61f7d4b10f"},
+  "podgroup": {"name": "v41f-flash-serving", "uid": "bb7f9260-9df8-44a3-8416-79999456bfa3"},
+  "launcher_configmap": {"name": "v41f-repair-python-launcher", "uid": "cedabfad-9c65-4b8c-a0a7-2d70e5d75d51", "immutable": true, "launcher_sha256": "b7466c09a626f207e71cc53f028db544f1a670af945f2005b7abb29e7504633f"},
+  "service": {"name": "v41f-flash-openai", "cluster_ip": "10.107.53.18", "port": 8082, "type": "ClusterIP", "ready_endpoint": "192.168.1.192", "endpoint_target": "v41f-flash-serving-0", "endpointslice": "v41f-flash-openai-79srn", "exposure": "ClusterIP only; no NodePort/Ingress"},
+  "image": "m.daocloud.io/docker.io/lmsysorg/sglang@sha256:4a5d132a06a77c8331e15845f2e925adc788b00105097ad55409afa3f4fa4860",
+  "imagePullPolicy": "Never",
+  "shape": "4 pods x 6 nvidia.com/gpu = 24 GPU; TP24/EP24; --enable-dp-attention --dp-size 3; engram host table (private); chunked prefill 6144; mem-fraction-static 0.80; context-length 131072; cuda-graph-max-bs-decode 64",
+  "requests_per_pod": {"cpu": "32", "memory": "80Gi", "nvidia.com/gpu": "6", "rdma/hca_shared_devices": "1"},
+  "pods": [
+   {"name": "v41f-flash-serving-0", "role": "leader", "node": "h3c2", "ready": true, "restarts": 0, "uid": "64fbb344-bc41-4c06-a2d5-c99ee4710f63", "started_at": "2026-12-08T14:55:56Z"},
+   {"name": "v41f-flash-serving-0-1", "role": "worker", "node": "h3c1", "ready": true, "restarts": 0},
+   {"name": "v41f-flash-serving-0-2", "role": "worker", "node": "h3c0", "ready": true, "restarts": 0},
+   {"name": "v41f-flash-serving-0-3", "role": "worker", "node": "h3c3", "ready": true, "restarts": 0}
+  ],
+  "quota_used_vllm_v41_serving": {"requests.cpu": "128", "requests.memory": "320Gi", "requests.nvidia.com/gpu": "24", "pods": "4"},
+  "ha": {
+   "verdict": "UNMET",
+   "why": "single 4-node TP24 group: loss of any node stops service; dual-group hot standby needs >=48 GPUs, the pool has 32",
+   "ha_assessment_line": "SERVING_HA verdict=RESIDENT_RECOVERY_CANDIDATE_EXISTS_HA_UNMET captured_at=2026-12-08T22:56:13.125837+08:00 production_changed=false"
+  },
+  "not_tested": ["throughput/latency under load", "concurrency", "long context (131072)", "continuous monitoring / alerting", "single-node failure drill"],
+  "live_recheck_at_2325": "4/4 pods Ready=true, restarts=0 (h3c2 leader / h3c1 / h3c0 / h3c3); EndpointSlice v41f-flash-openai-79srn -> [192.168.1.192] ready=true; running_sfagg_pods=0"
+ },
+ "http_completion": {
+  "model": "deepseek-v4.1-flash",
+  "content": "4",
+  "completion_tokens": 2,
+  "finish_reason": "stop",
+  "note": "identical in both captures; synthetic prompt 'What is 2+2? Reply with the single digit only.', temperature 0, max_tokens 256; /health ok and /v1/models listed the model"
+ },
+ "evidence": {
+  "s1_root": "/hf3fs-jd/data/tmp/k8s-repair-20261010/s1",
+  "task_evidence_root": "/hf3fs-jd/data/tmp/deepseek-infer-20261208",
+  "production_evidence_rule": "S1 dirs are production evidence: created fresh, never overwritten (including failed first runs)",
+  "dirs": {
+   "selftest": "selftest-20261208T140821Z",
+   "leftovers_retire": "leftovers-retire-20261208T145252Z",
+   "prepare": "prepare-v41f-20261208-a",
+   "assets_fresh": "assets-v41f-20261208-a",
+   "assets_fullsha": "assets-v41f-fullsha-20261208",
+   "approval_file": "owner-apply-v41f-20261208-a.json",
+   "apply": "apply-v41f-20261208-a",
+   "startup": "startup-v41f-20261208-a",
+   "http_first": "http-v41f-20261208-a",
+   "http_second": "http-v41f-20261208-b",
+   "runtime": "runtime-v41f-20261208-a",
+   "ha": "ha-v41f-20261208-a",
+   "evidence_report": "evidence-v41f-20261208-r3",
+   "evidence_report_first_failures": ["evidence-v41f-20261208-a", "evidence-v41f-20261208-r2"]
+  },
+  "judgment_lines": {
+   "hydrator_fetch_failed": "job 3b80bd39ab30: queued 2026-12-08T21:46:50+0800, failed 2026-12-08T21:47:22+0800, failure_kind=plan_invalid (target path security failed: owner uid=1002 not root/service; hydrator v3 strict policy)",
+   "capacity_guard_first_read": "CAPACITY_GUARD state=BLOCK decision=reject reason=hard_threshold used_logical_bytes=37732058077593 logical_capacity_bytes=53753000000000 used_pct=70.202 soft_pct=68.000 hard_pct=70.000 (21:35 +08)",
+   "capacity_guard_at_fetch": "CAPACITY_GUARD state=OK decision=status reason=below_soft used_logical_bytes=21758696312012 logical_capacity_bytes=53753000000000 used_pct=40.479 soft_pct=68.000 hard_pct=70.000 (21:46 +08; guard.json mtime still 2026-12-04 17:55:07, not modified by this task)",
+   "weights_restore": "restore-all.py restore --only data/deepseek-v41-flash-serving --ack RESTORE_3FS_FROM_ZFS: {\"shard\":\"data/deepseek-v41-flash-serving\",\"verdict\":\"PASS\",\"rc\":0,\"dry_run\":false}; started_at=2026-12-08T21:52:05+0800 finished_at=2026-12-08T22:52:19+0800; target du -sb=510313376139",
+   "sop_verify": "{\"shard\":\"data/deepseek-v41-flash-serving\",\"verdict\":\"PASS\",\"diff_lines\":0,\"allow_lines\":0,\"sampled\":20,\"mismatched\":0}",
+   "full_sha256": "SERVING_ASSETS verdict=ASSETS_STRUCTURALLY_READY_NOT_STARTED captured_at=2026-12-08T22:52:47.044739+08:00 rc=0 production_changed=false; assets.json written 2026-12-08 23:23:16; weights.current_full_sha256=PASS; 48/48 shards current_sha256==historic_checksum; historic size/mtime_ns unchanged; nodes 4/4 PASS; entrypoint bytes_match=true; index_sha256=74b0686a3d289198...",
+   "leftovers_retired": "LEFTOVER_RETIRE verdict=PASS retired=2 already_absent=0 evidence=/hf3fs-jd/data/tmp/k8s-repair-20261010/s1/leftovers-retire-20261208T145252Z (PodGroup uid 47871952-b4a6-44e6-ae16-5ad3b9844ce3 rv 34081615; ConfigMap uid d61a829d-233f-4106-a841-caee2bafdf97 rv 33045795)",
+   "gpu_window": "WINDOW_OPEN 2026-12-08T22:55:20+08:00 running_sfagg_pods=0",
+   "prepare": "SERVING_REPAIR verdict=PREPARED_NOT_APPROVED captured_at=2026-12-08T22:55:28.057019+08:00 owner=S1 mode=prepare rc=0 (capacity.budget_fits=true; plan_sha256=ac7d3a48c5aaf5ad...)",
+   "fresh_assets": "SERVING_ASSETS verdict=ASSETS_STRUCTURALLY_READY_NOT_STARTED captured_at=2026-12-08T22:55:35.333544+08:00 rc=0 production_changed=false",
+   "owner_approval": "OWNER_APPROVAL verdict=PASS captured_at=2026-12-08T22:55:52.406432+08:00 plan_sha256=ac7d3a48c5aaf5ad... assets_sha256=4780611a2d3fef96... full_sha256=NOT_RUN (fresh structural run; full-byte proof is the separate assets-v41f-fullsha-20261208 evidence)",
+   "apply": "SERVING_REPAIR verdict=CREATED_NOT_ACCEPTED captured_at=2026-12-08T22:55:55.107760+08:00 owner=S1 mode=apply rc=0",
+   "observe_startup": "SERVING_STARTUP verdict=READY_FOR_HTTP_NOT_ACCEPTED captured_at=2026-12-08T23:05:43.489506+08:00 snapshots=54 (model load 9m38s of a 600 s budget; no restarts, no Pod UID changes)",
+   "http_first": "SERVING_ACCEPTANCE verdict=HTTP_ACCEPTED_STABILITY_PENDING captured_at=2026-12-08T23:06:26.586514+08:00 rc=0",
+   "http_second": "SERVING_ACCEPTANCE verdict=RESIDENT_ACCEPTED_HA_UNMET captured_at=2026-12-08T23:17:48.329755+08:00 rc=0 stability_seconds=681.743241",
+   "evidence_report": "SERVING_EVIDENCE verdict=RESIDENT_ACCEPTED_HA_UNMET startup_at=2026-12-08T23:05:43.489506+08:00 snapshots=54 uid_changes=0"
+  }
+ },
+ "shared_pool": {
+  "other_tenant_reservations": "12 pods in namespaces sfagg-g885..sfagg-g896 (label app=sfagg-seat), 1 GPU / 32 CPU / 21Gi each, 3 per node; command bash -lc 'sleep 21600'; startedAt 2026-12-08T16:55:04..16:55:13+08:00; expired ~22:55:04..22:55:13+08:00",
+  "gate": "serving_repair.capacity(): per node free >= 32 CPU / 80Gi / 6 GPU / 1 RDMA; budget_fits=false while the seats were alive (observed 22:09-22:13); apply would be refused before any mutation",
+  "running_sfagg_pods_at_2318": 0,
+  "running_sfagg_pods_at_2325": 0
+ },
+ "docs": {
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/",
+  "page_sha256_live": "b9f4969be57aec04...",
+  "deepseek_page_sha256_live": "90838ccd389f4c17...",
+  "llm_index_page_sha256_live": "30418c38b76381e3...",
+  "portal_index_native_version": "v13",
+  "portal_index_sha256_at_compose": "4a692d32126e4ed4...",
+  "module_version": "2026-12-08.3",
+  "module_registry_sha256": "b4842f1fab242894...",
+  "mch_web_main_commits": ["a752553e", "4b7ca413", "90d9ecc1", "31dc5a25"],
+  "infra_producer_branch_head": "6a6e9c73de",
+  "infra_producer_remote_branch": "seat/opensource-merge-20261105 (mirrored at seat/llm-deploy-column-20261208 for the first commit f7399253d3)"
+ },
+ "deployment_repo": {
+  "path": "/data/dev/deepseek_infer",
+  "branch": "main",
+  "remote": "ssh://git@gitlab.ai4everyone.top:13002/mch/deepseek_infer.git",
+  "push": "BLOCKED: GitLab user infra has read-only access (git push --dry-run denied for main and new branches; rechecked 22:07 +08). Grant infra Developer/Maintainer on mch/deepseek_infer, then: sudo -n -u infra env GIT_SSH_COMMAND=\"ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes\" git -C /data/dev/deepseek_infer push origin main"
+ },
+ "rollback": {
+  "stop_service": "kubectl -n vllm-v41-serving delete leaderworkerset v41f-flash-serving ; kubectl -n vllm-v41-serving delete podgroup v41f-flash-serving ; kubectl -n vllm-v41-serving delete configmap v41f-repair-python-launcher (delete the whole group, never individual pods). S1 controlled path: serving_repair.py revert with an action=revert approval bound to plan ac7d3a48..., then verify-revert. Deleted object UIDs cannot be restored.",
+  "weights": "the restored directory is data; removing it requires explicit owner approval; the cold backup snapshot @final-verified-20261019T0930Z stays read-only and can be restored again"
+ }
+}
