@@ -1,0 +1,115 @@
+{
+ "generated_at": "2026-11-03 12:39:46 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "after",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "0",
+ "ep_static_env": "1",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
+  "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 5,
+  "K": 16,
+  "long_tokens": 200,
+  "eplb": "disabled for steady-state measurement"
+ },
+ "config": {
+  "ep": 7,
+  "batch": 512,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "1",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+ },
+ "ladder": [
+  {
+   "N": 16,
+   "prefill_tok_s_per_rank": 1602.457,
+   "prefill_tok_s_agg7": 11217.2,
+   "decode_step_s": 0.055322,
+   "decode_step_ms": 55.322,
+   "decode_tok_s_per_gpu": 289.217,
+   "decode_tok_s_agg7": 2024.52,
+   "decode_tok_s_per_user": 18.076,
+   "ttft_batch_ms": 3157.43,
+   "ttft_est_ms": 1003.86,
+   "harness_fixed_overhead_ms": 2133.59,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.711,
+     2.2081,
+     2.2092,
+     2.2089,
+     2.2091
+    ],
+    "long_out1_s": [
+     3.1566,
+     3.1566,
+     3.1574,
+     3.1584,
+     3.1584
+    ],
+    "short_out1plusK_s": [
+     3.917,
+     3.0905,
+     3.1205,
+     3.0775,
+     3.094
+    ]
+   }
+  },
+  {
+   "N": 32,
+   "prefill_tok_s_per_rank": 1594.836,
+   "prefill_tok_s_agg7": 11163.85,
+   "decode_step_s": 0.082718,
+   "decode_step_ms": 82.718,
+   "decode_tok_s_per_gpu": 386.856,
+   "decode_tok_s_agg7": 2707.99,
+   "decode_tok_s_per_user": 12.089,
+   "ttft_batch_ms": 4117.72,
+   "ttft_est_ms": 1988.87,
+   "harness_fixed_overhead_ms": 2088.72,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.7148,
+     2.2116,
+     2.2126,
+     2.2113,
+     2.2122
+    ],
+    "long_out1_s": [
+     4.1147,
+     4.4336,
+     4.117,
+     4.1177,
+     4.1213
+    ],
+    "short_out1plusK_s": [
+     4.0428,
+     3.5351,
+     3.5695,
+     3.5009,
+     3.5284
+    ]
+   }
+  }
+ ],
+ "updated_at": "2026-11-03 12:41:37 +0800",
+ "partial": true
+}

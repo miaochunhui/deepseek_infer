@@ -1,0 +1,68 @@
+{
+ "generated_at": "2026-11-03 10:34:40 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "graph_eplb1_n16",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "0",
+ "ep_static_env": "1",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
+  "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 2,
+  "K": 16,
+  "long_tokens": 200,
+  "eplb": "enabled"
+ },
+ "config": {
+  "ep": 7,
+  "batch": 512,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "1",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+ },
+ "ladder": [
+  {
+   "N": 16,
+   "prefill_tok_s_per_rank": 405.426,
+   "prefill_tok_s_agg7": 2837.98,
+   "decode_step_s": 0.135751,
+   "decode_step_ms": 135.751,
+   "decode_tok_s_per_gpu": 117.863,
+   "decode_tok_s_agg7": 825.04,
+   "decode_tok_s_per_user": 7.366,
+   "ttft_batch_ms": 7207.9,
+   "ttft_est_ms": 3884.89,
+   "harness_fixed_overhead_ms": 3244.08,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     3.3168,
+     3.6007
+    ],
+    "long_out1_s": [
+     7.0312,
+     7.3846
+    ],
+    "short_out1plusK_s": [
+     5.8938,
+     5.3677
+    ]
+   }
+  }
+ ],
+ "updated_at": "2026-11-03 10:35:33 +0800",
+ "rows": 1
+}

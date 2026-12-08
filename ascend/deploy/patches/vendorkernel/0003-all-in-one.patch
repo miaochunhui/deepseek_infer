@@ -1,0 +1,500 @@
+diff --git a/csrc/apis/mega_moe.hpp b/csrc/apis/mega_moe.hpp
+index f74fe19..69916ff 100644
+--- a/csrc/apis/mega_moe.hpp
++++ b/csrc/apis/mega_moe.hpp
+@@ -156,7 +156,12 @@ static void fp8_fp4_mega_moe(
+     DJ_HOST_ASSERT(shared_l1_weights_tuple_opt.has_value() == (num_shared_experts > 0) and
+                    shared_l2_weights_tuple_opt.has_value() == (num_shared_experts > 0));
+     const auto num_tokens = static_cast<uint32_t>(y.size(0));
+-    DJ_HOST_ASSERT(runtime->get_num_sms() == kNumAICores);
++    // The fused kernel is JIT-specialized on the physical AI-core count (all work and
++    // grid-wide counters are distributed over exactly that many blocks). The device layout
++    // stays sized for the 950DT design point kNumAICores, so any smaller count is valid.
++    DJ_HOST_ASSERT(runtime->get_num_sms() > 0 and runtime->get_num_sms() <= static_cast<int>(kNumAICores));
++    // The mixed kernel maps exactly two vector cores to each AI core
++    DJ_HOST_ASSERT(jit->device.get_num_vec_cores_per_ai_core() == 2);
+ 
+     // Registered allocations must remain valid until completion
+     DJ_HOST_ASSERT(rank_idx >= 0 and rank_idx < num_ranks);
+diff --git a/csrc/jit_kernels/mega_moe.hpp b/csrc/jit_kernels/mega_moe.hpp
+index f516422..1ba8946 100644
+--- a/csrc/jit_kernels/mega_moe.hpp
++++ b/csrc/jit_kernels/mega_moe.hpp
+@@ -24,16 +24,20 @@ struct MegaMoEArgs {
+ static void launch_mega_moe(const MegaMoEArgs& args) {
+     const auto& workspace = args.workspace;
+     const auto& config = workspace.config;
++    // The kernel distributes all work and grid-wide progress counters over exactly
++    // kNumCores blocks, so the JIT specialization must match the launch width.
++    const auto num_cores = runtime->get_num_sms();
++    DJ_HOST_ASSERT(num_cores > 0 and num_cores <= static_cast<int>(kNumAICores));
+     const auto code = std::format(R"(
+ #include <deep_gemm/mega_moe.hpp>
+ 
+ static void __instantiate() {{
+-    auto p = reinterpret_cast<void*>(&deep_gemm::mega_moe::mega_moe_impl<{}, {}, {}, {}, {}, {}, {}>);
++    auto p = reinterpret_cast<void*>(&deep_gemm::mega_moe::mega_moe_impl<{}, {}, {}, {}, {}, {}, {}, {}>);
+ }}
+ 
+ )",
+         config.num_ranks, config.num_experts, config.num_shared_experts, config.num_max_tokens_per_rank,
+-        config.num_topk, config.hidden, config.intermediate_hidden);
++        config.num_topk, config.hidden, config.intermediate_hidden, num_cores);
+     if (runtime->get_dry_run()) {
+         jit->compile_without_load("mega_moe", code);
+         return;
+@@ -45,7 +49,7 @@ static void __instantiate() {{
+     DJ_ACL_CHECK(aclrtMemsetAsync(progress, workspace.num_progress_bytes, 0,
+                                  workspace.num_progress_bytes, stream));
+ 
+-    jit->launch(kernel, {.stream = stream, .num_blocks = kNumAICores},
++    jit->launch(kernel, {.stream = stream, .num_blocks = static_cast<uint32_t>(num_cores)},
+                 args.y, args.cumulative_local_expert_recv_stats, args.weights, args.num_tokens, args.activation_clamp,
+                 mega_moe::layout::SymBuffer<>(args.sym_buffer_ptrs, args.rank_idx));
+ }
+diff --git a/deep_gemm/include/deep_gemm/ascend.hpp b/deep_gemm/include/deep_gemm/ascend.hpp
+index 1e83e0c..87afbdb 100644
+--- a/deep_gemm/include/deep_gemm/ascend.hpp
++++ b/deep_gemm/include/deep_gemm/ascend.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <c_api/asc_simd.h>
++#include <utils/debug/asc_assert.h>  // CANN 9.2.1: ascendc_assert must be included explicitly
+ #include <deep_gemm/common.hpp>
+ 
+ // Device primitives, split by abstraction layer:
+diff --git a/deep_gemm/include/deep_gemm/comm/mega_moe.hpp b/deep_gemm/include/deep_gemm/comm/mega_moe.hpp
+index adb8aff..94c005c 100644
+--- a/deep_gemm/include/deep_gemm/comm/mega_moe.hpp
++++ b/deep_gemm/include/deep_gemm/comm/mega_moe.hpp
+@@ -114,7 +114,7 @@ __aicore__ inline void wait_for_block(__gm__ uint8_t* buffer, uint32_t rank_idx,
+ }
+ 
+ // Build expert-contiguous dispatch metadata
+-template <const auto& workspace, bool kOverlapReduce>
++template <const auto& workspace, uint32_t kNumCores, bool kOverlapReduce>
+ __simt_vf__ __aicore__ __launch_bounds__(layout::kNumDispatchThreads)
+ void build_dispatch_metadata(__gm__ uint8_t* buffer, __gm__ const int64_t* topk_idx,
+                              uint32_t num_tokens, uint32_t rank_idx, uint32_t worker_idx, uint32_t num_workers,
+@@ -122,7 +122,7 @@ void build_dispatch_metadata(__gm__ uint8_t* buffer, __gm__ const int64_t* topk_
+     constexpr auto& config = workspace.config;
+     constexpr uint32_t kNumExpertsPerRank = config.num_experts / config.num_ranks;
+ 
+-    constexpr uint32_t kNumThreadsPerRound = kNumAICores * layout::kNumDispatchThreads;
++    constexpr uint32_t kNumThreadsPerRound = kNumCores * layout::kNumDispatchThreads;
+ 
+     const auto grid_sync_ptr = workspace.sync.grid_sync_count.get_ptr(buffer);
+     const auto expert_count = workspace.metadata.worker_expert_count.get_ptr(buffer);
+@@ -239,7 +239,7 @@ void build_dispatch_metadata(__gm__ uint8_t* buffer, __gm__ const int64_t* topk_
+     }
+ }
+ 
+-template <const auto& workspace>
++template <const auto& workspace, uint32_t kNumCores>
+ __aicore__ __forceinline__ uint32_t wait_dispatch_metadata(__gm__ uint8_t* buffer, uint32_t rank_idx, uint32_t core_idx,
+                                                            __gm__ int32_t* cumulative_local_expert_recv_stats) {
+     constexpr auto& config = workspace.config;
+@@ -247,7 +247,7 @@ __aicore__ __forceinline__ uint32_t wait_dispatch_metadata(__gm__ uint8_t* buffe
+ 
+     // Wait for source counts and sum local M-blocks
+     uint32_t num_contributed_m_blocks = 0;
+-    for (uint32_t expert_idx = core_idx; expert_idx < config.num_experts / config.num_ranks; expert_idx += kNumAICores) {
++    for (uint32_t expert_idx = core_idx; expert_idx < config.num_experts / config.num_ranks; expert_idx += kNumCores) {
+         const auto count_ptr = workspace.metadata.expert_recv_count_sum.get_ptr(buffer, expert_idx);
+         uint32_t count;
+         wait_until([&]() __aicore__ {
+@@ -268,7 +268,7 @@ __aicore__ __forceinline__ uint32_t wait_dispatch_metadata(__gm__ uint8_t* buffe
+     asc_atomic_add(num_m_blocks_certificate, layout::kCountArrivalBit + num_contributed_m_blocks);
+     uint32_t num_total_m_blocks;
+     wait_until([&]() __aicore__ {
+-        return ((num_total_m_blocks = asc_load_dev(num_m_blocks_certificate)) & ~layout::kCountValueMask) == kNumAICores * layout::kCountArrivalBit;
++        return ((num_total_m_blocks = asc_load_dev(num_m_blocks_certificate)) & ~layout::kCountValueMask) == kNumCores * layout::kCountArrivalBit;
+     }, [&]() __aicore__ { print_local_timeout(rank_idx); });
+     asc_sync_data_barrier(DSB_DDR);
+     return num_total_m_blocks & layout::kCountValueMask;
+diff --git a/deep_gemm/include/deep_gemm/mega_moe.hpp b/deep_gemm/include/deep_gemm/mega_moe.hpp
+index 5299e05..48f425b 100644
+--- a/deep_gemm/include/deep_gemm/mega_moe.hpp
++++ b/deep_gemm/include/deep_gemm/mega_moe.hpp
+@@ -106,7 +106,7 @@ constexpr uint32_t kCombineDoneID = 4;
+ // CANN 9.2 forwards mode 12 but does not name write-through-share in its C API enum
+ constexpr auto kWriteThroughShare = static_cast<asc_store_l2_cache_mode>(12);
+ 
+-template <const auto& workspace>
++template <const auto& workspace, uint32_t kNumCores>
+ struct CombineReduceState {
+     static constexpr uint32_t kNumBitsPerWord = sizeof(uint32_t) * 8;
+     static constexpr uint32_t kUninitializedStage = ~0u;
+@@ -121,7 +121,7 @@ struct CombineReduceState {
+     uint64_t completed_blocks[workspace.config.num_ranks]{};
+ 
+     // One bit per owned token, strided by the AIV count
+-    uint32_t reduced_token_mask[ceil_div(workspace.config.num_max_tokens_per_rank, kNumAIVs * kNumBitsPerWord)]{};
++    uint32_t reduced_token_mask[ceil_div(workspace.config.num_max_tokens_per_rank, (2 * kNumCores) * kNumBitsPerWord)]{};
+ };
+ 
+ // Describe staged UB scratch without allocating memory
+@@ -136,9 +136,9 @@ __aicore__ constexpr auto make_reduce_buffer(uint32_t addr = 0) {
+ }
+ 
+ // True when all tokens are processed; each step issues one output chunk
+-template <const auto& workspace, bool kOverlapReduce>
++template <const auto& workspace, uint32_t kNumCores, bool kOverlapReduce>
+ __aicore__ inline bool advance_combine_reduce(__gm__ uint8_t* buffer, __gm__ bfloat16_t* output,
+-                                      uint32_t num_tokens, CombineReduceState<workspace>& state,
++                                      uint32_t num_tokens, CombineReduceState<workspace, kNumCores>& state,
+                                       const ub_ptr<bfloat16_t>& ub_reduce_inputs, uint32_t num_steps = ~0u) {
+     constexpr auto& config = workspace.config;
+     constexpr uint32_t kNumLinear2NBlocks = config.hidden / BLOCK_N;
+@@ -154,7 +154,7 @@ __aicore__ inline bool advance_combine_reduce(__gm__ uint8_t* buffer, __gm__ bfl
+     // Wait for all active shared Linear2 cores
+     if (kOverlapReduce and kHasSharedExperts and state.num_remaining_tokens > 0 and not state.shared_output_ready) {
+         state.shared_output_ready = comm::is_block_ready<workspace>(buffer, layout::kLinear2Ready, 0,
+-            min(ceil_div(num_tokens, BLOCK_M) * kNumLinear2NBlocks, kNumAICores));
++            min(ceil_div(num_tokens, BLOCK_M) * kNumLinear2NBlocks, kNumCores));
+         if (not state.shared_output_ready)
+             return false;
+     }
+@@ -162,9 +162,9 @@ __aicore__ inline bool advance_combine_reduce(__gm__ uint8_t* buffer, __gm__ bfl
+     while (state.num_remaining_tokens > 0) {
+         const uint32_t token_idx = state.token_idx;
+         const uint32_t next_token_idx = not kOverlapReduce ? token_idx + 1 :
+-            token_idx + kNumAIVs < num_tokens ? token_idx + kNumAIVs : token_idx % kNumAIVs;
+-        const uint32_t word_idx = token_idx / (kNumAIVs * state.kNumBitsPerWord);
+-        const uint32_t token_bit = 1u << (token_idx / kNumAIVs % state.kNumBitsPerWord);
++            token_idx + (2 * kNumCores) < num_tokens ? token_idx + (2 * kNumCores) : token_idx % (2 * kNumCores);
++        const uint32_t word_idx = token_idx / ((2 * kNumCores) * state.kNumBitsPerWord);
++        const uint32_t token_bit = 1u << (token_idx / (2 * kNumCores) % state.kNumBitsPerWord);
+ 
+         // Skip completed tokens
+         if (kOverlapReduce and (state.reduced_token_mask[word_idx] & token_bit)) {
+@@ -248,10 +248,10 @@ __aicore__ inline bool advance_combine_reduce(__gm__ uint8_t* buffer, __gm__ bfl
+     return true;
+ }
+ 
+-template <const auto& workspace, bool kOverlapReduce>
++template <const auto& workspace, uint32_t kNumCores, bool kOverlapReduce>
+ __aicore__ __forceinline__ void combine_reduce(__gm__ uint8_t* buffer, __gm__ bfloat16_t* output,
+                                               uint32_t num_tokens, uint32_t rank_idx, uint32_t aiv_idx,
+-                                              CombineReduceState<workspace>& reduce, const layout::SymBuffer<>& sym_buffer) {
++                                              CombineReduceState<workspace, kNumCores>& reduce, const layout::SymBuffer<>& sym_buffer) {
+     constexpr auto& config = workspace.config;
+ 
+     // Drain communication before reusing UB
+@@ -271,7 +271,7 @@ __aicore__ __forceinline__ void combine_reduce(__gm__ uint8_t* buffer, __gm__ bf
+     // After draining, both AIVs reuse UB from offset 0 for two reduce stages
+     constexpr auto ub_reduce_inputs = make_reduce_buffer<workspace>();
+     comm::wait_until([&]() __aicore__ {
+-        return advance_combine_reduce<workspace, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs);
++        return advance_combine_reduce<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs);
+     }, [&]() __aicore__ {
+         if (config.num_shared_experts > 0 and not reduce.shared_output_ready) {
+             comm::print_local_timeout(rank_idx);
+@@ -285,7 +285,7 @@ __aicore__ __forceinline__ void combine_reduce(__gm__ uint8_t* buffer, __gm__ bf
+ 
+     // Empty ranks also wait for peer writes before the next invocation reuses scratch
+     if constexpr (kOverlapReduce) {
+-        for (uint32_t peer_idx = aiv_idx; peer_idx < config.num_ranks; peer_idx += kNumAIVs) {
++        for (uint32_t peer_idx = aiv_idx; peer_idx < config.num_ranks; peer_idx += (2 * kNumCores)) {
+             const auto prefix_ptr = workspace.metadata.combine_ready_prefix.get_ptr(buffer, peer_idx);
+             comm::wait_until([&]() __aicore__ { return asc_load_dev(prefix_ptr) == ~uint64_t{0}; }, [&]() __aicore__ {
+                 comm::print_peer_timeout(rank_idx, aiv_idx, peer_idx, asc_load_dev(prefix_ptr), true);
+@@ -295,9 +295,9 @@ __aicore__ __forceinline__ void combine_reduce(__gm__ uint8_t* buffer, __gm__ bf
+ }
+ 
+ // AIV0: FP4 weights -> FP8 NZ -> L1B
+-template <const auto& workspace, bool kOverlapReduce>
++template <const auto& workspace, uint32_t kNumCores, bool kOverlapReduce>
+ __aicore__ inline void aiv0_weight_pipeline(__gm__ uint8_t* buffer, __gm__ bfloat16_t* output,
+-                                            uint32_t num_tokens, CombineReduceState<workspace>& reduce, uint32_t num_total_m_blocks,
++                                            uint32_t num_tokens, CombineReduceState<workspace, kNumCores>& reduce, uint32_t num_total_m_blocks,
+                                             const layout::Weights& weights, uint32_t core_idx) {
+     constexpr auto& config = workspace.config;
+     constexpr uint32_t kNumLinear1NBlocks = config.intermediate_hidden / (BLOCK_N / 2);
+@@ -330,7 +330,7 @@ __aicore__ inline void aiv0_weight_pipeline(__gm__ uint8_t* buffer, __gm__ bfloa
+     while (true) {
+         sched::BlockPhase block_phase;
+         // AIC handles shared weights; zero shared tokens skips those tasks
+-        const auto task_idx = sched::take_linear_task<workspace>(0, num_total_m_blocks, schedule, core_idx, block_phase);
++        const auto task_idx = sched::take_linear_task<workspace, kNumCores>(0, num_total_m_blocks, schedule, core_idx, block_phase);
+         if (block_phase == sched::BlockPhase::kNone)
+             break;
+ 
+@@ -388,7 +388,7 @@ __aicore__ inline void aiv0_weight_pipeline(__gm__ uint8_t* buffer, __gm__ bfloa
+ 
+                 // Reduce one chunk in unused UB
+                 if (kOverlapReduce and num_total_m_blocks > kNumRingBlocks and pool_block_idx + num_reduce_window_m_blocks >= num_total_m_blocks)
+-                    advance_combine_reduce<workspace, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs, 1);
++                    advance_combine_reduce<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs, 1);
+             }
+         };
+         if (valid_m <= 128)
+@@ -399,7 +399,7 @@ __aicore__ inline void aiv0_weight_pipeline(__gm__ uint8_t* buffer, __gm__ bfloa
+ }
+ 
+ // AIC: shared and routed GEMMs
+-template <const auto& workspace>
++template <const auto& workspace, uint32_t kNumCores>
+ __aicore__ inline void aic_gemm_pipeline(__gm__ uint8_t* buffer, uint32_t num_tokens, uint32_t rank_idx,
+                                          const layout::Weights& weights, uint32_t core_idx) {
+     constexpr auto& config = workspace.config;
+@@ -440,7 +440,7 @@ __aicore__ inline void aic_gemm_pipeline(__gm__ uint8_t* buffer, uint32_t num_to
+ 
+     while (true) {
+         sched::BlockPhase block_phase;
+-        const auto task_idx = sched::take_linear_task<workspace>(
++        const auto task_idx = sched::take_linear_task<workspace, kNumCores>(
+             num_tokens, num_total_m_blocks, schedule, core_idx, block_phase, metadata_ready);
+         if (block_phase == sched::BlockPhase::kNone) {
+             if (metadata_ready)
+@@ -537,7 +537,7 @@ __aicore__ inline void aic_gemm_pipeline(__gm__ uint8_t* buffer, uint32_t num_to
+                     comm::wait_for_block<workspace>(buffer, rank_idx,
+                         is_linear1 ? layout::kDispatched : layout::kLinear1Ready,
+                         (is_shared ? 0 : num_shared_m_blocks) + pool_block_idx,
+-                        is_linear1 ? kNumAICores : num_linear1_n_blocks);
++                        is_linear1 ? kNumCores : num_linear1_n_blocks);
+ 
+                 // Load activations and scales
+                 wait<PIPE_MTE1, PIPE_MTE2>(kL1AEmpty, l1a_stage_idx);
+@@ -607,7 +607,7 @@ __aicore__ inline void aic_gemm_pipeline(__gm__ uint8_t* buffer, uint32_t num_to
+                         // Reuse output rows after all sends complete
+                         if (block_phase == sched::BlockPhase::kLinear2 and n_mad_idx == 0 and pool_block_idx >= kNumRingBlocks)
+                             comm::wait_for_block<workspace>(buffer, rank_idx, layout::kCombineSent,
+-                                                            num_shared_m_blocks + pool_block_idx - kNumRingBlocks, kNumAICores);
++                                                            num_shared_m_blocks + pool_block_idx - kNumRingBlocks, kNumCores);
+ 
+                         // One epilogue credit covers BLOCK_N columns
+                         const uint32_t fix_step_m = is_linear1 ? STORE_BLOCK_M : valid_m;
+@@ -669,10 +669,10 @@ __aicore__ inline void aic_gemm_pipeline(__gm__ uint8_t* buffer, uint32_t num_to
+ }
+ 
+ // AIV1: epilogue, dispatch, and combine
+-template <const auto& workspace, bool kOverlapReduce>
++template <const auto& workspace, uint32_t kNumCores, bool kOverlapReduce>
+ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat16_t* output,
+                                           uint32_t num_tokens, uint32_t rank_idx,
+-                                          CombineReduceState<workspace>& reduce,
++                                          CombineReduceState<workspace, kNumCores>& reduce,
+                                           float activation_clamp, uint32_t core_idx, const layout::SymBuffer<>& sym_buffer) {
+     constexpr auto& config = workspace.config;
+     constexpr uint32_t kNumLinear1NBlocks = config.intermediate_hidden / (BLOCK_N / 2);
+@@ -799,7 +799,7 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+                 pull.src_rank_idx = 0;
+                 if (num_expert_tokens != 0) {
+                     pull.src_m_stride = next_coprime(ceil_div(num_expert_tokens, num_sources), num_expert_tokens) % num_expert_tokens;
+-                    pull.src_m_step = kNumAICores * pull.src_m_stride % num_expert_tokens;
++                    pull.src_m_step = kNumCores * pull.src_m_stride % num_expert_tokens;
+                 }
+             }
+             uint32_t expert_m_begin;
+@@ -811,8 +811,8 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+ 
+         for (uint32_t step_idx = 0; step_idx < kNumPullStages and pull.m_idx_in_block < pull.valid_m; ++ step_idx) {
+             const uint32_t m_idx_in_block = pull.m_idx_in_block;
+-            pull.m_idx_in_block += kNumAICores;
+-            const uint32_t stage_idx = m_idx_in_block / kNumAICores % kNumPullStages;
++            pull.m_idx_in_block += kNumCores;
++            const uint32_t stage_idx = m_idx_in_block / kNumCores % kNumPullStages;
+             const uint64_t pool_m_idx = static_cast<uint64_t>(pull.pool_block_idx) * BLOCK_M + m_idx_in_block;
+             const uint64_t ring_m_idx = layout::get_ring_m_idx<workspace>(pull.pool_block_idx, m_idx_in_block);
+             while (pull.src_m_idx >= ub_src_m_end.ptr()[pull.src_rank_idx])
+@@ -980,7 +980,7 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+         // Shared early reduce counts each active core once in slot 0
+         if (is_linear1)
+             publish_block_progress(layout::kLinear1Ready, (is_shared ? 0 : num_shared_m_blocks) + pool_block_idx, 1);
+-        else if (not is_shared or (kOverlapReduce and epi.task_idx + kNumAICores >= num_shared_m_blocks * kNumLinear2NBlocks))
++        else if (not is_shared or (kOverlapReduce and epi.task_idx + kNumCores >= num_shared_m_blocks * kNumLinear2NBlocks))
+             publish_block_progress(layout::kLinear2Ready, is_shared ? 0 : num_shared_m_blocks + pool_block_idx, 1);
+         epi.phase = sched::BlockPhase::kNone;
+         return true;
+@@ -999,7 +999,7 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+     // Send BF16 rows; return true when this step advances
+     const auto advance_combine_push = [&]() __aicore__ -> bool {
+         // Batch store waits to overlap remote writes with other work
+-        constexpr uint32_t kNumMBlocksPerWait = 32 * kNumAICores / BLOCK_M;
++        constexpr uint32_t kNumMBlocksPerWait = 32 * kNumCores / BLOCK_M;
+         if (push.pool_block_idx == num_total_m_blocks or (push.m_idx_in_block == core_idx and
+                 not comm::is_block_ready<workspace>(buffer, layout::kLinear2Ready,
+                                                     num_shared_m_blocks + push.pool_block_idx,
+@@ -1015,7 +1015,7 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+         // Send at most two rows before yielding
+         for (uint32_t step_idx = 0; step_idx < 2 and push.m_idx_in_block < push.valid_m; ++ step_idx) {
+             const uint32_t m_idx_in_block = push.m_idx_in_block;
+-            const uint32_t stage_idx = (m_idx_in_block / kNumAICores) % kNumPushStages;
++            const uint32_t stage_idx = (m_idx_in_block / kNumCores) % kNumPushStages;
+             const uint32_t combine_metadata = asc_load_dev(src_metadata_base + m_idx_in_block);
+             const uint32_t combine_m_idx = combine_metadata & 0x00ffffffu;
+             const auto src = src_block + m_idx_in_block * config.hidden;
+@@ -1034,7 +1034,7 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+             copy_ub_to_gm(dst, ub_push_token[stage_idx].ptr(), 1, config.hidden,
+                           config.hidden * sizeof(bfloat16_t), asc_store_l2_cache_mode::NOTALLOC_CLEAN);
+             notify<PIPE_MTE3, PIPE_MTE2>(kPushEmpty, stage_idx);
+-            push.m_idx_in_block += kNumAICores;
++            push.m_idx_in_block += kNumCores;
+         }
+ 
+         if (push.m_idx_in_block >= push.valid_m) {
+@@ -1064,13 +1064,13 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+         if (ready_prefix.finished or (num_total_m_blocks != 0 and pool_block_end <= ready_prefix.num_published_m_blocks))
+             return;
+         if (pool_block_end != 0 and not comm::is_block_ready<workspace>(
+-                buffer, layout::kCombineSent, num_shared_m_blocks + pool_block_end - 1, kNumAICores))
++                buffer, layout::kCombineSent, num_shared_m_blocks + pool_block_end - 1, kNumCores))
+             return;
+ 
+         ready_prefix.num_published_m_blocks = pool_block_end;
+         ready_prefix.finished = pool_block_end == num_total_m_blocks;
+         const uint64_t prefix = ready_prefix.finished ? ~uint64_t{0} : pool_block_end;
+-        for (uint32_t src_rank_idx = core_idx; src_rank_idx < config.num_ranks; src_rank_idx += kNumAICores) {
++        for (uint32_t src_rank_idx = core_idx; src_rank_idx < config.num_ranks; src_rank_idx += kNumCores) {
+             asc_sync_data_barrier(DSB_DDR);
+             asc_store_dev(sym_buffer.map(workspace.metadata.combine_ready_prefix.get_ptr(buffer, rank_idx), src_rank_idx), prefix);
+         }
+@@ -1085,12 +1085,12 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+         if (reduce_window_open) {
+             publish_combine_prefix();
+             if (num_total_m_blocks > kNumRingBlocks)
+-                advance_combine_reduce<workspace, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs, 2);
++                advance_combine_reduce<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, reduce, ub_reduce_inputs, 2);
+         }
+ 
+         // Fetch the next epilogue task
+         if (epi.phase == sched::BlockPhase::kNone)
+-            epi.task_idx = sched::take_linear_task<workspace>(
++            epi.task_idx = sched::take_linear_task<workspace, kNumCores>(
+                 num_tokens, num_total_m_blocks, epi.schedule, core_idx, epi.phase, metadata_ready);
+ 
+         // Poll metadata arrival
+@@ -1123,7 +1123,8 @@ __aicore__ inline void aiv1_epilogue_comm(__gm__ uint8_t* buffer, __gm__ bfloat1
+ }
+ 
+ template <uint32_t kNumRanks, uint32_t kNumExperts, uint32_t kNumSharedExperts,
+-          uint32_t kNumMaxTokensPerRank, uint32_t kNumTopk, uint32_t kHidden, uint32_t kIntermediateHidden>
++          uint32_t kNumMaxTokensPerRank, uint32_t kNumTopk, uint32_t kHidden, uint32_t kIntermediateHidden,
++          uint32_t kNumCores>
+ __global__ __mix__(1, 2) void mega_moe_impl(__gm__ bfloat16_t* output, __gm__ int32_t* cumulative_local_expert_recv_stats,
+                                             __gm__ const uint8_t* l1_weights, __gm__ const int16_t* l1_weights_sf,
+                                             __gm__ const uint8_t* l2_weights, __gm__ const int16_t* l2_weights_sf,
+@@ -1159,7 +1160,7 @@ __global__ __mix__(1, 2) void mega_moe_impl(__gm__ bfloat16_t* output, __gm__ in
+ 
+     // AIC: GEMMs, then wait for both AIVs
+     if ASCEND_IS_AIC {
+-        aic_gemm_pipeline<workspace>(buffer, num_tokens, rank_idx, weights, core_idx);
++        aic_gemm_pipeline<workspace, kNumCores>(buffer, num_tokens, rank_idx, weights, core_idx);
+         asc_sync_block_wait(PIPE_S, kCombineDoneID);
+         return;
+     }
+@@ -1169,14 +1170,14 @@ __global__ __mix__(1, 2) void mega_moe_impl(__gm__ bfloat16_t* output, __gm__ in
+     const uint32_t aiv_idx = 2 * core_idx + subblock_idx;
+ 
+     // Overlap mode revisits round-robin tokens; the final-only path uses contiguous ranges
+-    const uint32_t first_token_idx = kOverlapReduce ? aiv_idx : min(aiv_idx * ceil_div(num_tokens, kNumAIVs), num_tokens);
++    const uint32_t first_token_idx = kOverlapReduce ? aiv_idx : min(aiv_idx * ceil_div(num_tokens, (2 * kNumCores)), num_tokens);
+     const uint32_t num_reduce_tokens = kOverlapReduce ?
+-        (num_tokens > aiv_idx ? ceil_div(num_tokens - aiv_idx, kNumAIVs) : 0) :
+-        min(ceil_div(num_tokens, kNumAIVs), num_tokens - first_token_idx);
+-    CombineReduceState<workspace> reduce{.token_idx = first_token_idx, .num_remaining_tokens = num_reduce_tokens};
++        (num_tokens > aiv_idx ? ceil_div(num_tokens - aiv_idx, (2 * kNumCores)) : 0) :
++        min(ceil_div(num_tokens, (2 * kNumCores)), num_tokens - first_token_idx);
++    CombineReduceState<workspace, kNumCores> reduce{.token_idx = first_token_idx, .num_remaining_tokens = num_reduce_tokens};
+ 
+     // Clear counts before metadata publication
+-    for (uint32_t expert_idx = aiv_idx; expert_idx < kNumExpertsPerRank; expert_idx += kNumAIVs)
++    for (uint32_t expert_idx = aiv_idx; expert_idx < kNumExpertsPerRank; expert_idx += (2 * kNumCores))
+         asc_store_dev(workspace.metadata.expert_recv_count_sum.get_ptr(buffer, expert_idx), uint32_t{0});
+     if (aiv_idx == 0)
+         asc_store_dev(num_m_blocks_certificate, uint32_t{0});
+@@ -1186,33 +1187,33 @@ __global__ __mix__(1, 2) void mega_moe_impl(__gm__ bfloat16_t* output, __gm__ in
+ 
+     // AIV0: metadata and routed weights
+     if (subblock_idx == 0) {
+-        const uint32_t num_metadata_workers = min(max(ceil_div(num_tokens * config.num_topk, layout::kNumDispatchThreads), 1u), kNumAICores);
++        const uint32_t num_metadata_workers = min(max(ceil_div(num_tokens * config.num_topk, layout::kNumDispatchThreads), 1u), kNumCores);
+         if (core_idx < num_metadata_workers) {
+             // SIMT reads UB offsets; metadata owns this scratch until the VF completes
+             __ubuf__ int64_t offsets[kNumRanks];
+             for (uint32_t i = 0; i < kNumRanks; ++ i)
+                 offsets[i] = sym_buffer.offsets[i];
+             asc_sync_data_barrier(DSB_UB);
+-            asc_vf_call<comm::build_dispatch_metadata<workspace, kOverlapReduce>>(
++            asc_vf_call<comm::build_dispatch_metadata<workspace, kNumCores, kOverlapReduce>>(
+                 dim3(layout::kNumDispatchThreads, 1, 1),
+                 buffer, topk_idx, num_tokens, rank_idx, core_idx, num_metadata_workers, offsets);
+             notify<PIPE_V, PIPE_S>(kMetadataDone);
+             wait<PIPE_V, PIPE_S>(kMetadataDone);
+         }
+ 
+-        const uint32_t num_total_m_blocks = comm::wait_dispatch_metadata<workspace>(buffer, rank_idx, core_idx, cumulative_local_expert_recv_stats);
++        const uint32_t num_total_m_blocks = comm::wait_dispatch_metadata<workspace, kNumCores>(buffer, rank_idx, core_idx, cumulative_local_expert_recv_stats);
+ 
+         // Notify AIV1 via GM and AIC via event
+         asc_store_dev(workspace.progress.metadata_ready.get_ptr(buffer, core_idx), uint8_t{1});
+         notify_intra_block<PIPE_S, 0>(kMetadataFull);
+ 
+-        aiv0_weight_pipeline<workspace, kOverlapReduce>(buffer, output, num_tokens, reduce, num_total_m_blocks, weights, core_idx);
++        aiv0_weight_pipeline<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, reduce, num_total_m_blocks, weights, core_idx);
+     } else {
+         // AIV1: epilogue and communication
+-        aiv1_epilogue_comm<workspace, kOverlapReduce>(buffer, output, num_tokens, rank_idx, reduce, activation_clamp, core_idx, sym_buffer);
++        aiv1_epilogue_comm<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, rank_idx, reduce, activation_clamp, core_idx, sym_buffer);
+     }
+ 
+-    combine_reduce<workspace, kOverlapReduce>(buffer, output, num_tokens, rank_idx, aiv_idx, reduce, sym_buffer);
++    combine_reduce<workspace, kNumCores, kOverlapReduce>(buffer, output, num_tokens, rank_idx, aiv_idx, reduce, sym_buffer);
+ 
+     // Notify AIC after final output stores
+     asc_sync_block_arrive(PIPE_MTE3, kCombineDoneID);
+diff --git a/deep_gemm/include/deep_gemm/scheduler/mega_moe.hpp b/deep_gemm/include/deep_gemm/scheduler/mega_moe.hpp
+index 125ef19..0e688ed 100644
+--- a/deep_gemm/include/deep_gemm/scheduler/mega_moe.hpp
++++ b/deep_gemm/include/deep_gemm/scheduler/mega_moe.hpp
+@@ -55,7 +55,7 @@ struct ExpertCursor {
+ 
+ // Replay the same routed task order on AIC and AIVs
+ // With kNone, metadata_ready distinguishes a pending schedule from an exhausted one
+-template <const auto& workspace>
++template <const auto& workspace, uint32_t kNumCores>
+ __aicore__ inline uint32_t take_linear_task(uint32_t num_shared_tokens, uint32_t num_total_m_blocks,
+                                             LinearTaskState& state, uint32_t core_idx,
+                                             BlockPhase& block_phase, bool metadata_ready = true) {
+@@ -77,7 +77,7 @@ __aicore__ inline uint32_t take_linear_task(uint32_t num_shared_tokens, uint32_t
+ 
+             // Advance past waves with no task for this core
+             const uint32_t task_idx = task_base + core_idx;
+-            task_base += kNumAICores;
++            task_base += kNumCores;
+             if (task_idx < num_tasks) {
+                 block_phase = layer_idx == 0 ? BlockPhase::kSharedLinear1 : BlockPhase::kSharedLinear2;
+                 return task_idx;
+@@ -98,15 +98,15 @@ __aicore__ inline uint32_t take_linear_task(uint32_t num_shared_tokens, uint32_t
+         bool is_linear1 = state.l2_task_base >= num_routed_tasks[1];
+         if (not is_linear1 and state.l1_task_base < num_routed_tasks[0]) {
+             const uint32_t required_linear1_task_end =
+-                ceil_div(min(state.l2_task_base + kNumAICores, num_routed_tasks[1]), kNumLinear2NBlocks) *
++                ceil_div(min(state.l2_task_base + kNumCores, num_routed_tasks[1]), kNumLinear2NBlocks) *
+                 kNumLinear1NBlocks;
+-            is_linear1 = state.l1_task_base < required_linear1_task_end + kNumAICores;
++            is_linear1 = state.l1_task_base < required_linear1_task_end + kNumCores;
+         }
+ 
+         const uint32_t layer_idx = is_linear1 ? 0 : 1;
+         auto& task_base = is_linear1 ? state.l1_task_base : state.l2_task_base;
+         const uint32_t task_idx = task_base + core_idx;
+-        task_base += kNumAICores;
++        task_base += kNumCores;
+         if (task_idx < num_routed_tasks[layer_idx]) {
+             block_phase = is_linear1 ? BlockPhase::kLinear1 : BlockPhase::kLinear2;
+             return task_idx;
+diff --git a/deep_gemm/include/deep_gemm/transform_sf.hpp b/deep_gemm/include/deep_gemm/transform_sf.hpp
+index fbd2e5e..bb2f9a0 100644
+--- a/deep_gemm/include/deep_gemm/transform_sf.hpp
++++ b/deep_gemm/include/deep_gemm/transform_sf.hpp
+@@ -5,6 +5,7 @@
+ 
+ #include <deep_gemm/ascend.hpp>
+ #include <c_api/asc_simd.h>
++#include <utils/debug/asc_assert.h>  // CANN 9.2.1: ascendc_assert is no longer included implicitly
+ 
+ using namespace __cce_simd;
+ 

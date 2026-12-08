@@ -1,0 +1,17 @@
+--- /home/mch/dev/handoff-patches/_config.py.orig	2026-10-31 23:32:30.695739577 +0800
++++ /home/mch/dev/DeepInfer/examples/_config.py	2026-11-01 12:20:14.114280206 +0800
+@@ -107,6 +107,14 @@
+ 
+     import torch
+ 
++    # The 950 ops package is now installed, so the native aclnn path works. The
++    # ACL compatibility shim is only needed on hosts without those ops; keep it
++    # off by default and allow opting in for debugging.
++    if os.environ.get("DEEPINFER_ACL_COMPAT", "0") == "1":
++        from deepinfer.npu_torch_compat import install_acl_compat
++
++        install_acl_compat()
++
+     from deepinfer.entrypoints.llm import LLM
+ 
+     with torch.profiler.profile() if profile_init else nullcontext():

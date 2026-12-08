@@ -1,0 +1,1795 @@
+{
+ "schema": "deepseek-v41f-ascend/1",
+ "generated_at": "2026-11-06 00:43:29 +0800",
+ "project": "DeepSeek-V4.1-Flash EP7 fallback inference on 7x Ascend 950PR (PCIe, no UB), graph-safe",
+ "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
+ "adopted_env": {
+  "DEEPINFER_PCIE_FALLBACK": "1",
+  "DEEPINFER_PCIE_ENGRAM": "1",
+  "DEEPINFER_PCIE_EP": "1",
+  "DEEPINFER_PCIE_EP_STATIC": "1",
+  "DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE": "1",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_MODE": "stat",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA": "6",
+  "DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN": "16",
+  "DEEPINFER_PCIE_EP_STATIC_LEAN_CAST": "1",
+  "DEEPINFER_PCIE_EP_STATIC_NOZERO": "0",
+  "DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH": "1",
+  "DEEPINFER_DISABLE_SYNC_GUARD": "1",
+  "DEEPINFER_USE_NEXTN_DECODE": "0",
+  "DEEPINFER_INDEX_ATTN_MEMORY_LIMIT": "16777216"
+ },
+ "patches": {
+  "deepinfer_base_commit": "553741557a57df44a46fb3ab72b6aafeaf945337",
+  "apply_order": [
+   "pcie-fallback.patch",
+   "pcie-epbuffer-static.patch",
+   "pcie-engram-graphsafe.patch",
+   "model-runner-lazy-graph.patch",
+   "graphsafe-bench-scripts.patch"
+  ],
+  "patches": [
+   {
+    "name": "pcie-fallback.patch",
+    "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
+    "bytes": 32112,
+    "files": [
+     {
+      "path": "deepinfer/model_executor/models/v4_modules/mlp.py",
+      "status": "M",
+      "sha256": "c6c9ccdb3fa1d4998329a19eb071d819b7313631c949284f9143b3c4d135d91b"
+     },
+     {
+      "path": "deepinfer/environ.py",
+      "status": "M",
+      "sha256": "8b30130d82bb4bdc420766c29fbb7b1e4623006c224482a08ed24c8b5c4ba8f4"
+     },
+     {
+      "path": "deepinfer/model_executor/parallel_utils/userbuffer.py",
+      "status": "M",
+      "sha256": "ad9a1fac7c1c7b3e33450a251f88eff10a59bfe5e1e9aff50113f93e8583ab03"
+     },
+     {
+      "path": "deepinfer/hugging_face/weights.py",
+      "status": "M",
+      "sha256": "2a831aa845d3acfa776e5f365075a934007499e66b46e1e7c0f7c8e6c2ab69b7"
+     },
+     {
+      "path": "examples/_config.py",
+      "status": "M",
+      "sha256": "acaf6b9f6d6cd8d7dd1dffc3a182f037a895ee0112f7c3115b6c3e5a9f073036"
+     },
+     {
+      "path": "deepinfer/npu_memcpy.py",
+      "status": "A",
+      "sha256": "ff9afcc520fc6f4d1c29fa8316df607e34da01597a79a38b09d025af1d1d6162"
+     },
+     {
+      "path": "deepinfer/npu_torch_compat.py",
+      "status": "A",
+      "sha256": "c5bf3db2ff13603c31c57dce428fd8f33fa4d19e4107f4cc248c6b5fe1d08cd8"
+     }
+    ]
+   },
+   {
+    "name": "pcie-epbuffer-static.patch",
+    "sha256": "a932355027b871695825f775ab22d6b256e329e92c43dabafe2c51237fcac87d",
+    "bytes": 44351,
+    "files": [
+     {
+      "path": "deepinfer/pcie_ep.py",
+      "status": "A",
+      "sha256": "3a2004874fefe5c7f889bc54788583e5d9e301cd0bf64dd3e9e565059b9b678b"
+     },
+     {
+      "path": "deepinfer/pcie_ep_static.py",
+      "status": "A",
+      "sha256": "5058d409ea52688c636963de5ea99f604c184a91fff4cac2d306bdd9dcaf5c1f"
+     }
+    ]
+   },
+   {
+    "name": "pcie-engram-graphsafe.patch",
+    "sha256": "132e28e220aa28fade37865626bd03ffd9d0ba05b1dd6be5306bd2dc304953df",
+    "bytes": 41554,
+    "files": [
+     {
+      "path": "deepinfer/pcie_engram.py",
+      "status": "A",
+      "sha256": "a0254a986893bbc03ed9cb6071202889f55e3302e18bac42790fb861db717eb7"
+     },
+     {
+      "path": "deepinfer/model_executor/models/v4_modules/engram.py",
+      "status": "M",
+      "sha256": "1b6485556a134d1a14bc9e60e14fae2c375dc50c795a420ba3b7897e1445e97a"
+     },
+     {
+      "path": "deepinfer/model_executor/models/deepseek.py",
+      "status": "M",
+      "sha256": "f8778ec4b4c6e7477f7f5ec875f7f9b4b4e71e7c9d9c7914a6604841bec95b75"
+     }
+    ]
+   },
+   {
+    "name": "model-runner-lazy-graph.patch",
+    "sha256": "5887b9a94e53bbdff3eb70039bd884bb34f7b23f9a17fbf4ab071717faa5bcf7",
+    "bytes": 2745,
+    "files": [
+     {
+      "path": "deepinfer/worker/model_runner.py",
+      "status": "M",
+      "sha256": "ab3807a741ac74ba2122b33f1f7ab17c936aa59757146de952a217b118c5c048"
+     }
+    ]
+   },
+   {
+    "name": "graphsafe-bench-scripts.patch",
+    "sha256": "2a5604395d5d8f55094b09646cac02405ecc309d9ceebc9ee7407b6c08fca8d6",
+    "bytes": 86071,
+    "files": [
+     {
+      "path": "examples/experiments_pcie_metrics.py",
+      "status": "A",
+      "sha256": "dca03b01950d4d44e9e39939ed897df7eb1cc34928ed35c430a05f4eff295bc8"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_parity.py",
+      "status": "A",
+      "sha256": "9eed2f859d6fd2812ebc7eeff4e5cb48b164a8e2eeefa130d9024b399ed446fc"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_e2e.py",
+      "status": "A",
+      "sha256": "38a3c67814df643a7abc617e297acb73688ec162fed28e06f3d5a5771a735086"
+     },
+     {
+      "path": "examples/experiments_pcie_engram_twopass.py",
+      "status": "A",
+      "sha256": "c30f586294d2dec747f778b8fb1faed3e1588202f075b4d4eab004285bf1f876"
+     },
+     {
+      "path": "examples/experiments_engine_overhead_probe.py",
+      "status": "A",
+      "sha256": "de54df2ea80f7163731d1dd36a117bc46783f616d89219e828fd09bdfdb0c58e"
+     },
+     {
+      "path": "examples/experiments_pcie_static_parity.py",
+      "status": "A",
+      "sha256": "a27bf21fd1899b83c477f572ebd83f567b1bc230366a5ad09aa444a614be2c2c"
+     },
+     {
+      "path": "examples/experiments_pcie_static_e2e.py",
+      "status": "A",
+      "sha256": "22427f8c0ae8c3d6ea3bd975463851b64e8872d9484c5e58979b5529b2be75e5"
+     }
+    ]
+   }
+  ],
+  "note": "按 apply_order 顺序 git apply -p1；随后见 deploy/docs/GRAPHSAFE.md 的环境变量与验收。"
+ },
+ "verification": {
+  "apply_order": [
+   "pcie-fallback.patch",
+   "pcie-epbuffer-static.patch",
+   "pcie-engram-graphsafe.patch",
+   "model-runner-lazy-graph.patch",
+   "graphsafe-bench-scripts.patch"
+  ],
+  "byte_identical": "PASS",
+  "byte_identical_files": 20,
+  "byte_mismatch": [],
+  "reverse_apply_clean": "PASS",
+  "reverse_leftover": []
+ },
+ "benchmarks": [
+  {
+   "path": "benchmarks/metrics_graph_real.json",
+   "sha256": "1bd41e9f862c3112f9b3efedbbc2e6832b93c685932cecc88c537803d8d8e254"
+  },
+  {
+   "path": "benchmarks/metrics_eager_static_real.json",
+   "sha256": "2c8c189bd71e281337219354b47db254af6ab78e3d713289a0ac98e1a1c6177f"
+  },
+  {
+   "path": "benchmarks/metrics_graph_eplb1_n16.json",
+   "sha256": "bfe0aaa95582400443c0f86bf66e3a6ea8bd86e3b914e8049a9ee93215913294"
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep.json",
+   "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd"
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
+   "sha256": "db13f645b3ee86952b2b8a17c19c0592373f0a307d418bcec25031a12d2d3eee"
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
+   "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_report.json",
+   "sha256": "9415026084754ed63c4e21ad18878301aff0892bc87eb3e55165b05ebf5a66d9"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_after.json",
+   "sha256": "2a26cc283e21fcd0cae169f4038b4acdd43b5280878689285bf8bca1d494e416"
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_before.json",
+   "sha256": "e5e98445b71f10cf4e5c5cc797f4bb794f971d106cf2cb2340fd1b84de55abeb"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-results.md",
+   "sha256": "5b1b09ad1efe4a3152f7adb19ff38cf60bd01ce2512ea8fe538ff1cfc05c4a3d"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-install-state.md",
+   "sha256": "720d735c0b56edb61410394751bf6e7d5f9da47e8a42082b9ede0f61de9dc5aa"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round2.md",
+   "sha256": "ae755237230f9e4d9effce46a17dd6faf633f19aaa0444e7b465ed108e955eca"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-first-cause.md",
+   "sha256": "8a6b0524eea240455186c82b605a23cb6c470f68ba0cbe1c1b34f9ffb03eeec9"
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
+   "sha256": "d8d2806c5b94c36563282608e5f423467773df485cb5f8ba7bb75db9fdea526e"
+  },
+  {
+   "path": "benchmarks/static-opt/AB_DECISION.json",
+   "sha256": "13e84bfdf762e75ad6c049718ed66ba901923b018c055b9cd40889327fb5f124"
+  }
+ ],
+ "files": [
+  {
+   "path": ".gitignore",
+   "sha256": "2b111ff530ce4d2df32939157019ff2a31fe4128d23d7af83c4c5668940808d2",
+   "bytes": 349
+  },
+  {
+   "path": "ADOPTED_ENV.md",
+   "sha256": "4b84f9ed0f0167123206221829b58ef80734049de3fe42e9c85cbc6a87004499",
+   "bytes": 3012
+  },
+  {
+   "path": "BASE_COMMIT.txt",
+   "sha256": "69b4c87ebb239a5c5df2a887ca7331c178a86723690cef8e710ce376c1dfd6cc",
+   "bytes": 41
+  },
+  {
+   "path": "CORRECTION-20261103-capacity-overflow.md",
+   "sha256": "417d905c17da83c069399d68ed2e7f55c7aa4fe07afbdf1240e0d53e8fd316d5",
+   "bytes": 5015
+  },
+  {
+   "path": "CORRECTION-20261104-v13-capacity-overflow.md",
+   "sha256": "19d314ac3cd0906d37233efe612004f95d2f4621c68ea535f7f572760695e427",
+   "bytes": 3461
+  },
+  {
+   "path": "LICENSE-NOTES.md",
+   "sha256": "ff7713e839bbaddf4d8d8464bc48052f608daaa8a1ac5dbb60d2105e63149897",
+   "bytes": 792
+  },
+  {
+   "path": "README.md",
+   "sha256": "cfafe6f11912c417d04123dc8590d1262dc78e1e958c8f67e713483ab7a54940",
+   "bytes": 13146
+  },
+  {
+   "path": "deploy/README.md",
+   "sha256": "2fd3297eb12b1faad676bf44e99924e8ddf5dbccc04f124786b9fe8551569e37",
+   "bytes": 946
+  },
+  {
+   "path": "deploy/scripts/experiments_engine_overhead_probe.py",
+   "sha256": "de54df2ea80f7163731d1dd36a117bc46783f616d89219e828fd09bdfdb0c58e",
+   "bytes": 4750
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_aggbench.py",
+   "sha256": "da75c82c304af06ae5c0dd01f2856f26df8f161adec9b505fe7390f209a24231",
+   "bytes": 3596
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_bench.py",
+   "sha256": "aa9f2f68e85ea239f46f4923e0f5b161c7e68876e1749c35da07a55a03299626",
+   "bytes": 4338
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_e2e.py",
+   "sha256": "38a3c67814df643a7abc617e297acb73688ec162fed28e06f3d5a5771a735086",
+   "bytes": 8193
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_parity.py",
+   "sha256": "9eed2f859d6fd2812ebc7eeff4e5cb48b164a8e2eeefa130d9024b399ed446fc",
+   "bytes": 25929
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_engram_twopass.py",
+   "sha256": "c30f586294d2dec747f778b8fb1faed3e1588202f075b4d4eab004285bf1f876",
+   "bytes": 7940
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_metrics.py",
+   "sha256": "dca03b01950d4d44e9e39939ed897df7eb1cc34928ed35c430a05f4eff295bc8",
+   "bytes": 10367
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_profile.py",
+   "sha256": "f00294819f2dbdcf957d9a931217aac105a01bed7911170aa6a4824dbd47641a",
+   "bytes": 3507
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_smoke.py",
+   "sha256": "a9052530dff17d5cf93660311000bb486576311d65cb4797592abb4532c61a4e",
+   "bytes": 2696
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_static_e2e.py",
+   "sha256": "22427f8c0ae8c3d6ea3bd975463851b64e8872d9484c5e58979b5529b2be75e5",
+   "bytes": 4583
+  },
+  {
+   "path": "deploy/scripts/experiments_pcie_static_parity.py",
+   "sha256": "a27bf21fd1899b83c477f572ebd83f567b1bc230366a5ad09aa444a614be2c2c",
+   "bytes": 20968
+  },
+  {
+   "path": "deploy/scripts/pcie-fallback-selftest.py",
+   "sha256": "d3cf3f132656e21f111d9e9e8fa046e11b2a684fd5eda42935375ecdc9a3c3a0",
+   "bytes": 16736
+  },
+  {
+   "path": "deploy/scripts/render_results.py",
+   "sha256": "331753ef782f7cdce78d1814ae33d0b63b64c9e7cece8136b7add4ecc150ae9d",
+   "bytes": 17869
+  },
+  {
+   "path": "deploy/scripts/restore_verify.py",
+   "sha256": "cae6b7ced0240152d29fc49774e68f924f503ab73f08ebf39d717762a5e8cfb4",
+   "bytes": 11081
+  },
+  {
+   "path": "deploy/scripts/run-engram-e2e-seeded.sh",
+   "sha256": "86e30029d8bc67b96e4be766810ecb9383ba165bf0df7943c9f3e771cf71b03e",
+   "bytes": 4128
+  },
+  {
+   "path": "deploy/scripts/run-engram-twopass.sh",
+   "sha256": "aa2b7b56f8f5e7697077321d3bfd2eefc554ed4ecd930662bd16a5c8923a3d08",
+   "bytes": 2283
+  },
+  {
+   "path": "deploy/scripts/run-graphsafe-final-batch.sh",
+   "sha256": "63c2d91cbf43eedf1c0f08fabc4fe480541a32020421750ffc59848cfa136b66",
+   "bytes": 2256
+  },
+  {
+   "path": "deploy/scripts/run-graphsafe-metrics.sh",
+   "sha256": "6228269a65a72b3c2f9a6976592ff3c925e76a808ff1dd74ac554b7e7a0d770c",
+   "bytes": 1465
+  },
+  {
+   "path": "deploy/scripts/run-smoke.py",
+   "sha256": "3e2884ea25b202c9eea2cbfee3307362efa9680d0791b2659c185ce110d12606",
+   "bytes": 1646
+  },
+  {
+   "path": "deploy/scripts/update_v13_benchmarks.py",
+   "sha256": "15bc02c2726ae6193f5b1294b294d94480e42fb26443adbeaae64e2e602a3289",
+   "bytes": 7598
+  },
+  {
+   "path": "deploy/scripts/verify-env.py",
+   "sha256": "c03fc3bc60de92c78963bc9b071f1fda66a015d13d75b9be79b79684683ce3e8",
+   "bytes": 1561
+  },
+  {
+   "path": "deploy/scripts/verify-hccl.py",
+   "sha256": "337f9cfe57bb99d37ca2472130338d6ec9b5ae96d644c1b8f96958da57172b6d",
+   "bytes": 2113
+  },
+  {
+   "path": "deploy/scripts/verify-model.py",
+   "sha256": "e53c648ab74101e4d8677a28b09330d3f5bbcf5bd2f3233da8ad5c48a9cef66c",
+   "bytes": 2457
+  },
+  {
+   "path": "deploy/docs/DEPLOY.md",
+   "sha256": "fa0646385cbf2f5964b7a4b6a63e68fd5e1a97ee206e0aed0ba79901ea5a3d7a",
+   "bytes": 5070
+  },
+  {
+   "path": "deploy/docs/GRAPHSAFE.md",
+   "sha256": "20c8592660eaa3fd0aff97cab9d3af8fd9a5286445a3683f06cd596d2dfcb254",
+   "bytes": 4415
+  },
+  {
+   "path": "deploy/docs/MEGAMOE_PCIE_STATUS.md",
+   "sha256": "5a31ae13c1ea795866ce02e1847e2c2cac60c83caf7563089ca636732bfc7cbb",
+   "bytes": 8078
+  },
+  {
+   "path": "deploy/docs/RESULTS.md",
+   "sha256": "a516a8905971391c5be33a085eab6020475b2425be413717fe8ec81bf40979b6",
+   "bytes": 8826
+  },
+  {
+   "path": "deploy/docs/RESULTS_SUMMARY.md",
+   "sha256": "0d1d63d596897d23c4afcdc4179900a31c9f1188b2f2e63cfe60ffd5418906e8",
+   "bytes": 9179
+  },
+  {
+   "path": "deploy/docs/RUNBOOK_FIX_ASCEND_STACK.md",
+   "sha256": "96405223afffbbd03c75af5ec03f2d31f4c6daa1023a09efe4869103db8470ef",
+   "bytes": 9668
+  },
+  {
+   "path": "deploy/docs/V13_STATIC_EP_SAFE.md",
+   "sha256": "600ab737bedf1952c55040737db340f2053367a1b63272c8326823ab19c456d1",
+   "bytes": 2538
+  },
+  {
+   "path": "deploy/docs/V13_UPDATE_CHECKLIST.md",
+   "sha256": "b08ddebacad127a4b746870cb2b27b3d86d27bec1a335769f6ad9c5e47910b0f",
+   "bytes": 3224
+  },
+  {
+   "path": "deploy/tools/compile_check_28core.py",
+   "sha256": "2339d022a6946691d09ebe097392ecace7e10004159deea1afc841effc432107",
+   "bytes": 5312
+  },
+  {
+   "path": "deploy/tools/download_model.py",
+   "sha256": "4e1aef08b71a0376c61317d6e589e474fb3bcd1005f64fcd26fa0fb0aa7161fc",
+   "bytes": 2952
+  },
+  {
+   "path": "deploy/patches/MANIFEST.json",
+   "sha256": "973df7de4348c05183664b802ff2d4d8b4805d67f55c30932004a7828749c23a",
+   "bytes": 4574
+  },
+  {
+   "path": "deploy/patches/_config.py.diff",
+   "sha256": "c49af69ce13353f4655ce5b3418452fa5f1d879210bbb2274a69e0e599388828",
+   "bytes": 713
+  },
+  {
+   "path": "deploy/patches/_config.py.orig",
+   "sha256": "a671d83fa5becac257722e67facec2f33743a1263e0b2e6355dcdb00984f4f42",
+   "bytes": 5272
+  },
+  {
+   "path": "deploy/patches/bisheng-wrapper.sh",
+   "sha256": "f2f7fa676770876a2453ef6e7685839e388469d3da54ba706f34a346bd438e66",
+   "bytes": 423
+  },
+  {
+   "path": "deploy/patches/cxx-dispatch.sh",
+   "sha256": "44677f8b5189dcc459dc0847e2e23119d9b0815623d0311fcf940cd20e02c21c",
+   "bytes": 1644
+  },
+  {
+   "path": "deploy/patches/deepselect.patch",
+   "sha256": "1757d5cd888fe1643f8d49ad1ff6779f6df5d58c4aa71951c39d09afd9c70c7d",
+   "bytes": 1474
+  },
+  {
+   "path": "deploy/patches/flashmla.patch",
+   "sha256": "e04e079d0c96cab6b27b4a43cc620e8f7d2eefd7f47469a9852c0cee341a7882",
+   "bytes": 597
+  },
+  {
+   "path": "deploy/patches/graphsafe-bench-scripts.patch",
+   "sha256": "2a5604395d5d8f55094b09646cac02405ecc309d9ceebc9ee7407b6c08fca8d6",
+   "bytes": 86071
+  },
+  {
+   "path": "deploy/patches/model-runner-lazy-graph.patch",
+   "sha256": "5887b9a94e53bbdff3eb70039bd884bb34f7b23f9a17fbf4ab071717faa5bcf7",
+   "bytes": 2745
+  },
+  {
+   "path": "deploy/patches/npu_memcpy.py",
+   "sha256": "ff9afcc520fc6f4d1c29fa8316df607e34da01597a79a38b09d025af1d1d6162",
+   "bytes": 6212
+  },
+  {
+   "path": "deploy/patches/npu_torch_compat.py",
+   "sha256": "c5bf3db2ff13603c31c57dce428fd8f33fa4d19e4107f4cc248c6b5fe1d08cd8",
+   "bytes": 9994
+  },
+  {
+   "path": "deploy/patches/pcie-engram-graphsafe.patch",
+   "sha256": "132e28e220aa28fade37865626bd03ffd9d0ba05b1dd6be5306bd2dc304953df",
+   "bytes": 41554
+  },
+  {
+   "path": "deploy/patches/pcie-epbuffer-static.patch",
+   "sha256": "a932355027b871695825f775ab22d6b256e329e92c43dabafe2c51237fcac87d",
+   "bytes": 44351
+  },
+  {
+   "path": "deploy/patches/pcie-fallback.patch",
+   "sha256": "f2e27c26e1bcfdda3d8b78af5e44330ef5489fb2eef895e19366c00949a91891",
+   "bytes": 32112
+  },
+  {
+   "path": "deploy/patches/v13-static-ep-safe.patch",
+   "sha256": "615bf604f8771255e93f69dc17ffb4aa39ee4a1aa8343972e139dd1759ae53c8",
+   "bytes": 12014
+  },
+  {
+   "path": "deploy/patches/weights.py.diff",
+   "sha256": "80d6ec1043c33c1f81c41020aa745ec17b2c6a121ef6d8bed2a146d769718e81",
+   "bytes": 5570
+  },
+  {
+   "path": "deploy/patches/weights.py.orig",
+   "sha256": "7d2cbad153411ee5876278bf90c970944f5ccc05700fbe67f1d0a246d7ae321d",
+   "bytes": 21932
+  },
+  {
+   "path": "deploy/patches/vendorkernel/0001-28core-adaptation.patch",
+   "sha256": "9a0800a6110858607325c363749cf4b479aeede9d15deaef5d51e66f3434476d",
+   "bytes": 31802
+  },
+  {
+   "path": "deploy/patches/vendorkernel/0002-cann921-header-compat.patch",
+   "sha256": "5061a598a004942b99066cbc6ff27db36336384944f5b5d736d08076976b2a82",
+   "bytes": 907
+  },
+  {
+   "path": "deploy/patches/vendorkernel/0003-all-in-one.patch",
+   "sha256": "bf14cb060a639d103def60ff9abea981e24696625b8e86b0663cfa062bb85b72",
+   "bytes": 32709
+  },
+  {
+   "path": "deploy/patches/vendorkernel/SHA256SUMS",
+   "sha256": "28b5238eba0efbfb69c8618ae4cb2ce46f298e2702f08799a49f12df4b096fdc",
+   "bytes": 282
+  },
+  {
+   "path": "deploy/patches/hccl-shim/libhccl_shim.c",
+   "sha256": "2d3f086ea13efcb7010f033cc752f6de1df04ee6a7bfc37358b831f437082b14",
+   "bytes": 12670
+  },
+  {
+   "path": "deploy/env/deepinfer-env.sh.template",
+   "sha256": "4ce9fe821623d29a7ef21de9f7292ab3a5f4c5e3f48ad2fddfa6c77a7e050d9d",
+   "bytes": 1065
+  },
+  {
+   "path": "benchmarks/NOTES.md",
+   "sha256": "b163d5059dbd158ecee45e7e5deb90a830f7fd3a763cb4b9920011820eb130af",
+   "bytes": 2967
+  },
+  {
+   "path": "benchmarks/metrics_eager_static_real.json",
+   "sha256": "2c8c189bd71e281337219354b47db254af6ab78e3d713289a0ac98e1a1c6177f",
+   "bytes": 3223
+  },
+  {
+   "path": "benchmarks/metrics_graph_eplb1_n16.json",
+   "sha256": "bfe0aaa95582400443c0f86bf66e3a6ea8bd86e3b914e8049a9ee93215913294",
+   "bytes": 2093
+  },
+  {
+   "path": "benchmarks/metrics_graph_real.json",
+   "sha256": "1bd41e9f862c3112f9b3efedbbc2e6832b93c685932cecc88c537803d8d8e254",
+   "bytes": 5328
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep.json",
+   "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef",
+   "bytes": 5622
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep_v11_17pt_evidence.json",
+   "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd",
+   "bytes": 13261
+  },
+  {
+   "path": "benchmarks/metrics_graph_sweep_v13_invalid_evidence.json",
+   "sha256": "a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e",
+   "bytes": 5736
+  },
+  {
+   "path": "benchmarks/v131_5pt.json",
+   "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef",
+   "bytes": 5622
+  },
+  {
+   "path": "benchmarks/v133_nzdo_paired.json",
+   "sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
+   "bytes": 1134
+  },
+  {
+   "path": "benchmarks/v134_batch2048.json",
+   "sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
+   "bytes": 5220
+  },
+  {
+   "path": "benchmarks/v135_aiv_g1.json",
+   "sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe",
+   "bytes": 6484
+  },
+  {
+   "path": "benchmarks/versions.json",
+   "sha256": "3516249d7384c95e88c00e62fbefe47d9723cec98368ca9f6c8294b3431cf259",
+   "bytes": 14317
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
+   "sha256": "080e9668be233de6656f4d28e9346c3b77c1b7151982fade0fae6c44e4dada93",
+   "bytes": 15439
+  },
+  {
+   "path": "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
+   "sha256": "db13f645b3ee86952b2b8a17c19c0592373f0a307d418bcec25031a12d2d3eee",
+   "bytes": 1348
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P1_DELIVERY_PACKAGE.md",
+   "sha256": "23b62a3a587ea4c98e4e4d5e2961882a10fa6dd985c817f93e46982664e47fbf",
+   "bytes": 4716
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P1_VERIFY_SUMMARY.md",
+   "sha256": "770c5fd4ecdad54e7298f9d57657b6097502573e1f6f86ea6138c92fdc7d98b8",
+   "bytes": 2440
+  },
+  {
+   "path": "benchmarks/vendor-kernel/P2_FINAL_NEGATIVE_RESULT_1A4.md",
+   "sha256": "e2c3e5678dee78a6baf9a79a362352f74c3e27697e95926b786de36119a96015",
+   "bytes": 2559
+  },
+  {
+   "path": "benchmarks/vendor-kernel/p1_delivery_20261103.json",
+   "sha256": "5c419bdba4a461921077f9138134675f88466c6ed26aa6425fd747fdf764129c",
+   "bytes": 4683
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
+   "sha256": "d8d2806c5b94c36563282608e5f423467773df485cb5f8ba7bb75db9fdea526e",
+   "bytes": 4553
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-first-cause.md",
+   "sha256": "8a6b0524eea240455186c82b605a23cb6c470f68ba0cbe1c1b34f9ffb03eeec9",
+   "bytes": 6153
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round2.md",
+   "sha256": "ae755237230f9e4d9effce46a17dd6faf633f19aaa0444e7b465ed108e955eca",
+   "bytes": 8878
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-install-state.md",
+   "sha256": "720d735c0b56edb61410394751bf6e7d5f9da47e8a42082b9ede0f61de9dc5aa",
+   "bytes": 2103
+  },
+  {
+   "path": "benchmarks/static-opt/20261103-static-opt-round3-results.md",
+   "sha256": "5b1b09ad1efe4a3152f7adb19ff38cf60bd01ce2512ea8fe538ff1cfc05c4a3d",
+   "bytes": 6820
+  },
+  {
+   "path": "benchmarks/static-opt/AB_DECISION.json",
+   "sha256": "13e84bfdf762e75ad6c049718ed66ba901923b018c055b9cd40889327fb5f124",
+   "bytes": 1133
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_after.json",
+   "sha256": "2a26cc283e21fcd0cae169f4038b4acdd43b5280878689285bf8bca1d494e416",
+   "bytes": 2951
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_before.json",
+   "sha256": "e5e98445b71f10cf4e5c5cc797f4bb794f971d106cf2cb2340fd1b84de55abeb",
+   "bytes": 2944
+  },
+  {
+   "path": "benchmarks/static-opt/ab3_report.json",
+   "sha256": "9415026084754ed63c4e21ad18878301aff0892bc87eb3e55165b05ebf5a66d9",
+   "bytes": 1752
+  },
+  {
+   "path": "benchmarks/V136_KERNEL_TRIM_CANDIDATE.md",
+   "sha256": "cc5720bf6ed4f6e8ff718fbbd6d9e9aa08dc360c3668b72c76b0242166e53fcd",
+   "bytes": 3295
+  },
+  {
+   "path": "benchmarks/v136_kernel_trim.json",
+   "sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+   "bytes": 6720
+  },
+  {
+   "path": "deploy/patches/kernel-trim-candidate.patch",
+   "sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
+   "bytes": 13548
+  },
+  {
+   "path": "benchmarks/V137_KERNEL_ASYNC_CANDIDATE.md",
+   "sha256": "3457d0c6ad3ac38f9ed2f6c499834da995060e2c89245ea5b9d9ae0bb91de803",
+   "bytes": 3963
+  },
+  {
+   "path": "benchmarks/v137_kernel_async.json",
+   "sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+   "bytes": 6494
+  },
+  {
+   "path": "deploy/candidates/v137/mlp_gate.py",
+   "sha256": "e6103f12a3ff5cdad86387d41341a713e3ed33673edb0520c2fe459d73486f42",
+   "bytes": 29258
+  },
+  {
+   "path": "deploy/candidates/v137/pcie_ep_static.trim_async.py",
+   "sha256": "a7402992acbd437d9b70d5f5f05bbfffa75e6df6687ea3eae64c916831314c06",
+   "bytes": 52321
+  },
+  {
+   "path": "deploy/patches/mlp-gate-2chunk-v137.patch",
+   "sha256": "1d2a0a4645ab9eec7a4f0e9c7c6fabe66f2fc84ec7c0a75c604731e1d08c1175",
+   "bytes": 29993
+  },
+  {
+   "path": "deploy/patches/pcie-trim-async-v137.patch",
+   "sha256": "46b1ca5345be82344171b55332681167eac0765765fa0b70a3eb04737cdabc90",
+   "bytes": 25645
+  },
+  {
+   "path": "benchmarks/V138_KERNEL_DEDUP_CANDIDATE.md",
+   "sha256": "c0951b5810cf671abb6ff78a7b89a11ce19611137e303d4ad9a189aa3ec718bf",
+   "bytes": 4473
+  },
+  {
+   "path": "benchmarks/v138_kernel_dedup.json",
+   "sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+   "bytes": 7370
+  },
+  {
+   "path": "deploy/candidates/v138/mlp_dedup_gate.py",
+   "sha256": "950f777305daf1209d40083d1d89a390908a918982024bfef56ce3a4fecef6da",
+   "bytes": 29653
+  },
+  {
+   "path": "deploy/candidates/v138/pcie_ep_static.trim_async_dedup_gate.py",
+   "sha256": "7585b72c6fafc8457b7b5e6fd7353fc4588416c6df68bf9d475f37c854b3da1b",
+   "bytes": 63983
+  },
+  {
+   "path": "deploy/patches/mlp-dedup-gate-v138.patch",
+   "sha256": "23277e452882d66660f6e6f67b86f6af85341ba0c73566c50acffcfcc77916f9",
+   "bytes": 969
+  },
+  {
+   "path": "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+   "sha256": "58a2631a720475257f3821b99c8e67d5dfd93ab23bec3070a562878604ac933c",
+   "bytes": 13531
+  }
+ ],
+ "file_count": 106,
+ "external_evidence": "/hf3fs-jd/data/tmp/ascend-950pr-graphsafe-20261103/raw/ (manifest.json + SHA256SUMS)",
+ "secret_scan": {
+  "patterns": [
+   "glpat-[A-Za-z0-9_\\-]{10,}",
+   "ghp_[A-Za-z0-9]{20,}",
+   "AKIA[0-9A-Z]{16}",
+   "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+   "(?i)(password|passwd|secret|api[_-]?key|access[_-]?token)\\s*[:=]\\s*['\\\"]?[A-Za-z0-9+/=_\\-]{6,}",
+   "(?i)bearer\\s+[A-Za-z0-9_\\-\\.]{12,}",
+   "sshpass\\s+-p"
+  ],
+  "hits": [],
+  "verdict": "PASS"
+ },
+ "sweep_update": {
+  "version": "v11",
+  "points": 17,
+  "file": "benchmarks/metrics_graph_sweep.json",
+  "sha256": "92909aa02147154d667e77309219885a3f94284302c0def756a6d6c886acb7bd",
+  "note": "17 点（N=1..32 步进 2；N=12/26 重测修正），与 v11 在线页同一份 JSON。"
+ },
+ "correction_20261103": {
+  "file": "CORRECTION-20261103-capacity-overflow.md",
+  "verdict": "CAP_IMPACT=OVERFLOW_FOUND 22/22",
+  "prefill_dispatch_overflow_pct": 99.8,
+  "decode_dispatch_overflow_pct": 1.2,
+  "affected": [
+   "benchmarks/metrics_graph_real.json",
+   "benchmarks/metrics_eager_static_real.json",
+   "benchmarks/metrics_graph_eplb1_n16.json",
+   "benchmarks/metrics_graph_sweep.json",
+   "benchmarks/parity/pcie_engram_grapthsafe_parity_summary.json",
+   "benchmarks/parity/pcie_engram_grapthsafe_parity_cpu.json",
+   "benchmarks/static-opt/ab3_report.json",
+   "benchmarks/static-opt/ab3_after.json",
+   "benchmarks/static-opt/ab3_before.json",
+   "benchmarks/static-opt/20261103-static-opt-round3-results.md",
+   "benchmarks/static-opt/20261103-static-opt-round3-install-state.md",
+   "benchmarks/static-opt/20261103-static-opt-round2.md",
+   "benchmarks/static-opt/20261103-static-opt-first-cause.md",
+   "benchmarks/static-opt/20261103-static-opt-final-verdict.md",
+   "benchmarks/static-opt/AB_DECISION.json"
+  ],
+  "note": "v11 性能数字不可引用；数据文件仅作证据保留；以 v12 修复后重测为准。",
+  "status": "SUPERSEDED"
+ },
+ "v13_prep": {
+  "status": "PREPARED (waiting v13 5-point data)",
+  "sweep_points": 5,
+  "sweep_n_values": [
+   1,
+   4,
+   8,
+   16,
+   32
+  ],
+  "variant": "5pt_bucket_aligned",
+  "docs": [
+   "deploy/docs/MEGAMOE_PCIE_STATUS.md",
+   "deploy/docs/V13_UPDATE_CHECKLIST.md"
+  ],
+  "tool": "deploy/scripts/update_v13_benchmarks.py",
+  "correction_status": "ACTIVE",
+  "note": "v13 口径 = 5 点典型工况（N=1,4,8,16,32），不再用 17 点；当前仓内数字仍不可引用。"
+ },
+ "vendor_kernel_p1_p2": {
+  "delivery_tarball_sha256": "ff5a3ad7b5924af7bfb836f354e7b2b0d4d3147b0e519e1a271382c247073c71",
+  "delivery_tarball_bytes": 51615,
+  "baseline_vendor_commit": "3a35326271b069b8b5bf1a754435acd6cc91575b",
+  "patches": {
+   "0001-28core-adaptation.patch": "9a0800a6110858607325c363749cf4b479aeede9d15deaef5d51e66f3434476d",
+   "0002-cann921-header-compat.patch": "5061a598a004942b99066cbc6ff27db36336384944f5b5d736d08076976b2a82",
+   "0003-all-in-one.patch": "bf14cb060a639d103def60ff9abea981e24696625b8e86b0663cfa062bb85b72"
+  },
+  "patches_verified_against_manifest": "3/3",
+  "evidence": [
+   "benchmarks/vendor-kernel/p1_delivery_20261103.json",
+   "benchmarks/vendor-kernel/P1_DELIVERY_PACKAGE.md",
+   "benchmarks/vendor-kernel/P2_FINAL_NEGATIVE_RESULT_1A4.md",
+   "benchmarks/vendor-kernel/P1_VERIFY_SUMMARY.md"
+  ],
+  "p2_final": "P2_A_DECISION=FAIL; P2_MATRIX=PARTIAL best=None cells=12 crashes=[]",
+  "note": "P1 已验证事实 + P2 最终负结果；不含未验证性能数字。"
+ },
+ "v13": {
+  "status": "INVALID (decode capacity overflow; do not cite; kept as history)",
+  "sweep_file": "benchmarks/metrics_graph_sweep.json",
+  "sweep_sha256": "a7914273fa6a3cc0d8b8f1cf728b7c6cf5597ae49c0273997f3c071e6a810e6e",
+  "points": 5,
+  "n_values": [
+   1,
+   4,
+   8,
+   16,
+   32
+  ],
+  "variant": "5pt_bucket_aligned",
+  "partial": false,
+  "n16": {
+   "prefill_tok_s_per_rank": 1287.888,
+   "decode_tok_s_per_gpu": 290.707,
+   "decode_tok_s_per_user": 18.169,
+   "ttft_est_ms": 1235.26
+  },
+  "n32": {
+   "prefill_tok_s_per_rank": 1294.18,
+   "decode_tok_s_per_gpu": 435.838
+  },
+  "safe_capacity": "prefill 动态 per-peer + invalid 行均衡；decode stat 6σ+16；loud 安全网；环境档 refbench",
+  "v11_evidence": "benchmarks/metrics_graph_sweep_v11_17pt_evidence.json",
+  "note": "v13 数据保留为证据，不可引用；v13.1 C=n 重测后取代。",
+  "invalid_reason": "guard_prod STATIC_EP_OVERFLOW capacity 29; cap_diag NONCAP n=192 C=73 slack 21"
+ },
+ "v13_static_ep_safe": {
+  "deployed_md5": "33aa04d849295847c91aa52d10119302",
+  "deployed_sha256": "5c8154d86a35af0fcf7a70726cbb8bdadf26cbbfe7957472b88181ab543713bf",
+  "baseline_md5": "af6d57234fba4f72a3e3e06e29bf89e5",
+  "patch": "deploy/patches/v13-static-ep-safe.patch",
+  "patch_sha256": "615bf604f8771255e93f69dc17ffb4aa39ee4a1aa8343972e139dd1759ae53c8",
+  "patch_changes": "+156/-2, 6 hunks",
+  "apply_check": "PASS (baseline backup + patch -> md5 33aa04d8)",
+  "default_env": {
+   "DEEPINFER_PCIE_EP_STATIC_PREFILL_DYN": "1",
+   "DEEPINFER_PCIE_EP_STATIC_DECODE_CAP_MODE": "stat"
+  },
+  "smoke_20261103_2234": {
+   "V13_OVERFLOW": 0,
+   "V13_GRAPH": "7/7"
+  },
+  "rollback": "restore handoff-patches/static_safe_bak/pcie_ep_static.py.prod_before_v13adopt (md5 af6d5723)",
+  "doc": "deploy/docs/V13_STATIC_EP_SAFE.md"
+ },
+ "corrections": [
+  {
+   "file": "CORRECTION-20261103-capacity-overflow.md",
+   "status": "SUPERSEDED",
+   "superseded_by": "CORRECTION-20261104-v13-capacity-overflow.md"
+  },
+  {
+   "file": "CORRECTION-20261104-v13-capacity-overflow.md",
+   "status": "SUPERSEDED",
+   "safe_to_cite": "none (v6 historical only; v13 invalid)",
+   "v131_status": "pending (device FlashMLA ACLRT 107027; V131_GRAPH=0)",
+   "superseded_by": "v13.1 release (2026-11-04)"
+  }
+ ],
+ "correction_20261104": {
+  "file": "CORRECTION-20261104-v13-capacity-overflow.md",
+  "status": "SUPERSEDED",
+  "safe_to_cite": "none (v6 historical only; v13 invalid)",
+  "evidence": {
+   "cap_diag": "bench-noub/megamoe-pcie/p4/cap_diag/diag.log (STATIC_CAP_NONCAP n=192 C=73 slack=21)",
+   "guard_prod": "bench-noub/megamoe-pcie/p4/guard_prod/guard.log (STATIC_EP_OVERFLOW capacity 28/29, loud abort)",
+   "v131_measure2": "bench-noub/megamoe-pcie/p4/v131_measure2/v131b.log (ACLRT 107027 FlashMLA capture failed; V131_GRAPH=0)"
+  },
+  "v131": "pending (safe capacity C=n retest after device recovery)",
+  "superseded_by": "v13.1 release (2026-11-04)"
+ },
+ "v13.1": {
+  "status": "released (2026-11-04)",
+  "sweep_file": "benchmarks/metrics_graph_sweep.json",
+  "sweep_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef",
+  "points": 5,
+  "n_values": [
+   1,
+   4,
+   8,
+   16,
+   32
+  ],
+  "variant": "5pt_bucket_aligned",
+  "partial": false,
+  "capacity_mode": "legacy C=n (safe capacity)",
+  "guard": "zero overflow",
+  "n16": {
+   "prefill_tok_s_per_rank": 1287.955,
+   "decode_tok_s_per_gpu": 239.99,
+   "decode_tok_s_per_user": 14.999,
+   "ttft_est_ms": 1246.83
+  },
+  "n32": {
+   "prefill_tok_s_per_rank": 1289.964,
+   "decode_tok_s_per_gpu": 300.435
+  },
+  "online_pages": {
+   "user": {
+    "bytes": 34610,
+    "sha256": "8b22ec9a…"
+   },
+   "dev": {
+    "bytes": 14714,
+    "sha256": "be960bb7…"
+   }
+  },
+  "publish": {
+   "PUBLISH_LATEST": "PASS",
+   "candidate": "a5de77fb",
+   "mirror_generation": "20261103T183225890587Z-941ebd539933",
+   "readback": "3/3"
+  },
+  "v13_invalid_evidence": "benchmarks/metrics_graph_sweep_v13_invalid_evidence.json",
+  "note": "v13.1 为安全容量 C=n + guard zero overflow 的正确数据，可引用；v13 数字不可引用。"
+ },
+ "v13.3": {
+  "status": "optimization-preview (paired deltas citable; absolute numbers remain v13.1)",
+  "kind": "dispatch-only NOZERO",
+  "staged_patch_md5": "8683b36f310d843eea9cfa58310fb1b3",
+  "combine_semantics": "zeros unchanged",
+  "cap_mode": "legacy(C=n)",
+  "data_file": "benchmarks/v133_nzdo_paired.json",
+  "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a",
+  "paired_deltas": {
+   "1": {
+    "prefill_pct": 19.6,
+    "decode_ms_pct": -13,
+    "ttft_batch_pct": -17.7
+   },
+   "4": {
+    "prefill_pct": 10.3,
+    "decode_ms_pct": -8.5,
+    "ttft_batch_pct": -15.9
+   },
+   "8": {
+    "prefill_pct": 7.5,
+    "decode_ms_pct": -6,
+    "ttft_batch_pct": -14.8
+   },
+   "16": {
+    "prefill_pct": 1.1,
+    "decode_ms_pct": -4.9,
+    "ttft_batch_pct": -10.8
+   },
+   "32": {
+    "prefill_pct": 1.5,
+    "decode_ms_pct": -3.2,
+    "ttft_batch_pct": -8.3
+   }
+  },
+  "gates": {
+   "component_dispatch_parity": "bitwise-equal",
+   "guard_overflow": 0,
+   "graph_capture": "7/7",
+   "paired_5pt_same_window": true
+  },
+  "window_note": "慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测",
+  "absolute_numbers": "unchanged: v13.1 (N16 TTFT_est 1247ms / prefill 1288.0 / per_user 15.00 / decode 240.0; N32 1290.0 / 300.4)",
+  "online_pages": {
+   "user": {
+    "bytes": 41008,
+    "sha256": "cae34fbc…"
+   },
+   "dev": {
+    "bytes": 14870,
+    "sha256": "4a402c1d…"
+   }
+  },
+  "publish": {
+   "PUBLISH_LATEST": "PASS",
+   "candidate": "c0b8dc1a",
+   "mirror_generation": "20261104T081404604383Z-82e705d397a7",
+   "readback": "3/3"
+  },
+  "note": "v13.3 本窗慢档：delta 可引用；绝对数待快档重测。v13 invalid 历史与 CORRECTION 状态不变。"
+ },
+ "v13.4": {
+  "status": "released (2026-11-04); current main-table 口径",
+  "config": {
+   "max_num_batched_tokens": 2048,
+   "batch_baseline": 512
+  },
+  "data_file": "benchmarks/v134_batch2048.json",
+  "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db",
+  "five_pt": {
+   "1": {
+    "prefill_tok_s_per_rank": 381.538,
+    "decode_tok_s_per_gpu": 26.435,
+    "decode_tok_s_per_user": 26.435,
+    "ttft_est_ms": 286.82
+   },
+   "4": {
+    "prefill_tok_s_per_rank": 805.933,
+    "decode_tok_s_per_gpu": 72.292,
+    "decode_tok_s_per_user": 18.073,
+    "ttft_est_ms": 526.83
+   },
+   "8": {
+    "prefill_tok_s_per_rank": 1431.536,
+    "decode_tok_s_per_gpu": 114.28,
+    "decode_tok_s_per_user": 14.285,
+    "ttft_est_ms": 600.9
+   },
+   "16": {
+    "prefill_tok_s_per_rank": 1505.851,
+    "decode_tok_s_per_gpu": 169.279,
+    "decode_tok_s_per_user": 10.58,
+    "ttft_est_ms": 1103.91
+   },
+   "32": {
+    "prefill_tok_s_per_rank": 1475.231,
+    "decode_tok_s_per_gpu": 239.05,
+    "decode_tok_s_per_user": 7.47,
+    "ttft_est_ms": 2194.56
+   }
+  },
+  "paired_delta_N16_vs_batch512": {
+   "prefill": 31.9,
+   "decode_step": 1.71,
+   "ttft_batch": -10.84
+  },
+  "guard_evidence": {
+   "window": "batch_publish/guard",
+   "overflow": 0,
+   "graph_capture": "7/7",
+   "batch": 2048
+  },
+  "precision_class": "no-quantization (same dtype/ops; batch/chunk order may vary; bitwise not verifiable due engine nondeterminism)",
+  "history": {
+   "v13.1": "batch512 historical reference",
+   "v13.3": "dispatch-only NOZERO paired deltas",
+   "v13": "invalid (capacity overflow) history"
+  },
+  "online_pages": {
+   "user": {
+    "bytes": 42211,
+    "sha256": "47882fb6…"
+   },
+   "dev": {
+    "bytes": 14936,
+    "sha256": "bdbd308d…"
+   }
+  },
+  "publish": {
+   "PUBLISH_LATEST": "PASS",
+   "candidate": "9ebb2aee",
+   "mirror_generation": "20261104T143634671572Z-fcb921f0e8f9",
+   "readback": "3/3"
+  },
+  "note": "v13.4 batch2048 为当前主表；v13.1 batch512 仅历史对照；v13.3 delta 保留；v13 invalid/CORRECTION 不变。"
+ },
+ "versioned_pages": {
+  "family": "ascend-950pr-dsv41f-versions",
+  "order": [
+   "v135",
+   "v134",
+   "v133",
+   "v131"
+  ],
+  "latest_page_id": "v135",
+  "wording": "当前（页面口径；避免“最新”误读）",
+  "registry": "benchmarks/versions.json",
+  "registry_sha256": "3516249d7384c95e88c00e62fbefe47d9723cec98368ca9f6c8294b3431cf259",
+  "pages": [
+   {
+    "id": "v135",
+    "label": "v135（v13.5 · AIV + graph-int1 · 当前）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+    "window": "同窗配对（base 两次均值；refbench 0.378-0.379/0.183）",
+    "data_file": "benchmarks/v135_aiv_g1.json",
+    "data_sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe"
+   },
+   {
+    "id": "v134",
+    "label": "v134（v13.4 · batch 2048 · 当前）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-4.html",
+    "window": "同窗口 batch 2048（配对调用）",
+    "data_file": "benchmarks/v134_batch2048.json",
+    "data_sha256": "43bd0f6ee23f10adae84cfca9b09e9d73441647b9b1bd73b0bceac41438636db"
+   },
+   {
+    "id": "v133",
+    "label": "v133（v13.3 · dispatch-only NOZERO 配对）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-3.html",
+    "window": "慢档配对窗口（probe 135 tok/s）",
+    "data_file": "benchmarks/v133_nzdo_paired.json",
+    "data_sha256": "bc0e822d3c8a1a09359afc2c83f4f5f6becb34bb7a4ef0d2018c76345699273a"
+   },
+   {
+    "id": "v131",
+    "label": "v131（v13.1 · batch 512 · safe C=n）",
+    "url": "https://docs.ai4everyone.top/projects/infra/files/docs/external/domains/ascend-950pr-dsv41f-vers13-1.html",
+    "window": "快档窗口（refbench gemm4096≈0.379-0.380ms / hbm_copy≈0.183-0.185ms）",
+    "data_file": "benchmarks/v131_5pt.json",
+    "data_sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+   }
+  ],
+  "auth": "infra 鉴权（401）",
+  "note": "图表已标版本+固定坐标+窗口/refbench；不同窗口绝对值不可混比。",
+  "v131_5pt": {
+   "file": "benchmarks/v131_5pt.json",
+   "sha256": "3a99aab6bb0549a185d6c532653f0ebdac4d6d6c5c2af0ea943cefc6069ae3ef"
+  },
+  "v133_data": "benchmarks/v133_nzdo_paired.json",
+  "v134_data": "benchmarks/v134_batch2048.json",
+  "analysis": {
+   "per_version_sections": 5,
+   "sections": [
+    "版本定位",
+    "核心改动",
+    "数据解读",
+    "适用场景与部署建议",
+    "限制与未决"
+   ],
+   "contains": [
+    "窗口",
+    "refbench",
+    "配对 delta",
+    "部署建议",
+    "限制与未决"
+   ],
+   "note": "数据驱动；页面 HTML 不进公开仓（仓内只放数据/README）。"
+  },
+  "opensource_index": {
+   "entries": [
+    "面向用户",
+    "面向开发者"
+   ],
+   "version_switch": "页内版本菜单（vers13-4/-3/-1）"
+  },
+  "candidate_pages": [
+   {
+    "id": "v138",
+    "version": "v13.8",
+    "label": "v138（dispatch dedup 运行门 · 5pt PASS · gated 已安装 flags 默认 OFF）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-8.html",
+    "status": "gated_5pt_pass_installed_default_off",
+    "data_file": "benchmarks/v138_kernel_dedup.json",
+    "data_sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+    "patch_files": [
+     "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+     "deploy/patches/mlp-dedup-gate-v138.patch"
+    ],
+    "patch_md5s": [
+     "119a2f0caaac5159699d8bed27e8573e",
+     "f9e66a908e5ad5aaa50931513b2b48a0"
+    ],
+    "window": "interleaved 5pt：base1 → cand → base2 括号对照，seqs 1/4/8/16/32，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05/06）",
+    "gates": {
+     "component_dedup": "PASS",
+     "component_note": "DEDUP_COMP_SUMMARY=PASS ranks=7；psum/pos/x/fp8/sf/y bitwise PASS；行数 reduction 26.6–33.9%（avg ~30.1%）",
+     "five_pt": "PASS",
+     "five_pt_note": "interleaved 5pt（seqs 1/4/8/16/32）PASS；N1 由 DEDUP_MIN_REQS=4 保护（dedup off）；收益集中在 N4–N32：prefill +12.4~+24.6%，ttft_est −10.3~−17.9%",
+     "graph": "7/7",
+     "overflow": 0,
+     "overflow_note": "0 lines all arms"
+    }
+   },
+   {
+    "id": "v137",
+    "version": "v13.7-candidate",
+    "label": "v137（v13.7 候选 · kernel_trim + async 2-chunk · staged 未安装）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-7.html",
+    "status": "staged_candidate_not_installed",
+    "data_file": "benchmarks/v137_kernel_async.json",
+    "data_sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+    "patch_files": [
+     "deploy/patches/pcie-trim-async-v137.patch",
+     "deploy/patches/mlp-gate-2chunk-v137.patch"
+    ],
+    "patch_md5s": [
+     "cbd3addd2325ff7725f931f2539b52d0",
+     "6be695b47e6a34777715d1fcb7b13dcf"
+    ],
+    "window": "interleaved 5pt：base1 -> cand -> base2 括号对照，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05）",
+    "gates": {
+     "interleaved_5pt": "PASS",
+     "graph": "7/7",
+     "graph_note": "base/cand both 7/7 graph capture finished",
+     "overflow": 0,
+     "overflow_note": "0 lines both arms",
+     "component_trim_parity": "PASS",
+     "component_async_dyn_parity": "PASS",
+     "parity_note": "async dyn parity world1+world7：structural tensors bitwise；y within sync-control noise",
+     "async_component_wall": {
+      "serial_s": 0.1145,
+      "async_s": 0.0808,
+      "speedup_x": 1.417,
+      "setup": "dummy expert GEMM + dyn a2a, tokens=2048"
+     }
+    }
+   },
+   {
+    "id": "v136",
+    "version": "v13.6-candidate",
+    "label": "v136（v13.6 候选 · kernel_trim · staged 未安装）",
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-6.html",
+    "status": "staged_candidate_not_installed",
+    "data_file": "benchmarks/v136_kernel_trim.json",
+    "data_sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+    "patch_file": "deploy/patches/kernel-trim-candidate.patch",
+    "patch_md5": "fb51beb08f1c38054fe304c0506498ae",
+    "window": "同窗口 AIV + CUDAGRAPH_BATCH_SIZE_INTERVAL=1 + batch 2048，5pt 配对 kt0/kt1（repeats=2，2026-11-05 16:29–16:39）",
+    "gates": {
+     "component_parity": "PASS",
+     "component_parity_note": "no-model 7-rank static EP dispatch+combine: pos/psum/rw/mask/valid-row xpad bitwise equal; y maxdiff 0.0625–0.125 vs trim0-vs-trim0 control noise (same class)",
+     "five_pt_paired": "PASS",
+     "graph": "7/7",
+     "overflow": 0,
+     "graph_note": "both arms 7/7 All graph capturing finished x7; MEGA_MOE_PCIE_OVERFLOW 0 lines both arms"
+    }
+   }
+  ]
+ },
+ "v13.5": {
+  "status": "released (2026-11-05); current main-table",
+  "config": {
+   "max_num_batched_tokens": 2048,
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)",
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_PCIE_EP_STATIC_SAFETY": 1
+  },
+  "data_file": "benchmarks/v135_aiv_g1.json",
+  "data_sha256": "67ab5c6de498b6b0a3577a637fddfb07a2c9f69bdefea380a27184f5979a0ffe",
+  "paired_delta_vs_base_same_window_pct": {
+   "1": {
+    "prefill_pct": 6.22,
+    "decode_step_pct": -3.14,
+    "ttft_batch_pct": -3.25
+   },
+   "4": {
+    "prefill_pct": 1.91,
+    "decode_step_pct": -3.17,
+    "ttft_batch_pct": -1.1
+   },
+   "8": {
+    "prefill_pct": 12.05,
+    "decode_step_pct": -3.16,
+    "ttft_batch_pct": -4.68
+   },
+   "16": {
+    "prefill_pct": 10.12,
+    "decode_step_pct": -1.65,
+    "ttft_batch_pct": -5.24
+   },
+   "32": {
+    "prefill_pct": 8.94,
+    "decode_step_pct": -0.07,
+    "ttft_batch_pct": -5.9
+   }
+  },
+  "n16": {
+   "prefill_tok_s_per_rank": 1674.524,
+   "decode_step_ms": 91.534,
+   "decode_tok_s_per_gpu": 174.799,
+   "decode_tok_s_per_user": 10.925,
+   "ttft_batch_ms": 2526.13,
+   "ttft_est_ms": 999.25
+  },
+  "design_limit_context": {
+   "hccl_all_to_all_AIV_gbps": {
+    "1MB": 16.85,
+    "6.9MB": 25.2,
+    "31.5MB": 25.92
+   },
+   "hccl_host_relay_ceiling_gbps": 31.5,
+   "aiv_large_msg_pct_of_ceiling": 82.3,
+   "hbm_copy_GBs": 734,
+   "gemm_4096_bf16_TFLOPS": 363.6,
+   "model_prefill_mfu_pct_estimate": "~10-11% of GEMM roof (compute-bound by grouped MoE/kernels, not bandwidth)",
+   "model_decode_mfu_pct_estimate": "~1.2-1.6% of GEMM roof (kernel/launch floors dominate)"
+  },
+  "guard_evidence": {
+   "window": "v135_measure/guard",
+   "overflow": 0,
+   "graph_capture": "7/7",
+   "batch": 2048,
+   "safety": "DEEPINFER_PCIE_EP_STATIC_SAFETY=1",
+   "result": "GUARD_EXIT=0, no OVERFLOW exception"
+  },
+  "precision_class": "no-quantization; AIV is transport implementation only (all_to_all output sha256 identical to default mode)",
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+  "online_pages": {
+   "opensource_user_page": {
+    "url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-5.html",
+    "http": 200
+   },
+   "publish": {
+    "PUBLISH_LATEST": "PASS",
+    "candidate": "4a824397",
+    "readback": "match/401"
+   }
+  },
+  "history": {
+   "v13.4": "batch2048 previous main-table",
+   "v13.3": "dispatch-only NOZERO",
+   "v13.1": "batch512 historical",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "v13.5 当前主表；v13 invalid/CORRECTION 不变。"
+ },
+ "v13.6_candidate": {
+  "status": "staged candidate; production installed unchanged (production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd))",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_KERNEL_TRIM_default": 0,
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)",
+   "DEEPINFER_PCIE_EP_STATIC_SAFETY": 1
+  },
+  "patch": {
+   "file": "deploy/patches/kernel-trim-candidate.patch",
+   "md5": "fb51beb08f1c38054fe304c0506498ae",
+   "sha256": "607ebd038da7ce705768d0518037e3109ab0a9ea8ec4ac757430fc1d8e68f981",
+   "flag": "DEEPINFER_KERNEL_TRIM=1",
+   "base_installed_md5": "33aa04d849295847c91aa52d10119302"
+  },
+  "data_file": "benchmarks/v136_kernel_trim.json",
+  "data_sha256": "65fc72239bddbdc86ea1b8559ac4d1aebfad79461ebc1ffa376c9bf5de4e45ea",
+  "expected": {
+   "kernels_per_step_delta": -880,
+   "kernels_total_reference": 9900,
+   "kernels_reduction_pct": -8.9,
+   "memset_mb_per_step": -276
+  },
+  "paired_delta_pct": {
+   "1": {
+    "prefill_pct": 5.84,
+    "decode_step_pct": -6.1,
+    "ttft_batch_pct": -5.21
+   },
+   "4": {
+    "prefill_pct": 2.67,
+    "decode_step_pct": -2.8,
+    "ttft_batch_pct": -4.49
+   },
+   "8": {
+    "prefill_pct": 1.75,
+    "decode_step_pct": -2.47,
+    "ttft_batch_pct": -4.23
+   },
+   "16": {
+    "prefill_pct": 1.66,
+    "decode_step_pct": -1.71,
+    "ttft_batch_pct": -3.78
+   },
+   "32": {
+    "prefill_pct": 0.61,
+    "decode_step_pct": -2.29,
+    "ttft_batch_pct": -2.77
+   }
+  },
+  "gates": {
+   "component_parity": "PASS",
+   "component_parity_note": "no-model 7-rank static EP dispatch+combine: pos/psum/rw/mask/valid-row xpad bitwise equal; y maxdiff 0.0625–0.125 vs trim0-vs-trim0 control noise (same class)",
+   "five_pt_paired": "PASS",
+   "graph": "7/7",
+   "overflow": 0,
+   "graph_note": "both arms 7/7 All graph capturing finished x7; MEGA_MOE_PCIE_OVERFLOW 0 lines both arms"
+  },
+  "limits": [
+   "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd），本页不是已安装版本。",
+   "单窗口、5pt 配对（kt0/kt1，repeats=2）；引擎非确定 ⇒ 精度同级而非 bitwise，绝对值不可跨窗口/跨版本混比。",
+   "收益随 batch 增大收敛（N32 decode_step −2.29%），kernel 地板下移是当前主要杠杆；comm/compute overlap 仍未落地。",
+   "组件 parity 只覆盖 no-model 静态 EP dispatch+combine；模型级 token parity 受引擎非确定性限制（既有结论）。"
+  ],
+  "negative_results": [
+   {
+    "item": "fastdyn（EP dyn host trim）",
+    "result": "interleaved −0.26% / −0.24% ⇒ no gain"
+   },
+   {
+    "item": "pipeline v1（stream 包整次）",
+    "result": "prefill +1.5% 但 TTFT +3.2% 更差 ⇒ rejected"
+   },
+   {
+    "item": "align=128",
+    "result": "deep_gemm 组件 valid 行 bitwise 不等（maxdiff 212992 vs align=256 control bitwise） ⇒ align<256 不可用"
+   },
+   {
+    "item": "async codegen v1/v2",
+    "result": "生成文件 SyntaxError/缩进错误 ⇒ 停止通用 codegen，手写闭包拆分待办"
+   }
+  ],
+  "install_rollback": {
+   "executed": false,
+   "steps": {
+    "install": [
+     "cp pcie_ep_static.trim.py /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+     "launch with DEEPINFER_KERNEL_TRIM=1（其它 env 沿用 v13.5 recipe）"
+    ],
+    "rollback": [
+     "cp /home/mch/dev/handoff-patches/<backup> /home/mch/dev/DeepInfer/deepinfer/pcie_ep_static.py",
+     "verify md5 = 33aa04d849295847c91aa52d10119302"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-6.html",
+  "precision_class": "语义等价；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.5": "AIV + graph-int1 current main-table",
+   "v13.4": "batch2048 previous",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "candidate 未安装；历史 v13.1–v13.5 文件与 versioned_pages.order/latest/pages 不变。"
+ },
+ "v13.7_candidate": {
+  "status": "staged candidate; production installed unchanged (production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51))",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+   "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+   "defaults": "all flags default 0/off => serial byte-identical paths",
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+   {
+    "role": "pcie",
+    "file": "deploy/patches/pcie-trim-async-v137.patch",
+    "md5": "cbd3addd2325ff7725f931f2539b52d0",
+    "sha256": "a7402992acbd437d9b70d5f5f05bbfffa75e6df6687ea3eae64c916831314c06",
+    "base_installed_md5": "33aa04d849295847c91aa52d10119302"
+   },
+   {
+    "role": "mlp",
+    "file": "deploy/patches/mlp-gate-2chunk-v137.patch",
+    "md5": "6be695b47e6a34777715d1fcb7b13dcf",
+    "sha256": "e6103f12a3ff5cdad86387d41341a713e3ed33673edb0520c2fe459d73486f42",
+    "base_installed_md5": "98938b51e83f54c4c41bc93274bda3c1"
+   }
+  ],
+  "data_file": "benchmarks/v137_kernel_async.json",
+  "data_sha256": "2f41a7bde2ec2e7c65746c9a314202456b8a7887c9391ad9b3c6feb9b2f00730",
+  "paired_delta_pct": {
+   "1": {
+    "prefill_pct": 6.7,
+    "decode_pct": -4.2,
+    "ttft_pct": -6.0
+   },
+   "4": {
+    "prefill_pct": 18.9,
+    "decode_pct": -2.7,
+    "ttft_pct": -14.6
+   },
+   "8": {
+    "prefill_pct": 12.2,
+    "decode_pct": -3.2,
+    "ttft_pct": -9.9
+   },
+   "16": {
+    "prefill_pct": 19.1,
+    "decode_pct": -1.7,
+    "ttft_pct": -14.7
+   },
+   "32": {
+    "prefill_pct": 7.7,
+    "decode_pct": -1.9,
+    "ttft_pct": -6.8
+   }
+  },
+  "gates": {
+   "interleaved_5pt": "PASS",
+   "graph": "7/7",
+   "graph_note": "base/cand both 7/7 graph capture finished",
+   "overflow": 0,
+   "overflow_note": "0 lines both arms",
+   "component_trim_parity": "PASS",
+   "component_async_dyn_parity": "PASS",
+   "parity_note": "async dyn parity world1+world7：structural tensors bitwise；y within sync-control noise",
+   "async_component_wall": {
+    "serial_s": 0.1145,
+    "async_s": 0.0808,
+    "speedup_x": 1.417,
+    "setup": "dummy expert GEMM + dyn a2a, tokens=2048"
+   }
+  },
+  "root_cause": {
+   "title": "MIN_TOKENS 阈值错误导致流水被关闭",
+   "detail": "per-step prefill tokens at N16 < 512，MIN_TOKENS=512 会关闭 pipeline 而杀掉收益；改为 InputMetadata.num_reqs>=4 后恢复并超过原收益。",
+   "no_threshold_arm": {
+    "N16": {
+     "prefill_pct": 19.2,
+     "ttft_pct": -15.0
+    },
+    "N32": {
+     "prefill_pct": 7.9,
+     "ttft_pct": -6.7
+    },
+    "decode_pct_range": "-2.2~-2.5"
+   },
+   "n1_note": "N1 pipeline-off，仍由 trim 得到 +6.7% prefill / -4.2% decode"
+  },
+  "limits": [
+   "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51），本页不是已安装版本。",
+   "所有 flag 默认关（serial byte-identical 路径）；收益来自显式开 TRIM/ASYNC_COMM/CHUNK2_OVERLAP + MIN_REQS=4。",
+   "单窗口 interleaved 5pt（base1→cand→base2，repeats=2）；引擎非确定 => 精度同级非 bitwise，绝对值不可跨窗口/跨版本混比。",
+   "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM 363.6 TFLOPS roof、prefill MFU ~10-11%、HBM 734 GB/s 未饱和（未变）。",
+   "async 组件 wall 1.417x 是组件级（dummy expert GEMM + dyn a2a）证据，不等于端到端 1.417x。"
+  ],
+  "install_rollback": {
+   "executed": false,
+   "steps": {
+    "install": [
+     "cp pcie_ep_static.trim_async.py deepinfer/pcie_ep_static.py",
+     "cp mlp_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+     "launch with flags: DEEPINFER_KERNEL_TRIM=1 DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM=1 DEEPINFER_PREFILL_CHUNK2_OVERLAP=1 DEEPINFER_PREFILL_CHUNK2_MIN_REQS=4 DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS=0"
+    ],
+    "rollback": [
+     "restore backups /home/mch/dev/handoff-patches/*/pcie_ep_static.py.bak + mlp.py.bak",
+     "verify md5 33aa04d849295847c91aa52d10119302 / 98938b51e83f54c4c41bc93274bda3c1"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-7.html",
+  "precision_class": "语义等价；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.6": "kernel_trim candidate",
+   "v13.5": "AIV + graph-int1 current main-table",
+   "v13.4": "batch2048 previous",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "candidate 未安装；历史 v13.1–v13.6 文件与 versioned_pages.order/latest/pages 不变。"
+ },
+ "v13.8_candidate": {
+  "status": "gated PASS (component 7-rank + interleaved 5pt + graph 7/7 + overflow=0); installed on GPU box by Lead with default flags OFF; model_runner 9c028acd unchanged",
+  "config": {
+   "batch": 2048,
+   "HCCL_OP_EXPANSION_MODE": "AIV",
+   "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+   "DEEPINFER_KERNEL_TRIM": 1,
+   "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+   "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+   "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+   "DEEPINFER_PCIE_EP_DISPATCH_DEDUP": 1,
+   "DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS": 4,
+   "defaults": "all flags default 0/off => serial byte-identical paths",
+   "dispatch_nozero_only": true,
+   "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+   {
+    "role": "pcie",
+    "file": "deploy/patches/pcie-trim-async-dedup-gate-v138.patch",
+    "md5": "119a2f0caaac5159699d8bed27e8573e",
+    "sha256": "7585b72c6fafc8457b7b5e6fd7353fc4588416c6df68bf9d475f37c854b3da1b",
+    "base_installed_md5": "cbd3addd2325ff7725f931f2539b52d0"
+   },
+   {
+    "role": "mlp",
+    "file": "deploy/patches/mlp-dedup-gate-v138.patch",
+    "md5": "f9e66a908e5ad5aaa50931513b2b48a0",
+    "sha256": "950f777305daf1209d40083d1d89a390908a918982024bfef56ce3a4fecef6da",
+    "base_installed_md5": "6be695b47e6a34777715d1fcb7b13dcf"
+   }
+  ],
+  "data_file": "benchmarks/v138_kernel_dedup.json",
+  "data_sha256": "7615c8303bc6b858ee06e6179c67c91fbf5dd47b39124b050201104e7c397ba1",
+  "component": {
+   "summary": "DEDUP_COMP_SUMMARY=PASS",
+   "ranks": 7,
+   "bitwise_fields": [
+    "psum",
+    "pos",
+    "x",
+    "fp8",
+    "sf",
+    "y"
+   ],
+   "row_reduction_pct_range": [
+    26.6,
+    33.9
+   ],
+   "row_reduction_pct_avg": 30.1
+  },
+  "ladder5": [
+   {
+    "N": 1,
+    "base": {
+     "prefill": 441.8905,
+     "decode_step_ms": 35.537,
+     "ttft_est_ms": 250.52499999999998
+    },
+    "cand": {
+     "prefill": 459.284,
+     "decode_step_ms": 35.373,
+     "ttft_est_ms": 242.22
+    },
+    "delta_pct": {
+     "prefill": 3.9361561291767933,
+     "decode": -0.4614908405324081,
+     "ttft": -3.315038419319416
+    }
+   },
+   {
+    "N": 4,
+    "base": {
+     "prefill": 830.677,
+     "decode_step_ms": 51.4135,
+     "ttft_est_ms": 508.88
+    },
+    "cand": {
+     "prefill": 1034.71,
+     "decode_step_ms": 50.705,
+     "ttft_est_ms": 417.96
+    },
+    "delta_pct": {
+     "prefill": 24.562254642899717,
+     "decode": -1.3780427319672883,
+     "ttft": -17.866687627731494
+    }
+   },
+   {
+    "N": 8,
+    "base": {
+     "prefill": 1812.9409999999998,
+     "decode_step_ms": 65.0895,
+     "ttft_est_ms": 484.305
+    },
+    "cand": {
+     "prefill": 2100.372,
+     "decode_step_ms": 64.982,
+     "ttft_est_ms": 426.82
+    },
+    "delta_pct": {
+     "prefill": 15.854404528332688,
+     "decode": -0.16515720661550715,
+     "ttft": -11.869586314409307
+    }
+   },
+   {
+    "N": 16,
+    "base": {
+     "prefill": 2052.1515,
+     "decode_step_ms": 89.17150000000001,
+     "ttft_est_ms": 829.87
+    },
+    "cand": {
+     "prefill": 2484.299,
+     "decode_step_ms": 89.132,
+     "ttft_est_ms": 700.97
+    },
+    "delta_pct": {
+     "prefill": 21.05826494778773,
+     "decode": -0.044296664292964305,
+     "ttft": -15.53255329147939
+    }
+   },
+   {
+    "N": 32,
+    "base": {
+     "prefill": 1685.7604999999999,
+     "decode_step_ms": 130.253,
+     "ttft_est_ms": 1933.595
+    },
+    "cand": {
+     "prefill": 1895.164,
+     "decode_step_ms": 130.404,
+     "ttft_est_ms": 1734.49
+    },
+    "delta_pct": {
+     "prefill": 12.421900975850363,
+     "decode": 0.11592823197930091,
+     "ttft": -10.297140818009975
+    }
+   }
+  ],
+  "gates": {
+   "component_dedup": "PASS",
+   "component_note": "DEDUP_COMP_SUMMARY=PASS ranks=7；psum/pos/x/fp8/sf/y bitwise PASS；行数 reduction 26.6–33.9%（avg ~30.1%）",
+   "five_pt": "PASS",
+   "five_pt_note": "interleaved 5pt（seqs 1/4/8/16/32）PASS；N1 由 DEDUP_MIN_REQS=4 保护（dedup off）；收益集中在 N4–N32：prefill +12.4~+24.6%，ttft_est −10.3~−17.9%",
+   "graph": "7/7",
+   "overflow": 0,
+   "overflow_note": "0 lines all arms"
+  },
+  "final_gate": {
+   "five_pt": "PASS",
+   "publish_rule": "5pt 终门 PASS（2026-11-06）已获 Lead 授权刷新+发布；v13.1–v13.7 历史与 frozen 页不变"
+  },
+  "limits": [
+   "v13.8 已在 GPU 机安装（Lead 更新；所有 flags 默认 OFF）；model_runner 9c028acd 未变；本页发布的是 gated 产物与 5pt 证据。",
+   "收益依赖显式开 flags；默认路径 serial byte-identical。N1（num_reqs<4）dedup 关闭，收益来自 v13.7 基线。",
+   "单窗口 interleaved 括号；引擎非确定 ⇒ 精度同级非 bitwise（dedup assemble 内部为纯复制 bitwise）。",
+   "行数减少 ~30% 是 dispatch 行数口径，不等于端到端等比例收益。",
+   "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM/带宽结论沿用 v13.7（未变）。"
+  ],
+  "install_rollback": {
+   "executed_by_lead": true,
+   "steps": {
+    "install": [
+     "Lead 已在 GPU 机安装 gated：cp pcie_ep_static.trim_async_dedup_gate.py deepinfer/pcie_ep_static.py；cp mlp_dedup_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+     "launch with v13.7 flags + DEEPINFER_PCIE_EP_DISPATCH_DEDUP=1 + DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS=4（默认全关）"
+    ],
+    "rollback": [
+     "restore installed v13.7 pcie cbd3addd2325ff7725f931f2539b52d0 + mlp 6be695b47e6a34777715d1fcb7b13dcf from /home/mch/dev/handoff-patches/install_v138/ 备份",
+     "verify md5 cbd3addd… / 6be695b4…（model_runner 9c028acd 不变）"
+    ]
+   }
+  },
+  "page_url": "https://docs.ai4everyone.top/projects/opensource/ascend-950pr-dsv41f-vers13-8.html",
+  "precision_class": "语义等价（dedup assemble 纯复制 bitwise）；引擎非确定 ⇒ 精度同级非 bitwise",
+  "history": {
+   "v13.7": "kernel_trim + async 2-chunk",
+   "v13.6": "kernel_trim candidate",
+   "v13.5": "AIV + graph-int1",
+   "v13.4": "batch2048",
+   "v13.3": "NOZERO",
+   "v13.1": "batch512",
+   "v13": "invalid capacity-overflow history"
+  },
+  "note": "历史 v13.1–v13.7 文件与 versioned_pages.order/latest/pages 不变；5pt 终门 PASS。"
+ }
+}

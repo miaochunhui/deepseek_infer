@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "id": "v137",
+  "version": "v13.7-candidate",
+  "display": "v13.7",
+  "date": "2026-11-05",
+  "status": "staged_candidate",
+  "install_state": "production installed unchanged (pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51)",
+  "title": "昇腾 950PR · DSv41f 推理部署 · v13.7 候选（kernel_trim + async prefill 2-chunk overlap）",
+  "summary": "kernel_trim + async prefill pipeline（2-chunk overlap + num_reqs 门；组件 wall 1.417x）",
+  "window": "interleaved 5pt：base1 -> cand -> base2 括号对照，AIV + graph-int 1 + batch 2048，repeats=2（2026-11-05）",
+  "config": {
+    "batch": 2048,
+    "HCCL_OP_EXPANSION_MODE": "AIV",
+    "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 1,
+    "DEEPINFER_KERNEL_TRIM": 1,
+    "DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM": 1,
+    "DEEPINFER_PREFILL_CHUNK2_OVERLAP": 1,
+    "DEEPINFER_PREFILL_CHUNK2_MIN_REQS": 4,
+    "DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS": 0,
+    "defaults": "all flags default 0/off => serial byte-identical paths",
+    "dispatch_nozero_only": true,
+    "decode_cap_mode": "legacy(C=n)"
+  },
+  "patches": [
+    {
+      "role": "pcie",
+      "file": "pcie_ep_static.trim_async.py",
+      "md5": "cbd3addd2325ff7725f931f2539b52d0",
+      "sha256": "a7402992acbd437d9b70d5f5f05bbfffa75e6df6687ea3eae64c916831314c06",
+      "desc": "async_hand skeleton + K1-K4 trim（async 手写闭包）",
+      "base_installed_md5": "33aa04d849295847c91aa52d10119302",
+      "public_patch": "deploy/patches/pcie-trim-async-v137.patch"
+    },
+    {
+      "role": "mlp",
+      "file": "mlp_gate.py",
+      "md5": "6be695b47e6a34777715d1fcb7b13dcf",
+      "sha256": "e6103f12a3ff5cdad86387d41341a713e3ed33673edb0520c2fe459d73486f42",
+      "desc": "forward 级 2-chunk pipeline + InputMetadata.num_reqs gate",
+      "base_installed_md5": "98938b51e83f54c4c41bc93274bda3c1",
+      "public_patch": "deploy/patches/mlp-gate-2chunk-v137.patch"
+    }
+  ],
+  "base_installed": {
+    "pcie_ep_static_md5": "33aa04d849295847c91aa52d10119302",
+    "model_runner_md5": "9c028acd9b17f521e3a6602a7b2626ae",
+    "mlp_md5": "98938b51e83f54c4c41bc93274bda3c1"
+  },
+  "ladder": [
+    {"N": 1, "base": {"prefill_tok_s_per_rank": 405.5, "decode_step_ms": 37.03, "ttft_est_ms": 271.3}, "cand": {"prefill_tok_s_per_rank": 432.6, "decode_step_ms": 35.49, "ttft_est_ms": 255.1}},
+    {"N": 4, "base": {"prefill_tok_s_per_rank": 789.5, "decode_step_ms": 53.34, "ttft_est_ms": 534.7}, "cand": {"prefill_tok_s_per_rank": 939.0, "decode_step_ms": 51.92, "ttft_est_ms": 456.6}},
+    {"N": 8, "base": {"prefill_tok_s_per_rank": 1601.5, "decode_step_ms": 67.30, "ttft_est_ms": 541.9}, "cand": {"prefill_tok_s_per_rank": 1796.9, "decode_step_ms": 65.14, "ttft_est_ms": 488.1}},
+    {"N": 16, "base": {"prefill_tok_s_per_rank": 1708.1, "decode_step_ms": 91.37, "ttft_est_ms": 981.3}, "cand": {"prefill_tok_s_per_rank": 2033.6, "decode_step_ms": 89.86, "ttft_est_ms": 837.3}},
+    {"N": 32, "base": {"prefill_tok_s_per_rank": 1611.2, "decode_step_ms": 132.78, "ttft_est_ms": 2019.5}, "cand": {"prefill_tok_s_per_rank": 1735.4, "decode_step_ms": 130.24, "ttft_est_ms": 1882.0}}
+  ],
+  "paired_delta_pct": {
+    "1": {"prefill_pct": 6.7, "decode_pct": -4.2, "ttft_pct": -6.0},
+    "4": {"prefill_pct": 18.9, "decode_pct": -2.7, "ttft_pct": -14.6},
+    "8": {"prefill_pct": 12.2, "decode_pct": -3.2, "ttft_pct": -9.9},
+    "16": {"prefill_pct": 19.1, "decode_pct": -1.7, "ttft_pct": -14.7},
+    "32": {"prefill_pct": 7.7, "decode_pct": -1.9, "ttft_pct": -6.8}
+  },
+  "gates": {
+    "interleaved_5pt": "PASS",
+    "graph": "7/7",
+    "graph_note": "base/cand both 7/7 graph capture finished",
+    "overflow": 0,
+    "overflow_note": "0 lines both arms",
+    "component_trim_parity": "PASS",
+    "component_async_dyn_parity": "PASS",
+    "parity_note": "async dyn parity world1+world7：structural tensors bitwise；y within sync-control noise",
+    "async_component_wall": {
+      "serial_s": 0.1145,
+      "async_s": 0.0808,
+      "speedup_x": 1.417,
+      "setup": "dummy expert GEMM + dyn a2a, tokens=2048"
+    }
+  },
+  "root_cause": {
+    "title": "MIN_TOKENS 阈值错误导致流水被关闭",
+    "detail": "per-step prefill tokens at N16 < 512，MIN_TOKENS=512 会关闭 pipeline 而杀掉收益；改为 InputMetadata.num_reqs>=4 后恢复并超过原收益。",
+    "no_threshold_arm": {"N16": {"prefill_pct": 19.2, "ttft_pct": -15.0}, "N32": {"prefill_pct": 7.9, "ttft_pct": -6.7}, "decode_pct_range": "-2.2~-2.5"},
+    "n1_note": "N1 pipeline-off，仍由 trim 得到 +6.7% prefill / -4.2% decode"
+  },
+  "limits": [
+    "staged 候选：生产安装态未变（pcie_ep_static 33aa04d8 / model_runner 9c028acd / mlp 98938b51），本页不是已安装版本。",
+    "所有 flag 默认关（serial byte-identical 路径）；收益来自显式开 TRIM/ASYNC_COMM/CHUNK2_OVERLAP + MIN_REQS=4。",
+    "单窗口 interleaved 5pt（base1→cand→base2，repeats=2）；引擎非确定 => 精度同级非 bitwise，绝对值不可跨窗口/跨版本混比。",
+    "通信仍为 host-relay HCCL AIV ceiling 的 82.3%；GEMM 363.6 TFLOPS roof、prefill MFU ~10-11%、HBM 734 GB/s 未饱和（未变）。",
+    "async 组件 wall 1.417x 是组件级（dummy expert GEMM + dyn a2a）证据，不等于端到端 1.417x。"
+  ],
+  "install_rollback": {
+    "install": [
+      "cp pcie_ep_static.trim_async.py deepinfer/pcie_ep_static.py",
+      "cp mlp_gate.py deepinfer/model_executor/models/v4_modules/mlp.py",
+      "launch with flags: DEEPINFER_KERNEL_TRIM=1 DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM=1 DEEPINFER_PREFILL_CHUNK2_OVERLAP=1 DEEPINFER_PREFILL_CHUNK2_MIN_REQS=4 DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS=0"
+    ],
+    "rollback": [
+      "restore backups /home/mch/dev/handoff-patches/*/pcie_ep_static.py.bak + mlp.py.bak",
+      "verify md5 33aa04d849295847c91aa52d10119302 / 98938b51e83f54c4c41bc93274bda3c1"
+    ]
+  },
+  "source": {
+    "release_dir": "/data/tmp/v41f-profile/v137_release/",
+    "release_notes": {"file": "RELEASE_NOTES.md", "md5": "1df11dee597abdff7e0ddb846312cefd", "sha256": "4fd8b3595535338da498279dd1b9869b22a02d9373d7682d8b0208226e0f76d1"},
+    "candidate_json": {"file": "v137_candidate.json", "md5": "7003b2f60e7c61ef9af3077c24dd61d0", "sha256": "89dad17d236a21161a893b4509bdaea1a033e00ab8a5689572dff57c7623761c"},
+    "remote_evidence": ["/tmp/final_il_base1.log|json", "/tmp/final_il_cand.log|json", "/tmp/final_il_base2.log|json", "/tmp/rc_*.log|json", "/tmp/merged_asyncpar/", "/tmp/merged_kt0/"]
+  }
+}

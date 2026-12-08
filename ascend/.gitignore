@@ -1,0 +1,42 @@
+# 权重与模型文件
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+weights/
+model/
+
+# 日志与临时
+*.log
+logs/
+tmp/
+*.tmp
+*.part
+core
+core.*
+
+# Python / 构建
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+out/
+output/
+.kernel_meta/
+kernel_meta/
+
+# 敏感/本地配置
+.env
+.env.*
+.passwd*
+*.pem
+*.key
+
+# 大归档
+*.tar
+*.tar.gz
+*.zip

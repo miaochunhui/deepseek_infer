@@ -1,0 +1,24 @@
+diff --git a/deep_gemm/include/deep_gemm/ascend.hpp b/deep_gemm/include/deep_gemm/ascend.hpp
+index 1e83e0c..87afbdb 100644
+--- a/deep_gemm/include/deep_gemm/ascend.hpp
++++ b/deep_gemm/include/deep_gemm/ascend.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <c_api/asc_simd.h>
++#include <utils/debug/asc_assert.h>  // CANN 9.2.1: ascendc_assert must be included explicitly
+ #include <deep_gemm/common.hpp>
+ 
+ // Device primitives, split by abstraction layer:
+diff --git a/deep_gemm/include/deep_gemm/transform_sf.hpp b/deep_gemm/include/deep_gemm/transform_sf.hpp
+index fbd2e5e..bb2f9a0 100644
+--- a/deep_gemm/include/deep_gemm/transform_sf.hpp
++++ b/deep_gemm/include/deep_gemm/transform_sf.hpp
+@@ -5,6 +5,7 @@
+ 
+ #include <deep_gemm/ascend.hpp>
+ #include <c_api/asc_simd.h>
++#include <utils/debug/asc_assert.h>  // CANN 9.2.1: ascendc_assert is no longer included implicitly
+ 
+ using namespace __cce_simd;
+ 

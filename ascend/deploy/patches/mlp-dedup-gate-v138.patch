@@ -1,0 +1,14 @@
+--- mlp_gate.py
++++ mlp_dedup_gate.py
+@@ -612,6 +612,11 @@
+             _c2min = int(os.environ.get("DEEPINFER_PREFILL_CHUNK2_MIN_TOKENS", "0"))
+             _c2tokens = int(hidden_states_bf16.shape[0])
+             _c2reqs = int(getattr(input_metadata, "num_reqs", 0) or 0)
++            _dedup_env = os.environ.get("DEEPINFER_PCIE_EP_DISPATCH_DEDUP", "0").lower() in ("1", "true", "yes", "on")
++            _dedup_minreq = int(os.environ.get("DEEPINFER_PCIE_EP_DISPATCH_DEDUP_MIN_REQS", "4"))
++            _buf = getattr(self, "ep_buffer", None)
++            if _buf is not None:
++                _buf._dispatch_dedup_runtime = bool(_dedup_env and _c2reqs >= _dedup_minreq)
+             if _c2on and input_metadata.is_prompt and _c2reqs >= _c2minreq and _c2tokens >= _c2min:
+                 return self._forward_chunk2_overlap(hidden_states, hidden_states_bf16, input_metadata,
+                                                     topk_idx, topk_weights, dispatch_x)

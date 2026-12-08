@@ -1,0 +1,216 @@
+--- pcie_ep_static.trim_async.py
++++ pcie_ep_static.trim_async_dedup_gate.py
+@@ -187,6 +187,8 @@
+         self.cap_sigma = _env_float("DEEPINFER_PCIE_EP_STATIC_CAP_SIGMA", _DEFAULT_SIGMA)
+         self.cap_margin = _env_int("DEEPINFER_PCIE_EP_STATIC_CAP_MARGIN", _DEFAULT_MARGIN)
+         self.async_comm = _env_bool("DEEPINFER_PCIE_EP_STATIC_ASYNC_COMM", False)
++        self.dispatch_dedup = _env_bool("DEEPINFER_PCIE_EP_DISPATCH_DEDUP", False)
++        self._dispatch_dedup_runtime = None  # mlp sets per-forward (num_reqs gate)
+         self._async_a2a = None  # async split uses _async_a2a_stream; no external module import
+         self.prefill_cap_mode = _env_str("DEEPINFER_PCIE_EP_STATIC_PREFILL_CAP_MODE", "n").lower()
+         self.decode_cap_mode = _env_str("DEEPINFER_PCIE_EP_STATIC_DECODE_CAP_MODE", "stat").lower()
+@@ -581,9 +583,193 @@
+             ev = torch.npu.Event(); ev.record()
+         return ev
+ 
++    def _dedup_is_on(self):
++        rt = getattr(self, "_dispatch_dedup_runtime", None)
++        if rt is not None:
++            return bool(rt)
++        return bool(getattr(self, "dispatch_dedup", False))
++
++    # ------------------------------ Step3A: prefill dispatch token->peer dedup
++    def _dispatch_prefill_dyn_dedup(self, x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
++                                    align, dev, num_experts, cumulative_local_expert_recv_stats,
++                                    async_mode: bool):
++        """prefill dyn dispatch：同 (token, dest_peer) 的多条 route 只发一份 payload。
++        纯复制：发送端按组打包，接收端 repeat 展开成 per-route 行后完全复用原 receiver 逻辑。
++        invalid route 保持单行（expert=-1/wts=0，k=1）。"""
++        world = self.world
++        topk = int(topk)
++        n = int(t_tokens) * topk
++        src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)
++        spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0).expand(t_tokens, topk).reshape(-1)
++        valid = (idx >= 0) & (idx < int(num_experts))
++        dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
++                         rounding_mode="floor")
++        _ar_n = torch.arange(n, device=dev, dtype=torch.int64)
++        dest = torch.where(valid, dest, _ar_n % int(world))
++        # 发送端一次 host sync 前：group key 按 (peer, token) 排序；invalid route 用唯一 key 保持单行。
++        stride = int(t_tokens) + n + 1
++        tok_i = src_tok.to(torch.int64)
++        gkey = torch.where(valid, dest * stride + tok_i,
++                          dest * stride + (int(t_tokens) + _ar_n))
++        sort_idx = _stable_argsort(gkey, self.argsort_float)
++        sg = gkey[sort_idx]
++        newg = torch.ones(n, dtype=torch.bool, device=dev)
++        if n > 1:
++            newg[1:] = sg[1:] != sg[:-1]
++        gid_sorted = torch.cumsum(newg.to(torch.int64), 0) - 1
++        n_groups = int(gid_sorted[-1].item()) + 1
++        grp_dest = sg[newg] // stride
++        grp_route = sort_idx[newg]
++        grp_tok = src_tok[grp_route]
++        grp_valid = valid[grp_route]
++        grp_sizes = torch.bincount(gid_sorted, minlength=n_groups)
++        gstart = torch.zeros(n_groups, dtype=torch.int64, device=dev)
++        gstart.index_copy_(0, gid_sorted[newg], torch.arange(n, device=dev, dtype=torch.int64)[newg])
++        rank_in_group = torch.arange(n, device=dev, dtype=torch.int64) - gstart[gid_sorted]
++        spec_s, idx_s, wts_s = spec[sort_idx], idx[sort_idx], wts[sort_idx]
++        valid_s = valid[sort_idx]
++        words = 2 + 3 * topk
++        meta = torch.zeros((n_groups, words), dtype=torch.int32, device=dev)
++        meta[:, 0] = grp_tok
++        meta[:, 1] = grp_sizes.to(torch.int32)
++        pos = gid_sorted * words + 2 + rank_in_group
++        meta_flat = meta.view(-1)
++        meta_flat.index_copy_(0, pos, spec_s)
++        meta_flat.index_copy_(0, pos + topk,
++                             torch.where(valid_s, idx_s, torch.full_like(idx_s, -1)))
++        wbits = wts_s.view(torch.int32)
++        meta_flat.index_copy_(0, pos + 2 * topk,
++                             torch.where(valid_s, wbits, torch.zeros_like(wbits)))
++        send_x = torch.where(grp_valid.unsqueeze(1), x_bf[grp_tok], torch.zeros_like(x_bf[grp_tok]))
++        payload = torch.zeros((n_groups, hidden + 2 * words), dtype=torch.bfloat16, device=dev)
++        payload[:, :hidden] = send_x
++        payload[:, hidden:] = meta.view(torch.bfloat16)
++        # group-level split 只用于本次 a2a payload；combine 仍需要 route-level split（原语义）。
++        cnt = torch.bincount(grp_dest, minlength=world).to(torch.int64)
++        route_cnt = torch.bincount(dest, minlength=world).to(torch.int64)
++        gathered = [torch.empty((world,), dtype=torch.int64, device=dev) for _ in range(world)]
++        dist.all_gather(gathered, cnt, group=self.group)
++        gathered_r = [torch.empty((world,), dtype=torch.int64, device=dev) for _ in range(world)]
++        dist.all_gather(gathered_r, route_cnt, group=self.group)
++        _allv = torch.stack([cnt] + gathered, 0).cpu().tolist()
++        _allr = torch.stack([route_cnt] + gathered_r, 0).cpu().tolist()
++        send_split_groups = [int(v) for v in _allv[0]]
++        grp_recv_split = [int(row[self.rank]) for row in _allv[1:]]
++        send_split = [int(v) for v in _allr[0]]          # route-level（combine 用）
++        recv_split = [int(row[self.rank]) for row in _allr[1:]]
++        route_order = _stable_argsort(dest, self.argsort_float)
++        send_tok_route = src_tok[route_order]
++        send_valid_route = valid[route_order]
++        total_recv = int(sum(grp_recv_split))
++        rp = torch.empty((total_recv, hidden + 2 * words), dtype=torch.bfloat16, device=dev)
++
++        def _submit():
++            dist.all_to_all_single(rp, payload, output_split_sizes=grp_recv_split,
++                                   input_split_sizes=send_split_groups, group=self.group)
++
++        ev = self._submit_on_comm_stream(_submit) if async_mode else None
++        if not async_mode:
++            _submit()
++
++        def _finish_impl():
++            meta_r = rp[:, hidden:].contiguous().view(torch.int32).reshape(total_recv, words)
++            tokg = meta_r[:, 0]
++            kg = meta_r[:, 1].to(torch.int64)
++            specg = meta_r[:, 2:2 + topk]
++            expg = meta_r[:, 2 + topk:2 + 2 * topk]
++            wtsg = meta_r[:, 2 + 2 * topk:2 + 3 * topk].view(torch.float32)
++            mask = (torch.arange(topk, device=dev).unsqueeze(0) < kg.unsqueeze(1)).reshape(-1)
++            gid_route = torch.repeat_interleave(torch.arange(total_recv, device=dev), kg)
++            spec_x = specg.reshape(-1)[mask]
++            exp_x = expg.reshape(-1)[mask]
++            wts_x = wtsg.reshape(-1)[mask]
++            tok_x = tokg[gid_route]
++            rtok = torch.where(exp_x >= 0, tok_x, torch.full_like(tok_x, -1))
++            rslot = spec_x
++            rexp = exp_x
++            rw = wts_x
++            src_of_grp = torch.arange(world, device=dev, dtype=torch.int32).repeat_interleave(
++                torch.tensor(grp_recv_split, dtype=torch.int64, device=dev))
++            src_of = src_of_grp[gid_route]
++            rx = rp[:, :hidden][gid_route]
++            mrecv = int(gid_route.numel())
++            assert mrecv == int(sum(recv_split)), (mrecv, recv_split)
++            # 还原原 per-sender route order：sender 内按 (true token, spec) = 原 route index 顺序
++            ordkey = (src_of.to(torch.int64) * (int(t_tokens) + 1) + tok_x.to(torch.int64)) * topk + rslot.to(torch.int64)
++            ord = _stable_argsort(ordkey, self.argsort_float)
++            rx, rtok, rslot, rexp, rw, src_of = rx[ord], rtok[ord], rslot[ord], rexp[ord], rw[ord], src_of[ord]
++            lex = (rexp.to(torch.int64) - self.rank * local_experts)
++            key = (lex * world + src_of.to(torch.int64)) * (int(t_tokens) + 1) + rtok.to(torch.int64)
++            perm = _stable_argsort(key, self.argsort_float)
++            exp_sorted = lex[perm]
++            exp_safe = exp_sorted.clamp_min(0)
++            row_valid = rtok[perm] >= 0
++            vcum = torch.cumsum(row_valid.to(torch.int64), 0) - row_valid.to(torch.int64)
++            counts = torch.zeros((local_experts,), dtype=torch.int32, device=dev)
++            counts.scatter_add_(0, exp_safe.to(torch.int32), row_valid.to(torch.int32))
++            aligned = torch.div(counts + (align - 1), align, rounding_mode="floor") * align
++            aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
++            psum = torch.cumsum(aligned.to(torch.int64), 0).to(torch.int32)
++            m_pad_max = max(int(local_experts) * align, int(psum[-1].item()))
++            self.last_m_pad_max = m_pad_max
++            self._m_pad_max_ref = m_pad_max
++            m_rows = m_pad_max + 1
++            rx_pad = (torch.empty((m_rows, hidden), dtype=torch.bfloat16, device=dev) if self.nozero
++                      else torch.zeros((m_rows, hidden), dtype=torch.bfloat16, device=dev))
++            rw_pad = torch.zeros((m_rows,), dtype=torch.float32, device=dev)
++            starts = torch.cumsum(counts.to(torch.int64), 0) - counts.to(torch.int64)
++            block_start = psum.to(torch.int64) - aligned.to(torch.int64)
++            pos_raw = block_start[exp_safe] + (vcum - starts[exp_safe])
++            dummy = m_pad_max
++            pos_pad = torch.where(row_valid, pos_raw, torch.full_like(pos_raw, dummy))
++            rx_pad.index_copy_(0, pos_pad, rx[perm])
++            rw_pad.index_copy_(0, pos_pad, rw[perm])
++            if cumulative_local_expert_recv_stats is not None:
++                try:
++                    cumulative_local_expert_recv_stats.add_(counts.to(cumulative_local_expert_recv_stats.dtype))
++                except Exception:  # noqa: BLE001
++                    pass
++            if self.use_fp8_dispatch:
++                import tile_kernels
++                cast_kwargs = dict(fmt="e4m3", num_per_channels=32, round_sf=True,
++                                   use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
++                if self.lean_cast:
++                    fp8_buf, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, hidden, dev)
++                    gathered = rx_pad[pos_pad]
++                    cast_x, cast_sf = tile_kernels.quant.per_token_cast(gathered, **cast_kwargs)
++                    fp8_u8.index_copy_(0, pos_pad, cast_x.view(torch.uint8))
++                    packed_sf.index_copy_(1, pos_pad, cast_sf.T)
++                    recv_x = (fp8_buf.detach(), packed_sf.T.detach())
++                else:
++                    recv_x = tile_kernels.quant.per_token_cast(rx_pad, **cast_kwargs)
++            else:
++                recv_x = rx_pad
++            meta = {"perm": perm, "mrecv": mrecv, "C": 0, "rtok": rtok, "src_of": src_of,
++                    "pos_pad": pos_pad, "hidden": hidden, "t": t_tokens, "topk": topk, "n": n,
++                    "m_pad_max": m_pad_max, "row_valid": row_valid, "x": rx_pad,
++                    "dyn": True, "send_split": send_split, "recv_split": recv_split,
++                    "send_tok": send_tok_route, "send_valid": send_valid_route,
++                    "send_split_groups": send_split_groups, "grp_recv_split": grp_recv_split,
++                    "dedup": True, "dedup_groups": n_groups}
++            handle = StaticEPHandle(psum, meta, t_tokens, hidden, num_experts, world, self.rank)
++            return _EventOverlap(recv_x, None, rw_pad, handle)
++
++        def _finish():
++            if async_mode:
++                torch.npu.current_stream().wait_event(ev)
++            return _finish_impl()
++
++        if async_mode:
++            return _AsyncDynHandle(ev, _finish)
++        return _finish_impl()
++
+     # ---------------------------------------------------- Phase-2: prefill 动态 a2a
+     def _dispatch_prefill_dyn(self, x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
+                               align, dev, num_experts, cumulative_local_expert_recv_stats):
++        if self._dedup_is_on():
++            return self._dispatch_prefill_dyn_dedup(x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
++                                                    align, dev, num_experts, cumulative_local_expert_recv_stats,
++                                                    async_mode=bool(getattr(self, "async_comm", False)))
+         if not getattr(self, "async_comm", False):
+             return self._dispatch_prefill_dyn_serial(x_bf, idx, wts, topk, t_tokens, hidden, local_experts, align, dev, num_experts, cumulative_local_expert_recv_stats)
+         world = self.world
+@@ -694,6 +880,10 @@
+ 
+     def _dispatch_prefill_dyn_serial(self, x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
+                               align, dev, num_experts, cumulative_local_expert_recv_stats):
++        if self._dedup_is_on():
++            return self._dispatch_prefill_dyn_dedup(x_bf, idx, wts, topk, t_tokens, hidden, local_experts,
++                                                    align, dev, num_experts, cumulative_local_expert_recv_stats,
++                                                    async_mode=False)
+         world = self.world
+         n = int(t_tokens) * int(topk)
+         src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)

@@ -1,0 +1,213 @@
+--- pcie_ep_static.py
++++ pcie_ep_static.trim.py
+@@ -184,6 +184,10 @@
+         self.watch_overflow = _env_bool("DEEPINFER_PCIE_EP_STATIC_OVERFLOW_WATCH", True)
+         self.strict = _env_bool("DEEPINFER_PCIE_EP_STATIC_STRICT", False)
+         self.argsort_float = _env_bool("DEEPINFER_PCIE_EP_STATIC_ARGSORT_FLOAT", False)
++        # kernel_trim: 仅 kernel 级等价消除（env 默认关；子项 K1/K2/K3 全由 master 控制）
++        self.kernel_trim = _env_bool("DEEPINFER_KERNEL_TRIM", False)
++        self._kt_const: dict = {}
++        self._kt_k2_checked = False
+ 
+         # device 侧溢出检测：accumulated-max（每层约 4 kernel，取代旧版 8 kernel 的 sum 累计）
+         self._cap_over_max: torch.Tensor | None = None   # max(cnt_d - C)，>=1 即溢出
+@@ -203,7 +207,41 @@
+     def get_theoretical_num_sms(self, num_experts: int = 0, num_topk: int = 0) -> int:
+         return 8
+ 
++    def _trim_make_consts(self, dev, t_tokens, topk, n, C):
++        """K1 常量缓存构造器（capture 前 prebuild / 首次 eager 调用共用）。"""
++        key = (dev, int(t_tokens), int(topk), int(n), int(C))
++        _kc = self._kt_const.get(key)
++        if _kc is None:
++            s_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1)
++            s_tok = s_tok.expand(t_tokens, topk).reshape(-1).contiguous()
++            s_spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0)
++            s_spec = s_spec.expand(t_tokens, topk).reshape(-1).contiguous()
++            s_ar = torch.arange(n, device=dev, dtype=torch.int64)
++            s_ones = torch.ones(n, device=dev, dtype=torch.int64)
++            s_modv = torch.arange(n, device=dev, dtype=torch.int64) % int(self.world)
++            s_srcof = torch.arange(self.world, device=dev, dtype=torch.int32)
++            s_srcof = s_srcof.repeat_interleave(C).contiguous()
++            _kc = {"src_tok": s_tok, "spec": s_spec, "ar": s_ar, "ones": s_ones,
++                   "modv": s_modv, "src_of": s_srcof}
++            self._kt_const[key] = _kc
++        return _kc
++
+     def capture(self) -> _DummyEvent:
++        if getattr(self, "kernel_trim", False):
++            # K1 要求：decode graph capture 前把所有 bucket 的常量建好，避免 capture 内首次分配/算子。
++            try:
++                dev = torch.device("cuda")
++                max_t = min(int(self.num_max_tokens_per_rank), 64)
++                for t_tok in range(1, max_t + 1):
++                    n_tok = t_tok * int(self.num_topk)
++                    if self.decode_cap_mode == "n":
++                        cap = int(n_tok)
++                    else:
++                        cap = self._resolve_capacity(n_tok)
++                    self._trim_make_consts(dev, t_tok, int(self.num_topk), n_tok, cap)
++            except Exception:
++                # 设备别名不可用时退化为首次 eager 调用建缓存；capture 内 miss 会显式报错（见 dispatch）
++                pass
+         return _DummyEvent()
+ 
+     def destroy(self) -> None:
+@@ -356,21 +394,39 @@
+         self.last_n = n
+ 
+         # ---- 发送侧：每个 peer 固定 C 行（等长 all_to_all）----
+-        src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)
+-        spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0).expand(t_tokens, topk).reshape(-1)
+         valid = idx >= 0
+-        dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
+-                         rounding_mode="floor")  # [n]
+-        # P0: invalid/padding 路由不能全压 dest0（否则 n 条全到同一 peer -> 容量溢出/负载塌缩）
+-        _ar_n = torch.arange(n, device=dev, dtype=torch.int64)
+-        dest = torch.where(valid.to(torch.bool), dest, _ar_n % int(self.world))
+-        order = _stable_argsort(dest, self.argsort_float)
+-        dest_sorted = dest[order]
+-        cnt = torch.zeros((self.world,), dtype=torch.int64, device=dev)
+-        cnt.scatter_add_(0, dest, torch.ones_like(dest))
+-        start = torch.cumsum(cnt, 0) - cnt
+-        ar = torch.arange(n, device=dev, dtype=torch.int64)
+-        pos_sorted = dest_sorted * C + (ar - start[dest_sorted])
++        if self.kernel_trim:
++            # K1: (dev,t,topk,n,C) 常量缓存；capture() 已按 num_max_tokens_per_rank 预建全部 bucket。
++            _kkey = (dev, int(t_tokens), int(topk), int(n), int(C))
++            if _is_capturing() and _kkey not in self._kt_const:
++                raise RuntimeError(
++                    "KERNEL_TRIM K1 常量缓存 capture miss: shape=%r 未被 capture() prebuild 覆盖" % (_kkey,))
++            _kc = self._trim_make_consts(dev, t_tokens, topk, n, C)
++            src_tok, spec = _kc["src_tok"], _kc["spec"]
++            dest = torch.div(idx.to(torch.int64).clamp_min(0), local_experts, rounding_mode="floor")
++            dest = torch.where(valid, dest, _kc["modv"])
++            order = _stable_argsort(dest, self.argsort_float)
++            dest_sorted = dest[order]
++            cnt = torch.zeros((self.world,), dtype=torch.int64, device=dev)
++            cnt.scatter_add_(0, dest, _kc["ones"])
++            start = torch.cumsum(cnt, 0) - cnt
++            ar = _kc["ar"]
++            pos_sorted = dest_sorted * C + (ar - start[dest_sorted])
++        else:
++            src_tok = torch.arange(t_tokens, device=dev, dtype=torch.int32).unsqueeze(1).expand(t_tokens, topk).reshape(-1)
++            spec = torch.arange(topk, device=dev, dtype=torch.int32).unsqueeze(0).expand(t_tokens, topk).reshape(-1)
++            dest = torch.div(torch.where(valid, idx, torch.zeros_like(idx)).to(torch.int64), local_experts,
++                             rounding_mode="floor")  # [n]
++            # P0: invalid/padding 路由不能全压 dest0（否则 n 条全到同一 peer -> 容量溢出/负载塌缩）
++            _ar_n = torch.arange(n, device=dev, dtype=torch.int64)
++            dest = torch.where(valid.to(torch.bool), dest, _ar_n % int(self.world))
++            order = _stable_argsort(dest, self.argsort_float)
++            dest_sorted = dest[order]
++            cnt = torch.zeros((self.world,), dtype=torch.int64, device=dev)
++            cnt.scatter_add_(0, dest, torch.ones_like(dest))
++            start = torch.cumsum(cnt, 0) - cnt
++            ar = torch.arange(n, device=dev, dtype=torch.int64)
++            pos_sorted = dest_sorted * C + (ar - start[dest_sorted])
+         if self.watch_overflow:
+             # 每 peer 发送行数超过 C 会让 pos_sorted 落进相邻 peer 段（静默错）；
+             # accumulated-max 记录 max(cnt_d - C)（sub+amax+maximum，3 kernel）。
+@@ -379,7 +435,14 @@
+         # 用 contiguous send_h 中转而不是直接 index_copy_ 进 packed 的 strided 视图：
+         # 后者在 NPU graph capture 下的行为未验证（旧实现即此写法且 capture 已验证 PASS），
+         # 这里优先保证 capture 兼容性（代价 ~10MB/层 memset+copy）。
+-        packed = torch.zeros((mrecv, hidden + 8), dtype=torch.bfloat16, device=dev)
++        # K2 invariant（staged trim）：packed 的 hidden 段 = send_h 全行 copy，meta 段 = meta_i 全行 copy，
++        # 所以 zeros 初始化是冗余的；unused 行只会是 invalid 行：接收侧 row_valid = rtok[perm] >= 0，
++        # 且 pos_pad 对 invalid 行统一落到尾部 dummy 行（不参与 GEMM/combine），其 payload 永不被消费。
++        # 首次 eager 调用做一次 zeros 路径 vs empty 路径的字节级断言（DEEPINFER_KERNEL_TRIM_CHECK=1，默认开）。
++        if self.kernel_trim:
++            packed = torch.empty((mrecv, hidden + 8), dtype=torch.bfloat16, device=dev)
++        else:
++            packed = torch.zeros((mrecv, hidden + 8), dtype=torch.bfloat16, device=dev)
+         meta_i = torch.zeros((mrecv, 4), dtype=torch.int32, device=dev)
+         meta_i[:, 0] = -1
+         send_h = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
+@@ -391,10 +454,27 @@
+         mm = torch.empty((n, 4), dtype=torch.int32, device=dev)
+         mm[:, 0] = torch.where(valid_sorted, rows, torch.full_like(rows, -1))
+         mm[:, 1] = spec[order]
+-        mm[:, 2] = torch.where(valid_sorted, idx[order], torch.full_like(idx[order], -1))
+-        mm[:, 3] = torch.where(valid_sorted, wts[order], torch.zeros_like(wts[order])).view(torch.int32)
++        if self.kernel_trim:
++            mm[:, 2] = idx[order]                    # invalid 本身 -1；valid 原值
++            mm[:, 3] = wts[order].view(torch.int32)  # invalid weights 被 row_valid 屏蔽
++        else:
++            mm[:, 2] = torch.where(valid_sorted, idx[order], torch.full_like(idx[order], -1))
++            mm[:, 3] = torch.where(valid_sorted, wts[order], torch.zeros_like(wts[order])).view(torch.int32)
+         meta_i.index_copy_(0, pos_sorted, mm)
+         packed[:, hidden:] = meta_i.view(torch.bfloat16)
++        if (self.kernel_trim and _env_bool("DEEPINFER_KERNEL_TRIM_CHECK", True)
++                and (not _is_capturing()) and (not self._kt_k2_checked)):
++            # K2 guard: 用同一 send_h/meta 写入路径构造 zeros 参考，字节级验证 empty 版被完全覆盖。
++            try:
++                ref = torch.zeros_like(packed)
++                ref_h = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
++                ref_h.index_copy_(0, pos_sorted, send_rows)
++                ref[:, :hidden] = ref_h
++                ref[:, hidden:] = meta_i.view(torch.bfloat16)
++                assert torch.equal(ref.view(torch.uint8), packed.view(torch.uint8)), (
++                    "KERNEL_TRIM K2 guard failed: packed empty 未被完整写入")
++            finally:
++                self._kt_k2_checked = True
+         rp = self._a2a(packed)
+         rx = rp[:, :hidden]
+         meta_r = rp[:, hidden:].contiguous().view(torch.int32)
+@@ -402,7 +482,7 @@
+         rw = meta_r[:, 3].contiguous().view(torch.float32)
+ 
+         # ---- 接收侧：只把 rtok>=0 的行计入 expert 计数/psum；padding 行位置落 dummy ----
+-        src_of = torch.arange(self.world, device=dev, dtype=torch.int32).repeat_interleave(C)
++        src_of = _kc["src_of"] if self.kernel_trim else torch.arange(self.world, device=dev, dtype=torch.int32).repeat_interleave(C)
+         lex = (rexp.to(torch.int64) - self.rank * local_experts)
+         # 排序键必须是 lex-major 的严格分组键：stride 要覆盖 (src*(t+1)+rtok) 的最大值
+         # world*(t+1)-2。旧实现用 (world*t+1) 作 stride，world>2 时相邻 expert 组会交错，
+@@ -416,7 +496,8 @@
+         counts = torch.zeros((local_experts,), dtype=torch.int32, device=dev)
+         counts.scatter_add_(0, exp_safe.to(torch.int32), row_valid.to(torch.int32))
+         aligned = torch.div(counts + (align - 1), align, rounding_mode="floor") * align
+-        aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
++        if not self.kernel_trim:  # counts==0 时 ceil(0/align)*align 已恒为 0
++            aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
+         psum = torch.cumsum(aligned.to(torch.int64), 0).to(torch.int32)
+         m_pad_max = local_experts * align
+         self.last_m_pad_max = m_pad_max
+@@ -434,7 +515,8 @@
+         block_start = psum.to(torch.int64) - aligned.to(torch.int64)
+         pos_raw = block_start[exp_safe] + (vcum - starts[exp_safe])
+         dummy = m_pad_max
+-        pos_pad = torch.where(row_valid, pos_raw, torch.full_like(pos_raw, dummy))
++        pos_pad = (pos_raw.masked_fill(~row_valid, dummy) if self.kernel_trim
++                   else torch.where(row_valid, pos_raw, torch.full_like(pos_raw, dummy)))
+         rx_pad.index_copy_(0, pos_pad, rx[perm])
+         rw_pad.index_copy_(0, pos_pad, rw[perm])
+         if cumulative_local_expert_recv_stats is not None:
+@@ -625,8 +707,12 @@
+         else:
+             rev = torch.zeros((mrecv, hidden), dtype=torch.bfloat16, device=dev)
+         rev[perm] = gather
+-        tok = torch.zeros((mrecv,), dtype=torch.int32, device=dev)
+-        tok[perm] = meta["rtok"][perm]
++        if self.kernel_trim:
++            # K3: perm 是置换 => tok[perm]=rtok[perm] 恒等于 tok=rtok；contiguous 为后续 view(bf16)
++            tok = meta["rtok"].contiguous()
++        else:
++            tok = torch.zeros((mrecv,), dtype=torch.int32, device=dev)
++            tok[perm] = meta["rtok"][perm]
+         # 回传与接收同序（recv 顺序即 peer rank 顺序的等长块）；mrecv 行全部被填写。
+         if self.nozero:
+             back = torch.empty((self.world * C, hidden + 2), dtype=torch.bfloat16, device=dev)
+@@ -636,8 +722,12 @@
+         back[:n_valid, :hidden] = rev
+         back[:n_valid, hidden:] = tok.unsqueeze(1).view(torch.bfloat16)
+         out = self._a2a(back)
++        if self.kernel_trim:
++            # K3: otok 直接 int32 视图取 meta 列，去掉 Slice+contiguous 的 ViewCopy
++            otok = out.view(torch.int32)[:, hidden // 2].reshape(-1)
++        else:
++            otok = out[:, hidden:].contiguous().view(torch.int32).reshape(-1)
+         y = torch.zeros((meta["t"], hidden), dtype=torch.bfloat16, device=dev)
+-        otok = out[:, hidden:].contiguous().view(torch.int32).reshape(-1)
+         row_ok = otok >= 0
+         # masked_fill 而不是 “NaN * 0”：padding 行/未初始化行即使是 NaN 也不会污染正常行。
+         contrib = out[:, :hidden].masked_fill((~row_ok).unsqueeze(1), 0.0)

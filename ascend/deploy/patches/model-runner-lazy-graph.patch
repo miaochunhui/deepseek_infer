@@ -1,0 +1,61 @@
+diff --git a/deepinfer/worker/model_runner.py b/deepinfer/worker/model_runner.py
+index 9a03065..93b370a 100644
+--- a/deepinfer/worker/model_runner.py
++++ b/deepinfer/worker/model_runner.py
+@@ -71,12 +71,9 @@ class ModelRunner:
+ 
+         # cudagraph
+         self.use_cuda_graph = not envs.DEEPINFER_ENFORCE_EAGER and self.parallel_config.engine_type != EngineType.PROMPT
++        # PCIe fallback: create graph runners lazily (at capture time) so that model loading
++        # does not pre-consume NPU memory and OOM on expert weight materialization.
+         self.cuda_graph_runner: CudaGraphRunner | None = None
+-        if self.use_cuda_graph:
+-            self.cuda_graph_runner = CudaGraphRunner(
+-                max_batch_size=self.scheduler_config.max_num_seqs * (1 + self.nextn),
+-                input_on_device=envs.DEEPINFER_ZERO_OVERHEAD_SCHEDULING,
+-            )
+         self.dflash_use_cuda_graph = (
+             self.use_cuda_graph
+             and not envs.DEEPINFER_DFLASH_ENFORCE_EAGER
+@@ -84,14 +81,22 @@ class ModelRunner:
+             and self.model_config.model_cfg.gpt.get("dflash_cfg") is not None
+         )
+         self.dflash_cuda_graph_runner: DFlashCudaGraphRunner | None = None
+-        if self.dflash_use_cuda_graph:
++
++        self.block_size = block_size
++
++    def _ensure_graph_runners(self) -> None:
++        """Lazily create CUDA graph runners right before capture (PCIe fallback memory budget)."""
++        if self.use_cuda_graph and self.cuda_graph_runner is None:
++            self.cuda_graph_runner = CudaGraphRunner(
++                max_batch_size=self.scheduler_config.max_num_seqs * (1 + self.nextn),
++                input_on_device=envs.DEEPINFER_ZERO_OVERHEAD_SCHEDULING,
++            )
++        if self.dflash_use_cuda_graph and self.dflash_cuda_graph_runner is None:
+             self.dflash_cuda_graph_runner = DFlashCudaGraphRunner(
+                 max_num_seqs=self.scheduler_config.max_num_seqs,
+                 do_sample=self.is_driver_worker,
+             )
+ 
+-        self.block_size = block_size
+-
+     @torch.inference_mode()
+     def load_model(self, skip_load: bool = False) -> None:
+         self.model: DeepseekForCausalLM = get_model(self.model_config, skip_load)
+@@ -515,6 +520,7 @@ class ModelRunner:
+     def capture_model(self, kv_caches: GPUCacheInterface) -> None:
+         if not self.use_cuda_graph:
+             return
++        self._ensure_graph_runners()
+ 
+         start_time = time.perf_counter()
+ 
+@@ -532,6 +538,7 @@ class ModelRunner:
+     def capture_dflash_model(self, kv_caches: GPUCacheInterface) -> None:
+         if not self.dflash_use_cuda_graph:
+             return
++        self._ensure_graph_runners()
+ 
+         start_time = time.perf_counter()
+ 

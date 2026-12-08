@@ -1,0 +1,44 @@
+{
+ "version": "v13.3-opt-candidate",
+ "date": "2026-11-04",
+ "config": {
+  "dispatch_only_nozero_patch": "pcie_ep_static.nzdo.py md5 8683b36f310d843eea9cfa58310fb1b3",
+  "combine_semantics": "zeros unchanged",
+  "cap_mode": "legacy(C=n)"
+ },
+ "paired_deltas": {
+  "1": {
+   "prefill_pct": 19.6,
+   "decode_ms_pct": -13,
+   "ttft_batch_pct": -17.7
+  },
+  "4": {
+   "prefill_pct": 10.3,
+   "decode_ms_pct": -8.5,
+   "ttft_batch_pct": -15.9
+  },
+  "8": {
+   "prefill_pct": 7.5,
+   "decode_ms_pct": -6,
+   "ttft_batch_pct": -14.8
+  },
+  "16": {
+   "prefill_pct": 1.1,
+   "decode_ms_pct": -4.9,
+   "ttft_batch_pct": -10.8
+  },
+  "32": {
+   "prefill_pct": 1.5,
+   "decode_ms_pct": -3.2,
+   "ttft_batch_pct": -8.3
+  }
+ },
+ "evidence": {
+  "nz0_sha": "d0c5c810ed58fccc63c2586cc907d870cbb64fc6c5ead38ea9f7fffeceb314d5",
+  "nzdo_sha": "1d9dc7c827e65d0f1b37bfdfe19e1d0b2f45e264c511b4581590bbdd4b7bff5e",
+  "guard_overflow": 0,
+  "graph_capture": "7/7",
+  "component_dispatch_parity": "bitwise-equal"
+ },
+ "env_note": "慢档窗口（probe 135 tok/s；快档曾 230+）；refbench/HCCL 正常；只发布配对 delta，绝对数待快档重测"
+}
