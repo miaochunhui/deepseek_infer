@@ -46,6 +46,7 @@
 | `serving/` | S1 受控恢复执行器（`README.md` 是权威用法）：`preflight_assets.py`、`serving_repair.py`（check/prepare/apply/revert/verify-revert）、`runtime_launcher.py`、`observe_startup.py`、`accept_serving.py`、`ha_assessment.py`、`capture_runtime.py`、`evidence_report.py`、`watch_stability.py`、`audit_ha.py`、`verify_sources.py`、`check_patch_assembly.py`、`build_delivery.py`、测试 |
 | `h3c-repair-gates/` | `release_serving.py`（主席审批回执绑定器，只写证据）、`release_cleanup.py`、`coordinator.py` 及测试 |
 | `serving-support/make_owner_approval.py` | 把 owner 的明确会话指令如实落成 S1 apply 审批 JSON（填全执行器校验字段；不声称独立主席复核） |
+| `serving-support/run_s1_selftest.py` | 用隔离的 ROOT 重跑归档执行器的单元自检（测试代码不改；CPU + 假 API）；2026-12-08 22:08 实测 `SERVING_SELFTEST verdict=PASS … tests=50 failures=0 errors=0` |
 | `tools/retire_stale_objects.py` | 只退役两件 10 月残留（PodGroup `v41f-flash-serving`、CM `v41f-repair-python-launcher`）；`--check` 只读、`--i-confirm` 才删；带备份、UID/RV 前置、NotFound 验证 |
 
 ## 关键坑（都踩过，按代价排序）
