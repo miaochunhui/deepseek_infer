@@ -2,7 +2,7 @@
  "schema": 1,
  "id": "deepseek-flash",
  "owner": "deepseek-infer",
- "version": "2026-12-08.1",
+ "version": "2026-12-08.2",
  "pages": [
   {
    "path": "llm/index.html",
@@ -39,7 +39,7 @@
    "部署件统一收口 deepseek_infer"
   ],
   "status": {
-   "label": "部署中：权重回迁",
+   "label": "部署中：权重回迁 · 等 GPU 窗口",
    "level": "build"
   },
   "links": [

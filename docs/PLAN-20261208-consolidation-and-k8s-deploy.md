@@ -50,6 +50,8 @@
 
 - `kubectl get nodes`：h3c0..3 全 `Ready`（v1.35.7，control-plane×3 + worker×1）。
 - 每节点 `nvidia.com/gpu` allocatable=8，共 32；`vllm-v41-serving` 无 LWS/Pod，EndpointSlice 端点为空（Service `v41f-flash-openai` 保留）。
+- **共享池占用（22:09 现读，21:46 首读时漏看 → 22:15 已在公开页更正）**：`sfagg-g885…sfagg-g896` 共 12 个 Running Pod（`app=sfagg-seat`，按 zone 分到四节点各 3 个），每个 requests=1 GPU / 32 CPU / 21Gi，容器命令 `bash -lc 'sleep 21600'`（6h 资源预留），`startedAt` 16:55:04–16:55:13 +08 ⇒ **约 22:55:04–22:55:13 到期释放**（若被提前终止则更早；是否续占下一批未知，`g897+` 命名空间不存在）。`kubectl describe node h3c0`（22:11）：`nvidia.com/gpu requests=3`、`memory requests=81892Mi`、`cpu requests=107155m`。
+- **S1 容量门受此影响**：`serving_repair.capacity()` 要求每节点 `allocatable − 非终态 Pod requests ≥ 32 CPU / 80Gi / 6 GPU / 1 RDMA`；现读每节点 GPU 余 5、内存余约 23Gi ⇒ `budget_fits=false`，`apply_gate` 会在动任何资源之前以 `four-node budget unavailable or pending GPU competition` 拒绝。**不抢占其他租户 Pod、不改配额、不绕过 gate**；等预留到期且无新占用后再 prepare/apply（`prepare` 可先跑，但 apply 时的 fresh capture 必须 `budget_fits=true`）。
 - 遗留对象（2026-10-12 起）：PodGroup `v41f-flash-serving`（Inqueue，1 Succeeded/3 Failed，无 ownerRefs）、immutable ConfigMap `v41f-repair-python-launcher`（与 S1 launcher 源同 sha `b7466c09…`）、PodGroup 同族。
 - 部署镜像（历史固定）：`lmsysorg/sglang:dev-dsv41@sha256:4a5d132a…`，`imagePullPolicy: Never`，节点已含完整镜像层（S1 preflight 逐节点核验）。
 
@@ -105,7 +107,11 @@
 | 22:04 | infra 生产者共享分支 | `index-page-versions.json` 落盘 v11；提交 `09f49af71c` 并 push | 同上（单笔旁路 88 同因） | — |
 | 22:05 | `mch/web` | 首页镜像跟随：`sync_upstream_pages --write --only index.html` → 条目 v8→v9（native v11）；提交 `4b7ca413`，已 push `main` | `SYNC_PAGE path=index.html action=recorded … live_sha=ba4efcd90142 old=v8 new=v9 … native_version=v11`；`OPENSOURCE_SYNC verdict=PASS upstream=77 checked=1 changed=1 recorded=1 repaired=0 failed=0 mode=write`；pre-commit PASS | `mch/web` git log |
 
-> 页面当前状态为「部署中：权重回迁」。部署验收收口后按 `site/README.md`「更新」节升 v2 重发（module_version `2026-12-08.2`）。
+| 22:11 | opensource 双 edge | **v2 更正发布**（module_version `2026-12-08.2`）：共享池被另一租户 6h 预留占用、S1 容量门拒绝至有窗口；删除原「无其他 GPU 负载占用」不实表述 | `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=6023758e35f7e59f registry_unchanged=0`；`OPENSOURCE_INDEX_PV … version=v12 … core=06ac3641539e`；`OPENSOURCE_INDEX_COMPOSE … index_sha=f649e8c9df923165`；匿名回读 flash 页 sha=`118fec85cc5d`、首页 v12 卡片 `部署中：权重回迁 · 等 GPU 窗口` | `module-release-v2.json`、`files-compose-index-20261208T221106.json`、`flash-live-v2.html`、`index-live-v12.html` |
+| 22:11 | infra 生产者共享分支 | `projects/deepseek-flash.json` + `index-page-versions.json` 同步；提交 `cd0a4f52d9` 并 push | 单笔旁路 88 同因 | — |
+| 22:12 | `mch/web` | 首页镜像 v10（live v12）+ 两页 v2（`llm/index.html` unchanged）；提交 `90d9ecc1`，已 push `main` | `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3 repaired=0 failed=0 mode=write`；`OPENSOURCE_PAGES … pages=103 … problems=0`；pre-commit PASS | `mch/web` git log |
+
+> 页面当前状态为「部署中：权重回迁 · 等 GPU 窗口」。部署验收收口后按 `site/README.md`「更新」节升 v3 重发（module_version `2026-12-08.3`）。
 
 ## 6. ROI 排序的下一步
 

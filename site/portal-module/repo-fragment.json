@@ -21,7 +21,7 @@
   "部署件统一收口 deepseek_infer"
  ],
  "status": {
-  "label": "部署中：权重回迁",
+  "label": "部署中：权重回迁 · 等 GPU 窗口",
   "level": "build"
  },
  "links": [
