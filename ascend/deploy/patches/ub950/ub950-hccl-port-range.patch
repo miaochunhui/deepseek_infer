@@ -1,0 +1,17 @@
+--- a/deepinfer/platform.py
++++ b/deepinfer/platform.py
+@@ -111,8 +111,12 @@
+         os.environ["HCCL_BUFFSIZE"] = "16"
+         os.environ.setdefault("HCCL_CONNECT_TIMEOUT", "240")
+         os.environ.setdefault("HCCL_EXEC_TIMEOUT", "200")
+-        os.environ.setdefault("HCCL_HOST_SOCKET_PORT_RANGE", "auto")
+-        os.environ.setdefault("HCCL_NPU_SOCKET_PORT_RANGE", "auto")
++        # ub950 (2026-12-09): HCCL_HOST/NPU_SOCKET_PORT_RANGE=auto stalls multi-rank HCCL bring-up on the
++        # 4P+4P Atlas A5 box (driver 25.7.0 HDK). Only set them when explicitly requested
++        # (env A/B evidence in docs/PLAN-20261209-ascend-950pr-ub-deploy.md).
++        if os.environ.get("DEEPINFER_HCCL_AUTO_PORT_RANGE") == "1":
++            os.environ.setdefault("HCCL_HOST_SOCKET_PORT_RANGE", "auto")
++            os.environ.setdefault("HCCL_NPU_SOCKET_PORT_RANGE", "auto")
+ 
+         # TODO(NPU): Waiting for torch_npu bug fix, hack it temporarily.
+         os.environ.setdefault("TORCH_NPU_DEVICE_CAPABILITY", "9.0")

@@ -1,0 +1,33 @@
+--- a/deepinfer/model_executor/parallel_utils/parallel_state.py
++++ b/deepinfer/model_executor/parallel_utils/parallel_state.py
+@@ -37,6 +37,22 @@
+     return my_group
+ 
+ 
++def _warm_created_group(group: ProcessGroup) -> None:
++    """ub950 bring-up (2026-12-09): on the 4P+4P Atlas A5 box (driver 25.7.0 HDK), pre-creating every HCCL
++    group before the first collective makes the first warm-up allreduce fail in hcclGetRootInfo (error code 1)
++    or stall into EI0006. Warming each group right after it is created avoids it (A/B/C/D evidence in
++    docs/PLAN-20261209-ascend-950pr-ub-deploy.md).
++    """
++    import torch.distributed as dist
++
++    try:
++        backend = dist.get_backend(group)
++    except Exception:
++        return
++    if backend in ("nccl", "hccl"):
++        dist.all_reduce(torch.zeros(1, dtype=torch.float32, device="cuda"), group=group)
++
++
+ def _split_group(
+     split_ranks: list[list[int]],
+     backend: str,
+@@ -45,6 +61,7 @@
+     split_ranks = tuple(tuple(inner) for inner in split_ranks)
+     group = _split_group_cached(split_ranks, backend, pg_options)
+     assert group is not None
++    _warm_created_group(group)
+     return group
+ 
+ 
