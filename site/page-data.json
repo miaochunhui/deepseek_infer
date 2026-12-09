@@ -1,8 +1,8 @@
 {
  "schema": "deepseek-flash-site/1",
- "captured_at": "2026-12-09T13:47+08:00",
+ "captured_at": "2026-12-09T14:13+08:00",
  "edited_at": "2026-12-09",
- "module_version": "2026-12-09.3",
+ "module_version": "2026-12-09.4",
  "note": "Volatile facts only. Static narrative lives in gen_pages.py. 本页自 module 2026-12-09.3 起是「整体方案」四部分（① K8s RTX PRO 4500 ② 昇腾 950PR ③ B300（规划中，未实施）④ OpenRouter 卖 token）。「脱敏 + 精简」政策不变：本文件、module.json 与 out/ 均不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关与长哈希串；门 = site/check_page_sanitized.py（每次重生成后必跑）。规划项（b300）只放公开规格与算术，不放任何实测数字。Update k8s_status / milestones / openrouter / b300 together with the real evidence, bump module_version, regenerate, run the sanitize gate, then re-publish (see site/README.md).",
  "card": {
   "ascend_pill": {"label": "已验证可用（开发机基线）", "level": "ok", "note": "最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）"},
@@ -36,7 +36,27 @@
   "checks_total": 14,
   "checks_failed": 0,
   "limits": {"max_concurrent": 1, "max_output_tokens": 512, "max_body_kib": 128, "duty_cycle_max": 0.2, "duty_window_seconds": 300, "retry_after_seconds": 30, "advertised_max_model_len": 32768},
-  "sop_path": "docs/SOP-openrouter-token-sales.md"
+  "sop_path": "docs/SOP-openrouter-token-sales.md",
+  "capabilities": {
+   "verified_at": "2026-12-09T14:12:50+08:00",
+   "items_total": 6,
+   "items_failed": 0,
+   "model_requests": 6,
+   "script": "openrouter/function_verify.py",
+   "verified": [
+    "工具调用 · 非流式：返回结构化 tool_calls，finish_reason=tool_calls",
+    "工具调用 · 流式：增量拼装后与非流式等价，含结束标记",
+    "工具结果多轮回传：role=tool 回传后给出使用该结果的最终答复",
+    "tool_choice 强制指定函数：恰好调用被指定的函数",
+    "JSON 约束解码 · json_schema（strict）· 非流式：输出通过 schema 校验",
+    "JSON 约束解码 · json_schema（strict）· 流式：拼装后通过 schema 校验"
+   ],
+   "not_claimed": [
+    "并行多工具调用（一次返回多个 tool_calls）",
+    "response_format 的 json_object 与正则模式",
+    "tool_choice=required / none"
+   ]
+  }
  },
  "b300": {
   "status_label": "规划中 · 未实施",

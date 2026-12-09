@@ -53,7 +53,7 @@ ul,ol{padding-left:22px}
 <div><b>④ 已做通 · 12-09</b><span>OpenRouter 售卖入口（限电运行）</span></div>
 </div>
 
-<table><caption>表 1：四条工作线总览（口径：形态取部署清单或方案基线；状态为页面快照 2026-12-09 13:47（+08） 的现读；规划项不给实测数字）</caption>
+<table><caption>表 1：四条工作线总览（口径：形态取部署清单或方案基线；状态为页面快照 2026-12-09 14:13（+08） 的现读；规划项不给实测数字）</caption>
 <thead><tr><th>工作线</th><th>定位</th><th>形态</th><th>状态</th><th>详见</th></tr></thead>
 <tbody>
 <tr><td><b>① K8s RTX PRO 4500 部署</b></td><td>线上服务——④ 售卖入口的上游</td><td>4 个节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang</td><td><span class="pill live">已上线 · 单组非 HA（性能未测）</span>（2026-12-08 上线）</td><td>§1</td></tr>
@@ -137,13 +137,14 @@ ul,ol{padding-left:22px}
 <tr><td>模型清单（Models API URL）</td><td><code>https://api.ai4everyone.top/v1/models</code>——匿名可读，实时反映线上模型；即表单的「Models API URL」</td></tr>
 <tr><td>鉴权与暴露面</td><td>模型清单与健康探针匿名可读；对话补全需 <code>Authorization: Bearer &lt;密钥&gt;</code>；其余路径一律 404（上游的诊断端点不外露）；网关只保存密钥的哈希</td></tr>
 <tr><td>严格限电参数</td><td>并发 <b>1</b> 路（超出的请求立即 429）；单请求输出 ≤<b>512</b> token（未指定时按此注入，超限钳到该值）；请求体 ≤<b>128</b> KiB；任意 300 s 滑窗内“有请求在处理”的时间 ≤<b>20%</b>（≈60 s）；超限返回 429 + <code>Retry-After: 30</code></td></tr>
-<tr><td>对外口径</td><td>上下文标 <b>32768</b>（服务端上限 131072 不对外放开：长输入的预填充很慢，会长时间占住唯一的并发名额）；输出上限 512 token；支持流式（SSE 逐块透传）；工具调用与 JSON 约束解码<b>未验证</b>，不对平台声明</td></tr>
+<tr><td>能力与对外口径</td><td>上下文标 <b>32768</b>（服务端上限 131072 不对外放开：长输入的预填充很慢，会长时间占住唯一的并发名额）；输出上限 512 token；支持流式（SSE 逐块透传）；<b>工具调用与 JSON 约束解码已于 2026-12-09 14:12 功能验证通过</b>（6 个用例全过，经公网网关、6 个极小请求；清单见表下）</td></tr>
 <tr><td>状态</td><td>路径已做通：2026-12-09 11:52（+08） 完成公网验收，14 项检查全部通过（传输加密校验、模型清单、内部端点隔离、无密钥拒绝、带密钥的非流式与流式各 1 个 8-token 极小请求）</td></tr>
 </tbody></table>
+<p class="small"><b>④ 的能力验证（2026-12-09 14:12，经公网网关，6 个极小请求）：</b>· 工具调用 · 非流式：返回结构化 tool_calls，finish_reason=tool_calls<br>· 工具调用 · 流式：增量拼装后与非流式等价，含结束标记<br>· 工具结果多轮回传：role=tool 回传后给出使用该结果的最终答复<br>· tool_choice 强制指定函数：恰好调用被指定的函数<br>· JSON 约束解码 · json_schema（strict）· 非流式：输出通过 schema 校验<br>· JSON 约束解码 · json_schema（strict）· 流式：拼装后通过 schema 校验<br><b>尚未验证、不对平台声明：</b>并行多工具调用（一次返回多个 tool_calls）；response_format 的 json_object 与正则模式；tool_choice=required / none。复跑脚本：<code>openrouter/function_verify.py</code>（自带离线自检与占空比配速）。</p>
 <h3>④ 的流程</h3>
 <ol>
 <li><b>入口与密钥</b>：平台按表 5 的两个 URL 接入；密钥只在网关侧以哈希形式存在，明文不进页面、仓库与日志。</li>
-<li><b>在 OpenRouter 后台开通（owner 侧）</b>：供应商申请、KYB、模型 slug、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。发给平台的模型事实要保守：上下文标 32768、输出上限 512 token、支持流式、工具调用 / JSON 约束未验证不声明。</li>
+<li><b>在 OpenRouter 后台开通（owner 侧）</b>：供应商申请、KYB、模型 slug、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。发给平台的模型事实都有实测依据：上下文标 32768、输出上限 512 token、支持流式、支持工具调用（含流式与多轮）与 JSON 约束解码（json_schema strict）；「尚未验证」一栏里的能力不要勾选。</li>
 <li><b>限电运行</b>：按表 5 的参数放行；超限请求返回 429 + Retry-After。供电再紧张时先摘公网流量（摘域名解析 → 摘网关入口），而不是只靠限流。</li>
 <li><b>运维与对账</b>：密钥轮换（新旧并存、滚动切换；应急吊销即时生效）；访问日志只有元数据（无正文、无提示词、无密钥）；token 计量以 OpenRouter 后台为准。已知缺口：网关暂不能按客户端 IP 区分流量，也没有监控面板。</li>
 <li><b>回滚 / 下线</b>：逆序摘除（域名解析 → 网关入口 → 网关进程 → 入口相关文件）；上游服务本体是否停服另行审批。完整步骤、判定行与命令见统一仓 <code>docs/SOP-openrouter-token-sales.md</code>。</li>
@@ -156,6 +157,7 @@ ul,ol{padding-left:22px}
 <li><b>③ 的数字只有公开规格与算术</b>：288 GB × 8 ≈ 2.3 TB 总显存；475.24 GiB ÷ 8 ≈ 59 GiB/卡、约占单卡显存 21%；除此之外没有任何 B300 实测。</li>
 <li><b>三条硬件线都不是高可用</b>：② 是单机基线；① 是单组四节点、丢任一节点即停；③ 是单机 8 卡、整机故障即停（NVLink 域不跨机）。④ 的入口只是在它们前面加的一层网关，不改变这一点。</li>
 <li><b>④ 是受控入口</b>：按表 5 的限电参数运行（并发 1、输出 ≤512 token、300 s 滑窗处理占比 ≤20%），对外上下文只标 32768；不构成 SLA 或售卖承诺，本页也不发布它的性能数字。</li>
+<li><b>④ 的能力声明以实测为据</b>：工具调用与 JSON 约束解码的 6 个用例于 2026-12-09 14:12 全过；并行多工具调用、json_object 与正则约束、tool_choice=required / none 尚未验证、不声明。功能验证不是性能测试，不产生也不引用任何性能数字。</li>
 <li><b>昇腾数字</b>：表 3 为 v13.5 口径的 N=16 稳态值；不同版本窗口的绝对值不可混比；v13 数据已作废。</li>
 <li><b>时效</b>：状态以页面快照时刻为准；本页只给方案层面的摘要，逐条判定行与运行细节在部署仓的运行手册与台账里。</li>
 </ul>
@@ -172,7 +174,7 @@ ul,ol{padding-left:22px}
 <p class="small">权重（约 510 GB）、容器镜像与任何凭据都不进 Git；本页只给方案层面的摘要，内部地址、主机名、路径与逐条判定行不写进页面。</p>
 </div>
 
-<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-09T13:47+08:00 · 内容快照 2026-12-09 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-09T14:13+08:00 · 内容快照 2026-12-09 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
 </div>
 </body>
 </html>

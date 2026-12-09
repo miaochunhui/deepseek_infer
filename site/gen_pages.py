@@ -225,6 +225,8 @@ def page_flash(data: dict) -> str:
     b3 = data["b300"]
     duty_busy = ol["duty_window_seconds"] * ol["duty_cycle_max"]
     duty_pct = ol["duty_cycle_max"] * 100
+    cap = orr["capabilities"]
+    cap_when = esc(cap["verified_at"][:16].replace("T", " "))
     verified = esc(orr["verified_at"][:16].replace("T", " ")) + "（+08）"
     snapshot = esc(data["captured_at"][:16].replace("T", " ")) + "（+08）"
 
@@ -284,8 +286,8 @@ def page_flash(data: dict) -> str:
          "模型清单与健康探针匿名可读；对话补全需 <code>Authorization: Bearer &lt;密钥&gt;</code>；其余路径一律 404（上游的诊断端点不外露）；网关只保存密钥的哈希"],
         ["严格限电参数",
          f'并发 <b>{ol["max_concurrent"]}</b> 路（超出的请求立即 429）；单请求输出 ≤<b>{ol["max_output_tokens"]}</b> token（未指定时按此注入，超限钳到该值）；请求体 ≤<b>{ol["max_body_kib"]}</b> KiB；任意 {ol["duty_window_seconds"]:.0f} s 滑窗内“有请求在处理”的时间 ≤<b>{duty_pct:.0f}%</b>（≈{duty_busy:.0f} s）；超限返回 429 + <code>Retry-After: {ol["retry_after_seconds"]}</code>'],
-        ["对外口径",
-         f'上下文标 <b>{ol["advertised_max_model_len"]}</b>（服务端上限 131072 不对外放开：长输入的预填充很慢，会长时间占住唯一的并发名额）；输出上限 {ol["max_output_tokens"]} token；支持流式（SSE 逐块透传）；工具调用与 JSON 约束解码<b>未验证</b>，不对平台声明'],
+        ["能力与对外口径",
+         f'上下文标 <b>{ol["advertised_max_model_len"]}</b>（服务端上限 131072 不对外放开：长输入的预填充很慢，会长时间占住唯一的并发名额）；输出上限 {ol["max_output_tokens"]} token；支持流式（SSE 逐块透传）；<b>工具调用与 JSON 约束解码已于 {cap_when} 功能验证通过</b>（{cap["items_total"]} 个用例全过，经公网网关、{cap["model_requests"]} 个极小请求；清单见表下）'],
         ["状态",
          f'路径已做通：{verified} 完成公网验收，{orr["checks_total"]} 项检查全部通过（传输加密校验、模型清单、内部端点隔离、无密钥拒绝、带密钥的非流式与流式各 1 个 8-token 极小请求）'],
     ]
@@ -353,10 +355,11 @@ def page_flash(data: dict) -> str:
 <p>目的：把线上服务以“供应商”身份接到 OpenRouter，按 token 售卖。2026-12-09 已把这条路径<b>做通</b>：在线上服务前加了一层公网网关，对外只暴露 OpenAI 兼容的两条路由，其余路径一律 404；网关同时是这道入口的“限电器”——按 owner「极简测试、严格控制 GPU 功率」的指示，对外能力被主动限制在低并发、短输出、低占空比。原因是该模型每个 token 都由 24 张在用 GPU 协同计算，有流量即 24 卡高功耗，而机柜供电受限（这也是本轮不做压测的原因）。</p>
 {table("表 5：④ 的入口与严格限电参数（口径：网关线上配置；状态取自 " + verified + " 的公网回读）",
        ["项目", "值"], orr_rows)}
+<p class="small"><b>④ 的能力验证（{cap_when}，经公网网关，{cap["model_requests"]} 个极小请求）：</b>{"<br>".join("· " + esc(x) for x in cap["verified"])}<br><b>尚未验证、不对平台声明：</b>{"；".join(esc(x) for x in cap["not_claimed"])}。复跑脚本：<code>{esc(cap["script"])}</code>（自带离线自检与占空比配速）。</p>
 <h3>④ 的流程</h3>
 <ol>
 <li><b>入口与密钥</b>：平台按表 5 的两个 URL 接入；密钥只在网关侧以哈希形式存在，明文不进页面、仓库与日志。</li>
-<li><b>在 OpenRouter 后台开通（owner 侧）</b>：供应商申请、KYB、模型 slug、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。发给平台的模型事实要保守：上下文标 {ol["advertised_max_model_len"]}、输出上限 {ol["max_output_tokens"]} token、支持流式、工具调用 / JSON 约束未验证不声明。</li>
+<li><b>在 OpenRouter 后台开通（owner 侧）</b>：供应商申请、KYB、模型 slug、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。发给平台的模型事实都有实测依据：上下文标 {ol["advertised_max_model_len"]}、输出上限 {ol["max_output_tokens"]} token、支持流式、支持工具调用（含流式与多轮）与 JSON 约束解码（json_schema strict）；「尚未验证」一栏里的能力不要勾选。</li>
 <li><b>限电运行</b>：按表 5 的参数放行；超限请求返回 429 + Retry-After。供电再紧张时先摘公网流量（摘域名解析 → 摘网关入口），而不是只靠限流。</li>
 <li><b>运维与对账</b>：密钥轮换（新旧并存、滚动切换；应急吊销即时生效）；访问日志只有元数据（无正文、无提示词、无密钥）；token 计量以 OpenRouter 后台为准。已知缺口：网关暂不能按客户端 IP 区分流量，也没有监控面板。</li>
 <li><b>回滚 / 下线</b>：逆序摘除（域名解析 → 网关入口 → 网关进程 → 入口相关文件）；上游服务本体是否停服另行审批。完整步骤、判定行与命令见统一仓 <code>{esc(orr["sop_path"])}</code>。</li>
@@ -369,6 +372,7 @@ def page_flash(data: dict) -> str:
 <li><b>③ 的数字只有公开规格与算术</b>：{b3["per_gpu_hbm_gb"]} GB × 8 ≈ {b3["node_hbm_tb"]} TB 总显存；475.24 GiB ÷ 8 ≈ {b3["weight_per_gpu_gib"]} GiB/卡、约占单卡显存 {b3["weight_share_pct"]}%；除此之外没有任何 B300 实测。</li>
 <li><b>三条硬件线都不是高可用</b>：② 是单机基线；① 是单组四节点、丢任一节点即停；③ 是单机 8 卡、整机故障即停（NVLink 域不跨机）。④ 的入口只是在它们前面加的一层网关，不改变这一点。</li>
 <li><b>④ 是受控入口</b>：按表 5 的限电参数运行（并发 {ol["max_concurrent"]}、输出 ≤{ol["max_output_tokens"]} token、{ol["duty_window_seconds"]:.0f} s 滑窗处理占比 ≤{duty_pct:.0f}%），对外上下文只标 {ol["advertised_max_model_len"]}；不构成 SLA 或售卖承诺，本页也不发布它的性能数字。</li>
+<li><b>④ 的能力声明以实测为据</b>：工具调用与 JSON 约束解码的 {cap["items_total"]} 个用例于 {cap_when} 全过；并行多工具调用、json_object 与正则约束、tool_choice=required / none 尚未验证、不声明。功能验证不是性能测试，不产生也不引用任何性能数字。</li>
 <li><b>昇腾数字</b>：表 3 为 v13.5 口径的 N=16 稳态值；不同版本窗口的绝对值不可混比；v13 数据已作废。</li>
 <li><b>时效</b>：状态以页面快照时刻为准；本页只给方案层面的摘要，逐条判定行与运行细节在部署仓的运行手册与台账里。</li>
 </ul>

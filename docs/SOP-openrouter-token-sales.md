@@ -23,7 +23,7 @@
 | Models API URL | `https://api.ai4everyone.top/v1/models`（匿名 200；实时透传上游并改写上下文标注） |
 | 暴露路由 | `GET /v1/models`、`GET /healthz`（匿名）；`POST /v1/chat/completions`（`Authorization: Bearer <key>`）；其余一律 404 |
 | 严格限电参数 | 并发 **1**；单请求输出 ≤**512** token；请求体 ≤**128 KiB**；任意 300 s 滑窗内处理时间占比 ≤**20%**（≈60 s）；429 带 `Retry-After: 30` |
-| 对外口径 | 上下文标 **32768**（服务端上限 131072，不对外放开）；输出上限 512；流式支持；工具调用 / JSON 约束**未验证不声明** |
+| 能力与对外口径 | 上下文标 **32768**（服务端上限 131072，不对外放开）；输出上限 512；流式支持；**工具调用与 JSON 约束解码已于 2026-12-09 功能验证通过**（§2 F；6/6 用例，经公网网关、6 个极小请求）；并行多工具调用、`json_object` / 正则约束、`tool_choice=required / none` **未验证不声明** |
 | 证书 | Let's Encrypt，`CN=api.ai4everyone.top`（SAN 仅此一名），到期 2027-03-09；两台 edge `/opt/docs-site/runtime/tls/api.{crt,key}` 字节一致（crt `f469ac3cc125` / key `697bc8ca5d92`，sha256 前 12 位） |
 | DNS | `api.ai4everyone.top A 43.135.70.136` TTL 600，DNSPod RecordId `2477170066` |
 | edge 站点块 | `api.ai4everyone.top:{$EDGE_PORT:18445}`（`bind 127.0.0.1`，`tls` 自有证书，`request_body max 1MB`，`reverse_proxy` 四网关 `192.168.1.190–193:30080`，`lb_policy first` + 主动健康检查 `/healthz`，`flush_interval -1`）；站点块 202 → 203 |
@@ -130,6 +130,20 @@ python3 -B /data/dev/deepseek_infer/openrouter/public_verify.py      # 以密钥
 - INFO 两项不参与判定：`hadoop6_sysresolver`、`hadoop6_plain_curl`（见失败留痕 §9 第 2 条；round3 时两者已恢复为 `A=43.135.70.136` / `http=200`）。
 - 网关侧对照：四节点任一 `sudo -n journalctl -u llm-gateway -o cat | grep LLM_GW`，可见与上表逐项对应的 `path/status/outcome` 行（`get_server_info` 等 4 行 404、`auth_failed` 1 行、`status=200 outcome=ok` 2 行带 `key=openrouter-20261209`）。**没有更多模型请求。**
 
+### F.（可选）能力验证：工具调用 + JSON 约束解码（2026-12-09 首跑 6/6 PASS）
+
+```bash
+# 离线自检（不发请求）：期望 OPENROUTER_FUNCTION_VERIFY_SELFTEST verdict=PASS cases=13 failed=0
+python3 -B openrouter/function_verify.py --selftest
+# 真实验证（以密钥文件属主 mch2 身份；6 个极小请求经公网网关、串行，脚本按网关占空比滑窗自动配速）
+python3 -B openrouter/function_verify.py --evidence-dir /hf3fs-jd/data/tmp/deepseek-infer-20261209/openrouter
+```
+
+- **用例（6 个请求，输出上限合计 800 token）**：T1 非流式工具调用（`tool_choice=auto`，模型名用一级前缀别名）→ 结构化 `tool_calls` + `finish_reason=tool_calls`；T2 流式同题 → 增量拼装与非流式等价 + 结束标记；T3 把工具结果以 `role=tool` 回传 → 使用该结果的最终答复、不再发起调用；T4 `tool_choice` 以对象形式强制指定函数（配一个无关问题）→ 恰好调用被指定的函数；J1 / J2 `response_format=json_schema`（`strict` 小对象：字符串 + 枚举 + 带范围整数）非流式 / 流式 → 内容通过本地 schema 校验。
+- **判定行（2026-12-09 14:12:50 +08 实测）**：`OPENROUTER_FUNCTION_VERIFY ts=2026-12-09T14:12:50+0800 host=api.ai4everyone.top verdict=PASS items=6 failed=0 model_requests=6 duty_waits=0 busy_seconds_total=26.1`；网关侧对照 6 条 `POST … status=200 outcome=ok`（`max_tokens` 160/160/128/160/96/96 与 `stream` 0/1/0/0/0/1 与用例一一对应，见收到请求那台的 `journalctl -u llm-gateway`）。
+- **通过后可如实声明**：工具调用（非流式 / 流式 / 多轮 / 强制指定函数）与 JSON 约束解码（`json_schema` strict，非流式 / 流式）。**仍未验证、不要声明**：并行多工具调用（一次返回多个 `tool_calls`）、`response_format` 的 `json_object` 与正则模式、`tool_choice=required / none`。平台侧对这些未验证形态的接受阈值以其文档为准，我方未验证。
+- **这是功能验证，不是性能测试**：只落「通过 / 不通过 + 响应结构」，不产生、不发布任何耗时 / 吞吐数字。脚本的占空比配速是网关准入规则的本地镜像（任意 300 s 滑窗内处理时间占比 < 20% 才发下一个请求）；真的收到 429 时按 `Retry-After` 等待后只重试一次并留痕。
+
 ## §3 OpenRouter 后台（owner 侧；本仓不代办、不代述其状态）
 
 表 3：供应商表单填写值（字段名取自 OpenRouter「API and testing」表单）
@@ -142,7 +156,7 @@ python3 -B /data/dev/deepseek_infer/openrouter/public_verify.py      # 以密钥
 | Benchmarks URL | 留空 | 属"发布性能文档"，在冻结令内不做 |
 | API key | 从文件 `/home/mch2/.passwd_openrouter_provider_key` 复制粘贴（勿经聊天 / 工单 / 文档转手） | 线上只有其 sha256；轮换见 §5 |
 
-给平台的模型事实（如实、保守）：模型 id `deepseek-v4.1-flash`（listing slug 由 OpenRouter 分配；网关的 `model_regex` 接受可选的一级前缀别名，如 OpenRouter 传入 `X/deepseek-v4.1-flash` 可直通，其余一律 `404 model_not_found`）；上下文 32768、输出上限 512 token；纯文本输入/输出；支持流式（SSE 逐块透传，含 `stream_options.include_usage`）；**工具调用 / JSON 约束解码未验证，不要声明支持**；单区域；单组非高可用。定价、KYB / 条款、数据政策与审核勾选项由 owner 在后台填写。
+给平台的模型事实（如实、保守）：模型 id `deepseek-v4.1-flash`（listing slug 由 OpenRouter 分配；网关的 `model_regex` 接受可选的一级前缀别名，如 OpenRouter 传入 `X/deepseek-v4.1-flash` 可直通，其余一律 `404 model_not_found`）；上下文 32768、输出上限 512 token；纯文本输入/输出；支持流式（SSE 逐块透传，含 `stream_options.include_usage`）；**工具调用（非流式 / 流式 / 多轮 / `tool_choice` 强制指定函数）与 JSON 约束解码（`response_format=json_schema` strict，非流式 / 流式）已于 2026-12-09 经公网网关功能验证通过（§2 F，6/6 用例），可以如实声明**；仍未验证、不要声明：并行多工具调用、`json_object` / 正则约束、`tool_choice=required / none`；单区域；单组非高可用。定价、KYB / 条款、数据政策与审核勾选项由 owner 在后台填写。
 
 ## §4 限电参数（"严格限制耗电"的机械落地）
 
@@ -216,6 +230,7 @@ python3 -B /data/dev/deepseek_infer/openrouter/public_verify.py      # 以密钥
 5. `SUBDOMAIN_DNS_ADD_OK … mode=apply`（或 `existing=1`）。
 6. `OPENROUTER_PUBLIC_VERIFY … verdict=PASS … failed=0`，且 `completion_tokens` 为个位数（证明是极小请求）。
 7. 回滚路径（§7 步 1–2 的命令与判据）在变更前已被复读过一次（本 SOP 的工具在 FAIL 时会自动执行还原，等价演练）。
+8. 能力声明有实测依据：`python3 -B openrouter/function_verify.py --selftest` → `OPENROUTER_FUNCTION_VERIFY_SELFTEST verdict=PASS cases=13 failed=0`；需要刷新真实验证时跑 §2 F（6 个极小请求；当前结果 `verdict=PASS items=6 failed=0`，2026-12-09 14:12:50）。
 
 ## §9 失败与异常留痕（首轮失败不隐藏；证据原样保留）
 
@@ -228,9 +243,11 @@ python3 -B /data/dev/deepseek_infer/openrouter/public_verify.py      # 以密钥
 | 3 | 11:52:03 | `dns_public_doh: alidns=ok cloudflare=none dnspod=ok` | cloudflare 一条为探测端（hadoop6 直连 1.1.1.1 的 DoH 端点）不可达，**不是**解析结果为空；未深究（非关键项） | 不计失败：DoH 判定口径为"至少一家 ok" |
 | 4 | 11:47:00、11:44:00 | DNS 工具 `[WARN] 日志目录不可写，只打 stdout` | 缺省 log-dir 属主不是执行身份 `infra`；工具设计为回退 stdout | 不影响判定；证据以 `--evidence-dir` dump 为准 |
 | 5 | 变更前 | 仓内 `ops/gitlab-ha/edge/Caddyfile` 副本（4426 行）比线上（4963 行）少 537 行 | 历史存量漂移（非本次造成） | 本次改为线上原地插入；副本收敛留作 infra 仓另案 |
+| 6 | 14:1x（§2 F 开发期；**发出任何请求之前**） | `function_verify.py --selftest` 首轮 `verdict=FAIL cases=13 failed=1 failing=t2_good` | 自检夹具无误（拼装器输出逐字段正确：`name=get_weather arguments='{"city":"Beijing"}' finish=tool_calls [DONE]`）；**评估器 bug**：流式拼装结果是扁平结构（`name`/`arguments`），却被按非流式的嵌套结构（`function.{name,arguments}`）读取，误报 `name=None`。是尺子自身的问题，不是被测服务的问题 | 修评估器（不改判据）→ `cases=13 failed=0`；随后真实验证 6/6 通过、真实验证环节零首轮失败（PLAN §9.9） |
 
 ## §10 证据索引
 
 - 本仓：`openrouter/**`（部署件与测试件）、`site/page-data.json` 的 `openrouter` 块与 `site/gen_pages.py`（公开页"对外服务入口"小节）、`docs/PLAN-20261208-consolidation-and-k8s-deploy.md` §9（本次台账）。
 - hadoop6 外置证据（mch2）：`/hf3fs-jd/data/tmp/deepseek-infer-20261209/openrouter/`——`README-plan.md`（方案与授权清单）、`public_verify.out` / `public_verify.round2.out` / `public_verify.round3.out`（三轮原始输出）、`public_verify.result-20261209T115203.json`、`llm_gateway.prod.json`（线上配置原件）、`llm_gateway.test*.json` / `stream.out` / `test2.log`（本地功能验证）。
 - infra 侧证据（infra）：`$R/`——`repo/`（DNS 工具取件）、`dns/dnspod-ai4everyone.top-{before,after}-20261209T114700.json`、驱动 / 安装器副本；edge 备份 `/etc/gitlab-edge/Caddyfile.bak-preopenrouter-20261209T114615`（两台，0600）；证书签发 JSON .183 `/tmp/r640-cert-api-20261209.json`。
+- 能力验证证据（§2 F，2026-12-09，同在上列 hadoop6 目录）：`function_verify.run.log`（终端输出）、`function_verify.result-20261209T141224.json`（逐项判定与用例 detail）、`20261209T141224-{T1,T2,T3,T4,J1,J2}.{req.json,out,headers}`（原始请求 / 响应 / 响应头；请求体不含密钥）、`20261209T141224-T3.req.json` 内含 T1 返回的 `tool_calls` 形状（`role=tool` 多轮用例的输入）。脚本 `openrouter/function_verify.py`（`--selftest cases=13 failed=0`）。
