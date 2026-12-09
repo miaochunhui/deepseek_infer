@@ -273,3 +273,46 @@
 | 性能冻结 | 未跑任何性能/并发/长上下文测试；压测 / 采样进程自 10:54 起未再启动；公开页、SOP、本仓本次提交零性能数字 | 本 PLAN 与 SOP §1 |
 
 - 当日三仓提交：`deepseek_infer` 首笔 `d27fd42` + 本笔；`mch/web` `7cc5e504`；infra 仓零提交。解冻范围至此用尽：性能测试与性能数字发布继续冻结（§8 ①② 不变）。
+
+## 9.7 公开页脱敏 + 精简（2026-12-09 13:2x–13:3x +08；module 2026-12-09.2）
+
+- **owner 指令原文**：「https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/index.html上的内容必须脱敏，并且需要精简」。
+- **口径**：脱敏 = 页面与首页卡片不再出现可被利用的内部信息（地址、集群/节点/站点名、内部路径、设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、哈希残片）；精简 = 页面只留对外摘要（模型、硬件规模、并行形态、对外入口与限电参数、口径与边界、复现入口），逐条判定行与运行细节留在本仓 `docs/`、`k8s/`、`openrouter/`。结构化保证 = 新增脱敏门 `site/check_page_sanitized.py`（每次重生成与每次发布前后都跑）。
+
+表 9-5：脱敏对照（旧版页面 → 新版页面；细节去向）
+
+| 类别 | 旧版页面出现过的（module 2026-12-09.1 及 v3 以来） | 新版处理 | 细节去向 |
+|---|---|---|---|
+| 网络拓扑与地址 | 公网 A 记录 IP、回环 / 内网 / 服务网段 IP、四个端口、隧道与边缘设施、站点块计数、证书 CN 与到期日 | 全删；只留域名入口 `api.ai4everyone.top`（两条路由）与"在线上服务前加了一层公网网关" | SOP §1–§2 |
+| 集群 / 节点 / 站点名 | 集群代号（flash 页 11 处、deepseek 页 4 处、llm 页 1 处、首页卡片 4 处）、节点名 h3c0–h3c3、历史表里的机器与执行器代号 | 页面、首页卡片 registry（subtitle / summary / tagline / highlights[1]）与生产者分组描述共 4 个面全部改为「K8s GPU 池」/「4 个节点各 6 张」 | 本节、SOP、RUNBOOK |
+| K8s 清单级细节 | 调度器与编排对象名、配额与资源数（cpu / mem / GPU requests=limits）、镜像地址与 digest、运行时环境开关与补丁名、存储路径与挂载方式、清单 / 交接 / 运行手册文件名 | 收敛为表 3 五行概要（节点与 GPU / 副本与并行 / 调度 / 权重 / 接口）+ "说明"列 | `k8s/README.md`、`k8s/RUNBOOK-restore.md`、`k8s/h3c-serving/HANDOFF.md` |
+| 部署验收与工单 | 12 行验收大表（判定码、对象 UID / resourceVersion、job id、plan sha、审批文件、证据路径）、4 行历史表 | 4 条要点（上线 / 验收 / 高可用 / 调度约束；保留 681.74 s、9 分 38 秒并标口径）+ 历程 5 条 | 本 PLAN §5、`k8s/status/status-20261208.json`（原文见 §5.1） |
+| 踩过的坑 | 6 条含内部开关 / 路径 / 组件名的长条目 | 并入"软件栈（含少量适配新架构 GPU 的运行时补丁）"一句与边界要点 | 本 PLAN §9.2、`k8s/h3c-serving/HANDOFF.md` |
+| 对外入口 | 6 行表（链路拓扑、站点块、证书、判定码原串、节点配置路径） | 表 4 六行（入口 / 模型清单 / 鉴权与暴露面 / 限电参数 / 对外口径 / 状态），判定码原串不上页 | §9.2 表 9-1、SOP §2 E |
+
+- **体量**：三页合计 41208 → 25376 B（−38%）；flash 页 30194 → 14786 B（−51%；六节四表，含 12 行巨表的旧版收敛为要点 + 五行表）。
+
+表 9-6：脱敏 + 精简的提交、发布与台账（判定行为命令原始输出；`$D` = `/hf3fs-jd/data/tmp/deepseek-infer-20261209/openrouter`；`$E` 同 §9.3）
+
+| 时刻 (+08) | 写集 | 动作 / 结果 | 判定行（实测） | 证据 |
+|---|---|---|---|---|
+| 13:2x | 本仓 `site/` | 重写 `gen_pages.py`（三页 = 对外摘要）、`page-data.json` 新结构（`k8s_status_html` → `k8s_status` + `milestones`；`openrouter` 块增 `checks_total/failed`，不放判定码原串）、registry 四处去代号；新增脱敏门 + `site/README.md` 判据行 | `PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0 missing=-`；**旧字节阴性对照** `PAGE_SANITIZED verdict=FAIL files=5 findings=154 rules_fired=53`；新字节 `PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；`SITE_GEN verdict=PASS pages=3 bytes=25376 edited_at=2026-12-09 out=site/out`（llm `02b042c3ee18300e`/4524；deepseek `b8fa465dacf33e35`/6066；flash `18ca4b01010421dc`/14786） | `site/check_page_sanitized.py`、`site/out/MANIFEST.json` |
+| 13:26:29–13:26:46 | `deepseek_infer`（工作树 `/data/dev/wt-dsi-openrouter-20261209`） | 提交 `207af5b`（10 文件 +382/−285）+ 手册法推送 | `3fe719e..207af5b HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=207af5b79f174f1a396160b16a982275f1ebf69e match=PASS`；`previous_remote_was_second_commit=yes`；askpass clean | `$D/push3-evidence.txt` |
+| 13:27:00–13:27:16 | 双 edge + infra 生产者 | `module_release --dry-run` → `--i-confirm --evidence $E/module-release-2026-12-09.2.json`；生产者 `projects/deepseek-flash.json` ← 新 fragment；`compose-index --check-only` | `MODULE_RELEASE verdict=PASS dry_run=1 module=deepseek-flash pages=3`；`MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=bfa5d93ecec6ff46 registry_unchanged=0`；`OPENSOURCE_INDEX_PV verdict=PASS version=v14 date=2026-12-09 entries=14 core=2eed699c9dad prev_core=efa0b7788237 bumped=1 cards=30` | `$E/module-release-2026-12-09.2.json` |
+| 13:27:28–13:27:40 | 同上 | `compose-index --i-confirm`（第 1 次） | `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=52af5c97a80b00fc`；`OPENSOURCE_INDEX_PV_SAVED … version=v14 entries=14` | `$E/compose-run-2026-12-09-v2.log` |
+| 13:27:4x | 首页匿名回读 | **首轮残留（不隐藏）**：集群代号仍见 1 处——首页分组描述来自 infra 生产者 `gen_opensource_pages.py` 的 `COLUMNS[llm-deepseek].desc`，不在本模块 registry 内；公开站 103 页普查显示该代号只存在于本线 4 个页面（3 页 + 首页卡片） | `h3c=1`（首页） | 本节 |
+| 13:28:0x–13:29:0x | infra 生产者 | 改 `gen_opensource_pages.py` 第 602 行 desc：由原文件精确生成统一 diff（`$D/make_patch_llm_desc.py` → `$D/desc-scrub-20261209.patch`），`git apply --check` 通过后 `git apply`；`py_compile` ok；回退 = `git apply -R`。（首版补丁因 hunk 头行号写成 `@@ -1,7` 被 `--check` 拒绝，**零副作用**；修正为 `@@ -599,7` 后应用。`apply_patch` CLI 在本机 infra/root 的 PATH 均不存在，故用等效的 `git apply`） | 生成器内该代号计数 `0`；新 desc：「…与 K8s GPU 池（SGLang，4 节点 × 6 卡）两条线，并提供面向 OpenRouter 的公网 API 入口。」 | `$D/desc-scrub-20261209.patch`、`$D/make_patch_llm_desc.py` |
+| 13:29:05–13:29:18 | 同上 | `compose-index --check-only` → `--i-confirm`（第 2 次，更正 v14 的残留） | `OPENSOURCE_INDEX_PV verdict=PASS version=v15 date=2026-12-09 entries=15 core=80131c90f859 prev_core=2eed699c9dad bumped=1 cards=30`；`OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=1d2d44756b65b42d`；`PV_SAVED … v15 entries=15`；匿名回读首页 `sha=1d2d44756b65b42d`（40696 B）`h3c=0`、新描述 ×1、新亮点 ×1、徽标 ×1 | `$E/compose-run-2026-12-09-v3.log` |
+| 13:29:34–13:30:47 | infra 生产者（共享分支 `seat/opensource-merge-20261105`） | 首笔提交被 `REPO_SIZE_CAP_BLOCK`（存量仓体 440,014,858 B = 440.01MB > 350MB 硬线；本笔仅 3 个 blob、最大 114,306 B）拒绝——按纪律停下查因后，沿用既有授权链（`f93bc5c70a` 2026-10-15「raise repo-size cap to 450/500MB per owner decision」；12-08 本线 4 笔同因单笔旁路）以单笔单腿环境变量摘除重提 | 被拒原件：`commit_rc=1`、`REPO_SIZE_CAP_BLOCK … block=350MB`、HEAD 未动（`6a6e9c73de`）、3 件仍脏；重提日志：`HOOKWIRE_BYPASS_ACTIVE leg=88-repo-size-cap via=env:88-repo-size-cap`、`HOOKWIRE_DISPATCH: DEGRADED ran=45 bypassed=1 declined=0 notleg=0 seen=46`；commit `72e085b4d9`（作者 infra），提交后 0 dirty；仓库体积 440.01MB < 450MB 额度 | `$D/infra-commit-2026-12-09.log`（被拒）、`$D/infra-commit-2026-12-09-b.log` |
+| 13:30:49–13:30:56 | infra 共享分支 | 手册法推送 `HEAD:refs/heads/seat/opensource-merge-20261105`（仓自带 pre-push 凭据门） | `6a6e9c73de..72e085b4d9  HEAD -> seat/opensource-merge-20261105`；`PREPUSH_CRED_GATE_PASS … 明文凭据 0 处`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=72e085b4d966064c904cc7f72170cf63822a3e20 match=PASS`；askpass clean | `$D/push-infra-seat-evidence.txt` |
+| 13:31:0x–13:31:11 | `mch/web`（新工作树 `/data/dev/wt-dsflash-web-sanitize-20261209`，分支 `docs/deepseek-flash-sanitize-20261209`，基于 `origin/main 7cc5e504`） | `sync_upstream_pages.py --check` → `--write`（四页） | check `OPENSOURCE_SYNC verdict=CHECK_NEEDED … changed=4 recorded=0 … mode=check`；write `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=0 changed=4 recorded=4 repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0`；登记 `index v12→v13`（`native_version=v15`）、`llm/index v3→v4`、`llm/deepseek v4→v5`、`flash v4→v5`；镜像四页 `h3c=0`、flash `ipv4=0` | `$D/mweb2-sync-check.log`、`$D/mweb2-sync-write.log` |
+| 13:32:0x | `mch/web` | 三连门 | `PAGE_VERSIONS verdict=PASS pages=58 ok=58 problems=0 mode=check`；`PAGE_VERSION_INJECT verdict=PASS pages=103 ok=26 needs=0 bad=0 mode=check site=opensource upstream=77`；`OPENSOURCE_PAGES verdict=PASS pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 live_checked=26 drift=0 upstream_drift=7 problems=0 mode=check` | 会话记录 |
+| 13:32:40–13:32:53 | `mch/web` | pathspec 提交 `09f72372`（5 文件：版本登记 + 四个镜像页；作者 infra） | `WEB_PRECOMMIT verdict=PASS checks=11 staged=5 advisory=0`；提交后 0 dirty | `$D/mweb2-commit.log` |
+| 13:32:55–13:33:00 | `mch/web` | 手册法推送 main | `7cc5e504..09f72372  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=09f7237274a489f3047cad5fd2446d55580637b7 match=PASS`；`remote_before_was=7cc5e504fb67`；askpass clean | `$D/push-mweb2-evidence.txt` |
+| 13:33:11 | 公开页（匿名，hadoop6） | 终检：三页线上字节 ↔ 仓内生成物逐字节比对；**线上字节重跑脱敏门**；首页扫描 | 三页 `repo_match=PASS`（`02b042c3ee18300e`/4524、`b8fa465dacf33e35`/6066、`18ca4b01010421dc`/14786）；`PAGE_SANITIZED verdict=PASS files=3 findings=0 rules_fired=0`（对下载的三页）；首页 `sha256=1d2d44756b65b42d…`（40696 B）、`h3c=0`、`ipv4=0`、新 tagline ×1、徽标「已上线 · 单组非 HA（性能未测）」×1 | `$D/live-site-20261209/`、`$D/live-final-home.html` |
+
+- **首轮失败 / 异常留痕（不隐藏）**：① 首页首版（index v14）分组描述残留集群代号 → 同窗口内以 v15 更正（v14 在网约 100 秒；两版判定行都记在表 9-6）；② `apply_patch` CLI 本机不可用 → 统一 diff + `git apply --check` 后应用；首版补丁 hunk 头行号错被 `--check` 拒绝、零副作用；③ infra 提交被仓库体积硬性校验拦截 → 单笔单腿 env 旁路（授权链与实测体积见表内）。
+- **遗留与注意**：
+  - 本次范围 = 公开页三页 + 首页卡片（registry fragment）+ 首页分组描述。`mch/deepseek_infer` 仓内文档（本 PLAN、SOP、`k8s/**`、`openrouter/**`）按设计保留内部细节作为部署件与判定行载体，页面 §4/§6 有指向仓的链接；若 owner 要求仓库也脱敏，属另一动作，另行指示。
+  - `OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL`（昇腾版本页）与 §9.3 表 9-3 同状态：他席 / 他线事项，未处置。
+  - v4 性能草稿 WIP 仍原样留在主工作树（§9.5 不变）；其 `module_version 2026-12-09.1` 与已发布的 `.1`、`.2` 均撞号，日后合并须再递增（→ `.3`）且仍不得带性能数字直到解冻。
