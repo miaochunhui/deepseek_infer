@@ -1,0 +1,315 @@
+#pragma once
+
+// ub950 (2026-12-09): host-side support for the self-built UB_MEM EP data plane.
+//
+//  * ub_ep_acquire : registers a symmetric device buffer on a board-local HCCL communicator, acquires one UB_MEM
+//                    channel per board peer (HcclChannelAcquire, AIV engine) and returns every rank's registered
+//                    buffer address (the local VA for this rank, the remote UB_MEM window VA for the peers).
+//  * ub_scatter_probe : launches the JIT Ascend C row-scatter kernel that writes rows straight into those
+//                    remote VAs (see deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp).
+//
+// Both entry points take raw device pointers as int64 so the Python side can drive them with torch NPU tensors
+// (data_ptr()) while the transport is being validated and integrated.
+//
+// NOTE on the ABI: we deliberately do NOT include the CANN <hccl/hccl_comm.h> / <hccl/hccl_rank_graph.h> headers
+// here. torch_npu's bundled legacy HCCL headers (pulled in through NPUStream.h -> HcclInterface.h) conflict with
+// them in the same translation unit. The POD layouts below replicate the CANN 9.2.1 ABI, verified on this box by
+// compiling a probe against the real headers (ascend/deploy/patches/ub-jetty-none/hccl_desc_layout.cpp):
+//   EndpointDesc 160 B (int32 protocol; 40 B CommAddr; 64 B EndpointLoc; 52 B reserved), CommLink 464 B
+//   (16 B header; src EndpointDesc; dst EndpointDesc; 128 B linkAttr with int32 linkProtocol at offset 0),
+//   HcclChannelDesc 496 B (16 B header; remoteRank@16; channelProtocol@20; localEndpoint@24; remoteEndpoint@184;
+//   notifyNum@344; memHandles@352; memHandleNum@360; 128 B union@364), CommMem 24 B (type@0; addr@8; size@16).
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <acl/acl.h>
+#include <torch_npu/csrc/core/npu/NPUStream.h>
+
+#include "runtime/jit.hpp"
+
+extern "C" {
+int HcclCommGetHandleWithName(const char* commName, void** comm);
+int HcclCommMemReg(void* comm, const char* memTag, const void* mem, void** memHandle);
+int HcclRankGraphGetLayers(void* comm, uint32_t** netLayers, uint32_t* layerNum);
+int HcclRankGraphGetLinks(void* comm, uint32_t netLayer, uint32_t srcRank, uint32_t dstRank, void** links, uint32_t* linkNum);
+int HcclChannelAcquire(void* comm, int engine, const void* channelDescs, uint32_t channelNum, uint64_t* channels);
+int HcclChannelGetRemoteMems(void* comm, uint64_t channel, uint32_t* memNum, void** remoteMems, char*** memTags);
+}
+
+namespace deep_ep::ub_ep_host {
+
+static constexpr int kProtoUbMem = 6;
+static constexpr int kEngineAiv = 4;
+static constexpr size_t kEndpointBytes = 160;
+static constexpr size_t kLinkBytes = 464;
+static constexpr size_t kLinkDstOffset = 176;
+static constexpr size_t kLinkAttrOffset = 336;
+static constexpr size_t kDescBytes = 496;
+static constexpr size_t kEndpointPayloadBytes = 108;   // protocol(4) + CommAddr(40) + EndpointLoc(64)
+
+struct alignas(8) DescAbi {
+    // 496-byte HcclChannelDesc image
+    uint8_t raw[kDescBytes];
+};
+static_assert(sizeof(DescAbi) == kDescBytes);
+
+struct alignas(8) UbCommMem {
+    int32_t type;
+    int32_t pad;
+    void* addr;
+    uint64_t size;
+};
+static_assert(sizeof(UbCommMem) == 24);
+
+static inline void put_u32(uint8_t* dst, int64_t offset, uint32_t v) {
+    std::memcpy(dst + offset, &v, 4);
+}
+static inline void put_u64(uint8_t* dst, int64_t offset, uint64_t v) {
+    std::memcpy(dst + offset, &v, 8);
+}
+
+struct UbChannelSet {
+    int num_ranks = 0;
+    int rank_idx = 0;
+    int64_t num_bytes = 0;
+    int64_t mem_handle = 0;
+    std::vector<uint64_t> channels;
+    std::vector<int> channel_peers;
+    std::vector<int64_t> peer_ptrs;
+};
+
+inline std::map<std::string, UbChannelSet>& channel_registry() {
+    static std::map<std::string, UbChannelSet> channel_registry_instance;
+    return channel_registry_instance;
+}
+
+// Picks the highest rank-graph layer on which every peer has a UB_MEM link; returns (layer, per-peer links in
+// increasing peer order, self excluded) -> links[i] corresponds to peer (i < rank_idx ? i : i + 1).
+static uint32_t pick_ubmem_layer(void* comm, int num_ranks, int rank_idx, std::vector<std::vector<uint8_t>>* picked_links) {
+    uint32_t* layers = nullptr;
+    uint32_t num_layers = 0;
+    auto rc = HcclRankGraphGetLayers(comm, &layers, &num_layers);
+    TORCH_CHECK(rc == 0 and num_layers > 0, "HcclRankGraphGetLayers failed rc=", rc, " num_layers=", num_layers);
+    const std::vector<uint32_t> layer_list(layers, layers + num_layers);
+    for (auto it = layer_list.rbegin(); it != layer_list.rend(); ++ it) {
+        std::vector<std::vector<uint8_t>> chosen;
+        bool all = true;
+        for (int peer = 0; peer < num_ranks and all; ++ peer) {
+            if (peer == rank_idx)
+                continue;
+            void* links = nullptr;
+            uint32_t num_links = 0;
+            rc = HcclRankGraphGetLinks(comm, *it, static_cast<uint32_t>(rank_idx), static_cast<uint32_t>(peer), &links, &num_links);
+            if (rc != 0 or links == nullptr) { all = false; break; }
+            const auto* bytes = static_cast<const uint8_t*>(links);
+            bool found = false;
+            for (uint32_t i = 0; i < num_links and not found; ++ i) {
+                int32_t proto = 0;
+                std::memcpy(&proto, bytes + i * kLinkBytes + kLinkAttrOffset, 4);
+                if (proto == kProtoUbMem) {
+                    chosen.emplace_back(bytes + i * kLinkBytes, bytes + (i + 1) * kLinkBytes);
+                    found = true;
+                }
+            }
+            all = found;
+        }
+        if (all and static_cast<int>(chosen.size()) == num_ranks - 1) {
+            *picked_links = std::move(chosen);
+            return *it;
+        }
+    }
+    TORCH_CHECK(false, "ub_ep_acquire: no rank-graph layer offers a UB_MEM link to every board peer");
+}
+
+static std::vector<int64_t> ub_ep_acquire(const std::string& comm_name, const int64_t& local_ptr, const int64_t& num_bytes,
+                                          const int64_t& rank_idx_i64, const int64_t& num_ranks_i64,
+                                          const std::string& tag, const bool& rebuild) {
+    auto& registry = channel_registry();
+    if (not rebuild) {
+        const auto it = registry.find(tag);
+        if (it != registry.end() and it->second.num_bytes == num_bytes and it->second.num_ranks == static_cast<int>(num_ranks_i64))
+            return it->second.peer_ptrs;
+    }
+    const int rank_idx = static_cast<int>(rank_idx_i64);
+    const int num_ranks = static_cast<int>(num_ranks_i64);
+    TORCH_CHECK(num_ranks > 0 and rank_idx >= 0 and rank_idx < num_ranks, "bad rank/size ", rank_idx, "/", num_ranks);
+
+    UbChannelSet entry;
+    entry.num_ranks = num_ranks;
+    entry.rank_idx = rank_idx;
+    entry.num_bytes = num_bytes;
+    entry.peer_ptrs.assign(num_ranks, 0);
+    entry.peer_ptrs[rank_idx] = local_ptr;
+    if (num_ranks == 1) {
+        registry[tag] = entry;
+        return entry.peer_ptrs;
+    }
+
+    void* comm = nullptr;
+    auto rc = HcclCommGetHandleWithName(comm_name.c_str(), &comm);
+    TORCH_CHECK(rc == 0 and comm != nullptr, "HcclCommGetHandleWithName(", comm_name, ") failed rc=", rc);
+
+    UbCommMem mem{};
+    mem.type = 0;   // COMM_MEM_TYPE_DEVICE
+    mem.addr = reinterpret_cast<void*>(local_ptr);
+    mem.size = static_cast<uint64_t>(num_bytes);
+    void* mem_handle = nullptr;
+    rc = HcclCommMemReg(comm, tag.c_str(), &mem, &mem_handle);
+    TORCH_CHECK(rc == 0 and mem_handle != nullptr, "HcclCommMemReg(", tag, ") failed rc=", rc);
+    entry.mem_handle = reinterpret_cast<int64_t>(mem_handle);
+
+    std::vector<std::vector<uint8_t>> links;
+    const auto layer = pick_ubmem_layer(comm, num_ranks, rank_idx, &links);
+
+    std::vector<DescAbi> descs(links.size());
+    for (size_t i = 0; i < links.size(); ++ i) {
+        const int peer = static_cast<int>(i) < rank_idx ? static_cast<int>(i) : static_cast<int>(i) + 1;
+        auto* d = descs[i].raw;
+        // Mirror HcclChannelDescInit(): whole descriptor 0xFF, header + key fields reset, endpoints keep 0xFF in
+        // their trailing 52-byte area, union raws stay 0xFF (ubMemAttr.pathMode = 0xFF -> default path).
+        std::memset(d, 0xFF, kDescBytes);
+        put_u32(d, 0, 1);                       // header.version = HCCL_CHANNEL_VERSION
+        put_u32(d, 4, 0x0f0f0f0fU);             // header.magicWord
+        put_u32(d, 8, static_cast<uint32_t>(kDescBytes));
+        put_u32(d, 12, 0);                      // header.reserved
+        put_u32(d, 16, static_cast<uint32_t>(peer));         // remoteRank
+        put_u32(d, 20, static_cast<uint32_t>(kProtoUbMem));  // channelProtocol
+        std::memcpy(d + 24, links[i].data() + 16, kEndpointPayloadBytes);        // localEndpoint from CommLink.srcEndpointDesc
+        std::memcpy(d + 184, links[i].data() + kLinkDstOffset, kEndpointPayloadBytes);  // remoteEndpoint from dst
+        put_u32(d, 344, 3);                     // notifyNum (same as HCCL); bytes 348..352 keep 0xFF like the legacy engine
+        // memHandles is a pointer to an ARRAY of handles (HcclMemHandle*): store the address of `mem_handle`.
+        put_u64(d, 352, reinterpret_cast<uint64_t>(&mem_handle));
+        put_u32(d, 360, 1);                     // memHandleNum
+        put_u32(d, 364, 0xFFFFFFFFU);           // ubMemAttr.pathMode = 0xFF (default)
+        entry.channel_peers.push_back(peer);
+    }
+    entry.channels.assign(descs.size(), 0);
+    if (std::getenv("UB_EP_DEBUG") != nullptr) {
+        const auto* d0 = descs[0].raw;
+        std::printf("[ub_ep_acquire] rank=%d comm=%s mem_handle=%p (&mem_handle=%p) desc[0] bytes[16..24]=%02x%02x%02x%02x %02x%02x%02x%02x bytes[344..368]=", rank_idx, comm_name.c_str(), mem_handle, static_cast<void*>(&mem_handle),
+                    d0[16], d0[17], d0[18], d0[19], d0[20], d0[21], d0[22], d0[23]);
+        for (int i = 344; i < 368; ++ i) std::printf("%02x", d0[i]);
+        std::printf(" desc0_ptr=%p sizeof(DescAbi)=%zu\n", static_cast<const void*>(descs.data()), sizeof(DescAbi));
+        std::fflush(stdout);
+    }
+    rc = HcclChannelAcquire(comm, kEngineAiv, descs.data(), static_cast<uint32_t>(descs.size()), entry.channels.data());
+    TORCH_CHECK(rc == 0, "HcclChannelAcquire(UB_MEM x", descs.size(), " on rank-graph layer ", layer, ") failed rc=", rc);
+
+    for (size_t i = 0; i < entry.channels.size(); ++ i) {
+        uint32_t num_mems = 0;
+        void* remote_mems = nullptr;
+        char** mem_tags = nullptr;
+        rc = HcclChannelGetRemoteMems(comm, entry.channels[i], &num_mems, &remote_mems, &mem_tags);
+        TORCH_CHECK(rc == 0 and num_mems >= 1 and remote_mems != nullptr, "HcclChannelGetRemoteMems failed rc=", rc);
+        const auto* mems = static_cast<const UbCommMem*>(remote_mems);
+        int64_t addr = 0;
+        for (uint32_t m = 0; m < num_mems; ++ m) {
+            if (static_cast<int64_t>(mems[m].size) == num_bytes and mems[m].addr != nullptr)
+                addr = reinterpret_cast<int64_t>(mems[m].addr);     // the registered user buffer
+        }
+        TORCH_CHECK(addr != 0, "HcclChannelGetRemoteMems: no remote segment of size ", num_bytes, " for peer ",
+                    entry.channel_peers[i], " (num_mems=", num_mems, ")");
+        entry.peer_ptrs[entry.channel_peers[i]] = addr;
+    }
+    const auto result = entry.peer_ptrs;
+    registry[tag] = std::move(entry);
+    return result;
+}
+
+static void ub_ep_release(const std::string& tag) {
+    channel_registry().erase(tag);
+}
+
+// Symmetric-buffer allocation through aclrtMalloc (same allocator class the legacy DeepEP engine registers).
+static int64_t ub_ep_alloc(const int64_t& num_bytes, const bool& zero) {
+    void* ptr = nullptr;
+    const auto rc = aclrtMalloc(&ptr, static_cast<size_t>(num_bytes), ACL_MEM_MALLOC_HUGE_FIRST);
+    TORCH_CHECK(rc == 0 and ptr != nullptr, "aclrtMalloc(", num_bytes, ") failed rc=", rc);
+    if (zero) {
+        const auto mrc = aclrtMemset(ptr, static_cast<size_t>(num_bytes), 0, static_cast<size_t>(num_bytes));
+        TORCH_CHECK(mrc == 0, "aclrtMemset failed rc=", mrc);
+    }
+    return reinterpret_cast<int64_t>(ptr);
+}
+
+static void ub_ep_free(const int64_t& ptr) {
+    if (ptr != 0)
+        aclrtFree(reinterpret_cast<void*>(ptr));
+}
+
+// Device-to-device copy (used to pull raw symmetric buffers into torch tensors for verification, or stage inputs).
+static void ub_ep_d2d_copy(const int64_t& dst, const int64_t& src, const int64_t& num_bytes) {
+    const auto rc = aclrtMemcpy(reinterpret_cast<void*>(dst), static_cast<size_t>(num_bytes),
+                                reinterpret_cast<void*>(src), static_cast<size_t>(num_bytes), ACL_MEMCPY_DEVICE_TO_DEVICE);
+    TORCH_CHECK(rc == 0, "aclrtMemcpy(D2D, ", num_bytes, ") failed rc=", rc);
+}
+
+static void launch_ub_scatter_probe(const int64_t& src_rows, const int64_t& dst_rank, const int64_t& dst_off,
+                                    const int64_t& peer_ptrs, const int64_t& num_rows, const int64_t& row_bytes,
+                                    const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = jit->compile("ub_scatter_probe", std::format(R"(
+#define UB_IMPL_SCATTER
+#include <deep_ep/impls/comm/ub_scatter.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_scatter_probe_kernel);
+}}
+)"));
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(src_rows), reinterpret_cast<void*>(dst_rank), reinterpret_cast<void*>(dst_off),
+                reinterpret_cast<void*>(peer_ptrs), num_rows, row_bytes);
+}
+
+static void launch_ub_signal(const int64_t& peer_ptrs, const int64_t& flags_base_bytes, const int64_t& my_rank,
+                             const int64_t& num_ranks, const int64_t& epoch) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = jit->compile("ub_signal", std::format(R"(
+#define UB_IMPL_SIGNAL
+#include <deep_ep/impls/comm/ub_scatter.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_signal_kernel);
+}}
+)"));
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(peer_ptrs), flags_base_bytes, my_rank, num_ranks, epoch);
+}
+
+static void launch_ub_wait(const int64_t& local_flags, const int64_t& num_ranks, const int64_t& epoch, const int64_t& max_spins) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = jit->compile("ub_wait", std::format(R"(
+#define UB_IMPL_WAIT
+#include <deep_ep/impls/comm/ub_scatter.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_wait_kernel);
+}}
+)"));
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(local_flags), num_ranks, epoch, max_spins);
+}
+
+static void register_ub_ep_host_apis(pybind11::module_& m) {
+    m.def("ub_signal", &launch_ub_signal, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
+          pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch"));
+    m.def("ub_wait", &launch_ub_wait, pybind11::arg("local_flags"), pybind11::arg("num_ranks"), pybind11::arg("epoch"),
+          pybind11::arg("max_spins") = 2000000000LL);
+    m.def("ub_ep_acquire", &ub_ep_acquire, pybind11::arg("comm_name"), pybind11::arg("local_ptr"),
+          pybind11::arg("num_bytes"), pybind11::arg("rank_idx"), pybind11::arg("num_ranks"),
+          pybind11::arg("tag"), pybind11::arg("rebuild") = false);
+    m.def("ub_ep_release", &ub_ep_release, pybind11::arg("tag"));
+    m.def("ub_ep_alloc", &ub_ep_alloc, pybind11::arg("num_bytes"), pybind11::arg("zero") = true);
+    m.def("ub_ep_free", &ub_ep_free, pybind11::arg("ptr"));
+    m.def("ub_ep_d2d_copy", &ub_ep_d2d_copy, pybind11::arg("dst"), pybind11::arg("src"), pybind11::arg("num_bytes"));
+    m.def("ub_scatter_probe", &launch_ub_scatter_probe,
+          pybind11::arg("src_rows"), pybind11::arg("dst_rank"), pybind11::arg("dst_off"), pybind11::arg("peer_ptrs"),
+          pybind11::arg("num_rows"), pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 8);
+}
+
+}  // namespace deep_ep::ub_ep_host

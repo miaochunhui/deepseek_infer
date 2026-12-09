@@ -144,13 +144,181 @@
 
 现状：远端 NPU 已清空（无余留进程）；旧检出上仍保留三项 ub950 修复与回退形态资产（可用但按指令挂起）。
 
+### 4.5 固件升级可行性盘点（2026-12-09 20:1x–20:4x +08；owner 指示「先尝试升级相关固件」，结论 **PAUSED——owner 选择“暂停固件升级”**）
+
+**执行边界**：全程只读盘点 + 本机下载分析；**零安装包上传、零驱动/固件改动**。收尾现查：`driver=Version=25.7.0 fw=Version=7.0.9.202.200`、`procs=0`、`:23283` 无监听；远端无任何 `.deb`/25.9/26.2 文件。证据根：`/hf3fs-jd/data/tmp/ascend-ub950-20261209/fw/`（`repo/` 下 21 个接口 JSON、`pkg/` 与 `extract/`）。
+
+**本机现状与回滚底牌**：当前驱动 25.7.0（`ascendhal_version=7.35.23`）+ 固件 7.0.9.202.200；`/opt/Atlas-A5-hdk-npu-driver_25.7.0_linux-x86-64.run` 与 `/opt/Atlas-A5-hdk-npu-firmware_7.0.9.202.200.run` 在盘，可直接作为回滚源。`/root/.bash_history` 显示前人曾装过更老的 `driver_25.7.0.1` + `firmware_7.0.9.203.200`，反复 `--full` 失败后卸载并回装 `.202.200`（包已删除）；旧卷 `/mnt/old00r/root` 仅有更老的 `25.7.rc1.12 / rc1.b085 / 7.0.9.201.200`。
+
+表 C：可获取新版 HDK 的渠道逐条盘点
+
+| 渠道 | 查到什么 | 判定 |
+|---|---|---|
+| 昇腾社区“固件与驱动”社区版（API `/firmware/community/downloadTree`，48 KB 落盘） | 产品线仅 310B/310P/910/A2/A3，**无 950/A5 目录**；页面原文“当前 950 系列产品为受限获取，如您需要下载配套固件与驱动，请点击商用版获取” | 社区版拿不到 950 新固件 |
+| 商用版跳转 `support.huawei.com` | 弹**人工勾选校验**（“点击勾选框”），已交还用户，不绕过 | 未走通 |
+| `support.huawei.cn`（华为支持站 .cn 域，浏览免校验）“Ascend HDK”产品线（pid 252764743） | 版本接口 `/supportgateway/software/v1/enterprise/aggregation/version` 列出 HDK 24.x–**26.1.3**；其中**唯一含 950 包的是最新发布的 `Ascend HDK 25.9.0`（2026-11-19，versionId 269512669）**：`Ascend-hdk-950-npu-driver_25.9.0_linux-x86-64.run`（99.49 MB，ESW2002004509）及 `.deb`（88.29 MB，ESW2002004507）、**`Ascend-hdk-950-npu-firmware_7.0.9.9.200.run`（6.14 MB，ESW2002004506）** 及 `.deb`（2.97 MB，ESW2002004508），均带 pgp/cms 签名；26.1.3 / 26.1.1 的包分类只有 A2/A3/910/310，**不含 950** | **包已定位且最新，但点击“下载”弹 Huawei Uniportal 账号登录框**（无会话直接开文档/下载同样被重定向到登录页）→ 无账号不可得；版本说明书/配套表也需登录 |
+| 昇腾社区商用版接口（`downloadResources/commercial/*`、`firmware/commercial/list`，已解码 `productSeriesId`/`productModelId`/`modelId` 参数） | Atlas 350（modelId=37，加速模块）列出 HDK 版本 26.2.0 / 26.1.0 / 26.0.0，OS 仅 Velinux 2.0、Alinux 3、Tlinux 4.4（**无 openEuler**）；服务器类 Atlas 850(41) / 850E(42) / Atlas 950 SuperPoD(61) 为 26.2.0 / 26.1.0，OS 含 **openEuler 24.03 LTS SP4** | 更高版本 26.x 走该入口，但最终仍落华为支持站登录墙 |
+| 公开 apt 镜像 `ascend.devcloud.huaweicloud.com/cann/debian`（免登录） | `software/26.2.rc1/x86-64/Ascend-hdk-950-npu-driver_26.2.rc1_linux-x86-64.deb`（99,084,488 B，与索引 `Size` 一致，sha256 `a93d5db169e6199ee9fe891b0efbbf0a27d84f22ae255d265190e69b29b42e0e`）**已下载并解包**。包身份 `ascend-hdk-950-npu-driver 26.2.rc1`（`Conflicts/Replaces: atlas-a5-hdk-npu-driver`），`version.info Version=26.2.rc1`；`device/` 固件镜像与现装 25.7.0 完全不同代：`device_sw.img` 31,549,410 B、`device_sw.bin` 77,451,858 B、`ub_port_cfg.bin` 92,530 B、`itrustee.img`、`imp_david_asic.bin`、`IMU_task.bin`、`microwatt.bin`（现装为 `ascend_950_device_sw.img` + `ascend_950_ubcfg.bin` 30,466 B 等）；含完整 DKMS 内核源码（`kernel/dkms.conf`，`TARGET_CHIP_ID=hi1980d`）与 preinst/postinst（内嵌 upgrade-tool 固件烧写逻辑）。**但仅 `.deb` 形态、无 950 固件独立包，面向 Debian/Ubuntu（DKMS），本机是 openEuler 24.03 SP4** | 免登录可得，但属非官方支持形态（需在 openEuler 手工编译内核模块并执行 deb 内安装脚本）；列为备选 |
+| openEuler 原生 yum 源 `repo.oepkgs.net/ascend/cann`（昇腾 Yum 安装文档指向） | 950 驱动仅 `Atlas-A5-hdk-npu-driver-25.7.rc1`（与现装同代）；26.x 只有 A2/A3/310P；`/cann/run`、`/cann/rpm` 仅 CANN 9.x | 无 950 新版 rpm/run |
+
+**暂停时的判定**：① 官方路线的 950 最新 HDK 已换代到 **25.9.0（驱动 25.9.0 + 固件 7.0.9.9.200，2026-11-19）**，包名/大小/文件 ID 已定位，但下载需 Huawei 账号登录；② 免登录可得的最新 950 包是 apt 镜像的 26.2.rc1 `.deb`（含新代固件镜像），在 openEuler 上属非官方支持；③ owner 20:4x 选择“暂停固件升级”→ 不执行任何升级。**25.9.0/26.2 固件是否带来 `net_layer=1 CLOS` 上报或 `UB_RTP` 跨板链路，目前仍属未验证**（需装后跑 `ub950_probe_topoaddr.py` 才能判）。
+
+**若日后恢复，最短路径（官方、可回滚）**：华为账号登录 → 下载 25.9.0 驱动 `.run` + 固件 `7.0.9.9.200.run` 及签名并验签 → 记录 `npu-smi info`、`/etc/ascend_install.info`、topoaddr 基线 → 按《Atlas 350 加速卡安装指南》“覆盖安装场景：先固件、后驱动”执行（`firmware --full` → 按提示重启/热复位 → `driver --full` → 重启）→ 复验 `ub950_probe_topoaddr.py`（找 `net_layer=1/CLOS`）、8 卡 topo、旧 CANN 9.2.1/DeepInfer 兼容性 → 再决定是否上最新 DeepInfer `68f0edbe` + DeepEP v1.1。回滚：`/opt` 的 25.7.0 + 7.0.9.202.200 两个 `.run --full` 后重启。预期耗时 1–2 小时（含重启与复验）。
+
+### 4.6 自研两级 UB EP 算子：在最新 DeepEP-Ascend v1.1 上修改的第一阶段实测（2026-12-09 20:4x–21:1x +08）
+
+**owner 指示**：①「DeepEP 不支持，但你可以（让 agent）自己写个 EP 算子」②「你应该在最新版的 DeepEP 上修改」。据此确定技术路线：以 **DeepEP-Ascend v1.1（`f5ea3045`，2026-11-27）** 为基线做修改——板内 4 卡用 v1.1 的单域 UB 内核（`UBC_CTP` jetty + `UB_MEM`），板间 4+4 在 v1.1 内加“孪生 rank”跨板交换层走 HCCL。证据根 `/hf3fs-jd/data/tmp/ascend-ub950-20261209/epdev/`（源码 fork、探针、日志）。
+
+**构建（成功）**：fork 工作树 `$EV/epdev/DeepEP-Ascend-ub950/`（= v1.1 + `third-party/deep_jit` ← DeepJIT `c1d103f4`，经 US 新节点 SOCKS `127.0.0.1:1081` 克隆）；远端 `/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950`（未覆盖环境里现有旧 `deep_ep`，用 `PYTHONPATH` 前置切换，回滚=不设该变量）。宿主扩展在本机用 `$CXX`=GCC 14.3.1 + CANN 9.2.1 编过（`bash develop.sh`，29 s，`build-2.log`/`build-3.log`/`build-4.log`）。为编译装了两个小件：`dnf install elfutils-devel-0.190-11`（DeepJIT `exception.hpp` 需要 `elfutils/libdwfl.h`；`libdw.so.1` 系统已有、DeepJIT 运行时 `dlopen`）；**compat 补丁 #0**：`hcomm.hpp` 补声明 `extern "C" HcommResult HcommChannelGetRemoteMems(...)`（`libhcomm.so` 导出该符号但 CANN 9.2.1 头文件未声明）。
+
+表 D：v1.1 逐步解锁尝试与判定行（均为 950PR 机实跑；每步只推进一步）
+
+| 步骤 | 改动/探测 | 判定行（日志） | 结论 |
+|---|---|---|---|
+| 0 基线 | 未修改 v1.1，官方 `tests/ep/test_ep.py` 8 卡（`--num-tokens 64 --hidden 1024 --num-topk 4 --num-experts 32 --skip-perf-test --test-first-only`） | `RuntimeError: scale-up topology discovery failed: rank 0..7: the device reports no scale-up network layer 1`（`epdev/t0-unmodified-8rank.log`，20:58:25） | 仅卡在拓扑发现（`topology.cpp:107`）；导入/JIT 运行时/HCCL 建 8 卡组均正常 |
+| 0b 端点实查 | 新增 `epdev/hcomm_ep_dump.py`（ctypes 调 `HcommEndpointGetDescNum/GetDescs`，8/8 rc=0） | 每卡 4 个端点**全部是 `UB_CTP/UBC_CTP`(proto=4)**，**0 个 `UB_RTP`**；EID 尾码按板内序号循环：`…0020+d / …0028+d / …0030+d / …0051+d`；卡 d 与卡 d+4 的 EID 集完全相同 | 两块板各自是独立 4 卡 UB 平面；v1.1 的 scale-out 所需 `UB_RTP` 在本机不存在 |
+| 1 | **补丁 #1** `csrc/comm/topology.cpp`：`read_local_topology()` 找不到 CLOS layer-1 时回退——取本卡首个 `UBC_CTP` 端点 EID 作为 scale-up 端点，instance=`ubb-<物理卡号/4>`（`DEEP_EP_UB_TOPO_BOARD_SIZE` 可覆盖）、plane=`plane_0`；8 卡组推出 `num_scaleup_ranks=4`、`num_scaleout_ranks=2`，4 卡板内组为单域 | 4 卡官方测试（卡 0–3）：拓扑发现通过，进到 `hcomm.hpp:235` 报 `HCOMM runtime exception ... Error code: 5, detail: not support feature`（`epdev/t1-4rank-patched.log`，20:59:34） | 拓扑回退有效；卡在 `HcommEndpointGetListenPort` |
+| 1b 定位 | 新增 `epdev/hcomm_channel_probe.cpp`（GCC14 直连 `libhcomm.so`）：逐调用打印返回码 | `UBC_CTP` 端点：`EndpointCreate rc=0 / MemReg rc=0 / GetListenPort rc=0(port=33357 等) / Destroy rc=0` 全部通过；**`UB_MEM` 克隆端点：`EndpointCreate rc=0 / MemReg rc=0 / GetListenPort rc=5`** | 本版 HCOMM 的 `UB_MEM` 端点不提供监听端口（v1.1 假定可取） |
+| 1c | **补丁 #1b** `hcomm.hpp::create_scaleup_endpoints`：`UB_MEM` 端点 `GetListenPort` 失败（rc≠0/port=0）时回退复用同卡 `UBC_CTP` 端点的监听端口 | 4 卡官方测试：到达通道建链等待，10 s 内失败 `Assertion exception (hcomm.hpp:511): status < HCOMM_CHANNEL_STATUS_FAILED_INTERNAL`（`epdev/t1b-4rank-portfallback.log`，21:07:19） | 端口回退有效；卡在 `HcommChannelCreate` 之后的建链状态 |
+| 1d 定性 | 新增 `epdev/hcomm_pair_channel_probe.cpp`（同板 dev0↔dev1，server 先行 300/400 ms）：`ctp` 与 `mem` 两种端点 × 多引擎 | `ctp + AIV(4)`：`ChannelCreate rc=0` 后 `HcommChannelGetStatus` **立即 st=2 (=`FAILED_INTERNAL`)**（给 `lo` 加上 `::10:0:dfdf:20..23/128` 后同样失败，已撤销这些地址）；`mem + AIV`（自动端口或固定 39777）同样立即 `FAILED_INTERNAL`；`ctp + AICPU_TS(3)/AICPU(2)` 无建链结果；`CPU(0)`/`mem+AICPU_TS` 直接 `rc=5`（不支持） | 本机 HCOMM/CANN 9.2.1 + 公开版 HDK 25.7.0 上 **AIV 引擎的 UB 通道（`aiv_urma`/`aiv_ub_mem`）无法建立**，与端点/端口/包布局无关 |
+
+**旁证（HCCP plog 与主机栈）**：建链时 HCCP 日志停在 `RaSocketInit: socket init:mode=1 ... family=10 ip=::10:0:dfdf:21` → `RaSocketListenStart: Input parameters: [0]th, phyId[1], localIp[::10:0:dfdf:21], port[0]`，之后无任何日志（`/root/ascend/log/run/plog/`）；主机内核 `6.6.0-159.4.3.154.oe2403sp4.x86_64` 无 UB 总线/网卡类设备（`/sys/bus` 无 `ub/ubcore`，`/dev` 无 `ub*`/`urma*`，`lsmod` 仅 `ubdevshm`），驱动 `host/` 无 UB 总线内核模块；`libhcomm.so` 内可见 `aiv_urma_channel` / `aiv_ub_mem_channel` / `aicpu_ts_ub_rtp_channel` 等后端。上游 README 自述：性能与功能在 **950DT + CANN 9.2.0 + 非公开 PoC HDK** 上验证，公开可用基线是面向 Atlas 850E 的 Q3 商用 HDK（经华为支持站申请获取），且“EP hybrid communication … remain unsupported”。→ **疑似→较确证的根因**：v1.1 的 EP 传输依赖 PoC/商用 HDK 才具备的 UB 内核栈与 HCOMM 通道能力；公开版 HDK 25.7.0（+openEuler 24.03 SP4）不具备，和 §4.5 暂停的固件升级（HDK 25.9.0/26.x）正相关。
+
+**阶段性判定**：在最新 DeepEP-Ascend v1.1 上做“纯软件补丁”能解决拓扑发现与监听端口两处兼容问题（补丁 #0/#1/#1b 已留在 fork），但**建链失败发生在 HCOMM/驱动/HDB 栈内部，不是 DeepEP 源码层可绕过**；需要 HDK 升级（§4.5，待华为账号登录）或厂商 PoC/商用 HDK 才能让 v1.1 原生 UB 通道跑起来。补丁 #1 在 HDK 到位后可直接复用，并应再跑一次 `ub950_probe_topoaddr.py` 与 4 卡官方测试作为前置门。
+
+**板内引擎补位路线（S1）与 HCCL rank graph 实查**：旧版 DeepEP-Ascend 经 **HCCL 自有通道 API**（`HcclCommMemReg` / `HcclChannelAcquire` / `HcclChannelGetRemoteMems`，见 `deepep-old/csrc/kernels/comm/hccl.hpp`）建 UB 通道而不直接调 `HcommChannelCreate`。
+
+- S1 第 1 轮（`epdev/s1-board-group-run1-badtimeout.log`）：脚本设了 `HCCL_CONNECT_TIMEOUT=60` 被 HCCL 判为非法值（EI0001），`ok_ranks=0/8`——**测试脚本 bug，非 DeepEP 问题**，去掉该环境变量后重跑。
+- S1 第 2 轮（未改旧引擎，`epdev/s1-board-group-run2-unpatched-legacy.log`，21:07:33）：**即使在单板 4 卡子组上也报 `handle.hpp:52: num_layers > 1`**（8/8 进程同错）。
+- 定位探针（新增 `epdev/hccl_rankgraph_probe.py`，日志 `epdev/hccl-rankgraph-probe.log`，21:08:50）：直接调 `HcclCommGetHandleWithName / HcclRankGraphGetLayers / HcclRankGraphGetInstSizeListByLayer / HcclRankGraphGetLinks`，结果见 表 E。
+
+表 E：HCCL rank graph 在本机各类子组上的上报（`layers=[0]`，单层扁平）
+
+| HCCL 组 | num_layers / layers | instSizes | rank0 到各 peer 的链路协议（layer 0） |
+|---|---|---|---|
+| 8 卡全组 | 1 / `[0]` | `[8]` | peer 1,2,3（板内）：`UB_CTP/UBC_CTP, UB_MEM, PCIE`；peer 4,5,6,7（跨板）：**仅 `PCIE`** |
+| 板 A（0–3）/ 板 B（4–7） | 1 / `[0]` | `[4]` | 全部 peer：`UB_CTP/UBC_CTP, UB_MEM, PCIE` |
+| 板内 2 卡（0,1） | 1 / `[0]` | `[2]` | peer：`UB_CTP/UBC_CTP, UB_MEM, PCIE` |
+| 跨板 2 卡（0,4） | 1 / `[0]` | `[2]` | peer：仅 `PCIE` |
+
+→ 旧 DeepEP 硬编码 `layers[1]` 在本机（单层图、UB 链路直接挂在 layer 0）必然断言；**正确做法是按内容选层：取“对所有 peer 都有 `UB_MEM` 链路”的最高层**（老的多层拓扑仍取到原 UB 层，本机取到 layer 0；跨板组因跨板仅 PCIE 仍被正确拒绝）。已据此给旧引擎打 **legacy-ub 补丁**（`deepep-old/csrc/comm/handle.hpp::get_physical_domain_size` 与 `csrc/kernels/comm/hccl.hpp::HCCLContext` 两处选层逻辑；独立副本 `/home/mch/dev/ub-ep-dev/DeepEP-Ascend-legacy-ub`，不覆盖 site-packages 的旧 `deep_ep`，用 `PYTHONPATH` 前置切换），`bash develop.sh` 用 GCC 14.3.1 编过（`build_rc=0`，25 s，21:10:19）。
+
+- S1 第 3 轮（legacy-ub 选层补丁，`epdev/s1-board-group-patched.log`，21:10:3x）：4 卡板内组 `domain(board group)=(1, 4) logical=(1, 4)` —— 选层成功；**`acquire_ubmem_channels`（3 个 peer 的 `HcclChannelAcquire(UB_MEM)` + `HcclChannelGetRemoteMems`）整步通过**，进到 jetty 阶段在 `hccl.hpp:235` 断言（旧代码要求所有 peer 的 `localEndpoint` 相同——本机 HCCL 给每个 peer 链路分配了不同的本卡 `UBC_CTP` EID，属扁平 mesh 的按端口打散）。
+- S1 第 4 轮（追加补丁：去掉“本端端点必须相同”断言，所有 peer 通道统一开在首 peer 的本端端点上；`build-legacy-3.log`；`epdev/s1-board-group-patched2.log`，21:13–21:16）：jetty 端点逐个创建成功，但 `HcommChannelCreateWithConfig(COMM_ENGINE_AIV)` 之后 `HcommChannelGetStatus` 一直停在 `CONNECTING`，100 s 后触发 `hccl.hpp:349: steady_clock::now() < deadline`，`S1_RESULT verdict=FAIL … ok_ranks=0/8 wall_s=160.2`。与表 D 第 1d 行的独立探针一致：**HCOMM jetty 通道（`UBC_CTP`）在本机建不起来**（v1.1 路径立即 `FAILED_INTERNAL`，旧引擎直建挂到超时），而经 HCCL 申请的 `UB_MEM` 通道可用。
+
+表 F：本机 950PR（公开版 HDK 25.7.0，openEuler 24.03 SP4，CANN 9.2.1）板内 4 卡数据面原语能力实测
+
+| 原语 | 判定 | 证据 |
+|---|---|---|
+| HCCL 集合通信 / 跨板 PCIE P2P | ✅ 可用 | r13 `SMOKE_RESULT verdict=PASS ranks=8`；表 E |
+| HCCL `UB_MEM` 通道（`HcclChannelAcquire` 取通道 + `HcclChannelGetRemoteMems` 取远端注册地址，可做板内直连 UB 对称访存） | ✅ 可获取 | S1 第 3 轮通过 `acquire_ubmem_channels`；表 E 中板内 peer 均有 `UB_MEM` 链路 |
+| HCOMM jetty 通道（`UBC_CTP` 直建 / `UB_RTP` 跨板） | ❌ 无法建链 | 表 D 第 1d 行探针 + S1 第 3/4 轮 + v1.1 t1b；本机 HCOMM 端点无 `UB_RTP`，`UBC_CTP` 建链 `FAILED`/挂起 |
+
+**对“自研 EP 算子”的含义**：DeepEP v1.1 与旧版 DeepEP 的 token 数据面都构建在 HCOMM jetty 之上，故“在 v1.1 上小改即跑通”的路径已走完并判定受固件/HDK 所限；若固件不升级，要继续纯软件推进就只能**绕开 jetty、以 HCCL `UB_MEM` 对称映射（板内远端写）+ HCCL P2P（跨板）重写 EP 的 dispatch/combine 数据面内核**（等于替换 v1.1 的 `impls/ep/*` 传输协议，属内核级工程，周期以天–周计、性能大概率低于 jetty 原生路径）。该取舍与“HDK 25.9.0/26.x 升级（需华为账号登录）”一并交 owner 决策。
+
+**owner 决策（21:2x +08）**：选择 **B——纯软件自研 UB_MEM 数据面**（不升级固件，不等 HCOMM jetty）。
+
+### 4.7 自研 UB_MEM 数据面 EP 算子：M0 冒烟已通过（2026-12-09 21:3x–21:47 +08）
+
+**设计（全部落在 fork `/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950` 上）**：
+- **板内 4 卡**：每卡用 `aclrtMalloc` 分配对称缓冲并 `HcclCommMemReg` 注册到板内 4 卡 HCCL 子组；`HcclChannelAcquire(COMM_ENGINE_AIV, UB_MEM)` 取 3 个 peer 的 UB_MEM 通道，`HcclChannelGetRemoteMems` 取各卡对称缓冲的本端/远端 UB 地址 `peer_ptrs[4]`。token 行搬运用新写的 JIT Ascend C 内核 `ub_scatter`（`deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp`）：`peer_ptrs[dst_rank[i]] + dst_off[i] ← src_rows[i]`，按行散射到目标卡对称缓冲（dispatch/combine 共用同一字节散射内核），**完全绕开 HCOMM jetty**。
+- **跨板 4+4**：孪生 rank（`r ↔ r^4`）之间走 HCCL（2 卡孪生子组的等长 `all_to_all_single` 或 P2P；待 M0b 选型），每步跨板只传“有跨板专家的源 token 行（x + 元数据）”，回程同理。
+- **路由/打包/按专家重排+alignment padding/fp8 量化**：复用已验证的静态图安全 EP 编排逻辑（`StaticPCIeEPBuffer` 的 device-only 做法），只把其中 8 卡 `all_to_all_single` 换成“孪生交换 + 板内 UB scatter/回传”两级。
+- **对外**：fork 内新增 `deep_ep/buffers/ub_ep.py`（`UBMemEPBuffer`，EPBuffer 兼容 API），DeepInfer v13.8 检出加 `DEEPINFER_UB_EP=1` 开关与 `userbuffer.py`/`environ.py` 小补丁；现有旧 `deep_ep` 与 PCIe 回退模块保持不动，可随时回滚。
+
+**宿主侧新增（`csrc/ub_ep_probe.hpp`，已编入 fork 的 `_C`，`setup.py` libraries 加 `hccl`）**：`ub_ep_acquire(comm_name, local_ptr, num_bytes, rank_idx, num_ranks, tag)`（MemReg + 按“对所有 peer 都有 UB_MEM 链路的最高层”建 `HcclChannelDesc` + `HcclChannelAcquire` + `GetRemoteMems` → 返回 `peer_ptrs`）、`ub_ep_alloc/free/d2d_copy`、`ub_scatter_probe(...)`（DeepJIT 启动内核）。注意两点实现要点：① 本 TU 不能引入 CANN 的 `hccl_comm.h/hccl_rank_graph.h`（与 torch_npu 自带旧 HCCL 头冲突），故按本机 `offsetof` 实测 ABI 自带 POD 声明（`EndpointDesc` 160 B、`CommLink` 464 B、`HcclChannelDesc` 496 B、`CommMem` 24 B，`raws` 在 364 而非 368）；② `HcclChannelDesc.memHandles` 是“句柄数组的指针”，必须填 `&mem_handle`（变量地址）而不是句柄值本身——填错时 HCCL plog 报 `[CommMems] memHandle[(nil)] not found → ret[6]`（这是首轮 rc=6 的真因，ctypes 与 C++ 两版都踩了同一个坑，留证 `epdev/ub-m0-run{1,2,3}*.log`）。
+
+**M0 判定行**：`UB_M0 verdict=PASS ok_ranks=8/8 wall_s=10.1`（`epdev/ub-m0.log`，21:47:18；8 个 rank 全部 `bad_rows=0 stray_bytes=0 … OK`，`expected_recv_rows` 各 2–12 行不等；JIT 首编后暖跑 scatter（6×2048 B）≈ 0.037–0.041 s 含 torch 同步）。JIT 内核经 fork 的 DeepJIT（bisheng）首次编译约 2.2 s。副作用：无（未动驱动/固件/现有 `deep_ep`）；`epdev/ub_m0_probe.py` 为可复跑脚本（`PYTHONPATH=<fork> python3 -u ub_m0_probe.py`）。
+
+**M0b/M0c/M0d 支撑实验（均已通过并留日志在 `epdev/`）**：
+- `ub_m0b_twin.py`（`ub-m0b.log`）：跨板孪生 rank（`r↔r^4`）用 `batch_isend_irecv` P2P 8/8 正确（919 KB 单向 0.11–1.25 ms；1 行小消息 ≈0.05–0.09 ms）；2 卡孪生子组上的 `all_to_all_single` 数据不对（弃用）→ 跨板腿定为 P2P。
+- `ub_m0c_multisrc.py`：**散射行宽必须是 64 字节整数倍**——2064 B 行会让每行尾部 16–32 个 16-bit 字损坏（`ub-m0c.log`），2048/2112/2560 B 行逐字节精确（`ub-m0c-m*.log`、`ub-m0c-cb*.log`，cb=100/120/128/140 均 PASS）。`UBMemEPBuffer` 行宽取 `_row_len(h)=ceil((h+8)/256)*256` bf16（512 B 对齐；真模型 h=7168 → M=7200，14400 B=225×64）。
+- `ub_m0d_fence.py`（`UB_M0D verdict=PASS ok_ranks=8/8`，0.04 s）：**UB 远端写是 posted（异步落地）**，内核返回≠对端可见；完成协议 = scatter 后同流追加 `ub_signal`（向各 dst 的 flag 槽写 epoch，必须用 `AscendC::WriteGmByPassDCache`）+ `ub_wait`（轮询本卡 flag 行，必须用 `AscendC::ReadGmByPassDCache`，v1.1 注释明言 `volatile` 不生成绕缓存读）。flag 区放在对称缓冲末尾 8 行（`[2*S*cb, 2*S*cb+8)` 行，按来源 rank 每 64 B 一格）。
+
+**M1：`UBMemEPBuffer` 数值正确性（`deep_ep/buffers/ub_ep.py`，已在 fork 中导出）**：`UB_M1 verdict=PASS ok_ranks=8/8 cfg={'T': 16, 'H': 1024, 'K': 6, 'E': 64, 'ROUNDS': 3, 'MASK': 0.2} worst_maxabs=0.00730 wall_s=17.2`（`epdev/ub-m1.log`，22:26:36，三轮全部 OK）。设计要点/踩坑（均留证）：
+- 行布局 `[payload(h) | out_slot i32 | lex i32 | weight f32 | origin i32 | 预留 2×i32]`（8 bf16 尾，放在列 `h..h+8`）；combine 回程行 `[y(h) | out_slot | origin | 0 | 0]`。对称缓冲区分 A（dispatch，`[src_brank*cb+pos]` 按**来源**分块）与 B（combine 回程，同理）；容量 `cb=stat_capacity(2n, S, 8σ, 32)`，各 rank 同式得出同值，溢出则 `RuntimeError` 而非静默越界。
+- 孪生交接：每卡把“目的板≠本板”的 topk 条目逐条打成 origin=1 行（`out_slot=j`）经 P2P 交给孪生 rank；孪生把它与本卡 origin=0 行合并进本板 UB 散射；combine 时专家结果按 origin 分流：origin=0 → `index_add` 回本卡 token，origin=1 → 按 `j` 排序原路 P2P 退回，发起卡用本地 `rem_tok` 做 `index_add`，最后加 shared bias。
+- 首轮失败清单（都已修并留日志）：`_pack_rows` shape 写错（`ub-m1-run1`）；把 `index_select().contiguous()` 临时张量的 `data_ptr()` 直接传给异步内核导致参数被回收（AI Core 507035，`ub-m1-run2`；改为局部变量持有 + fence 后设备同步）；dispatch 偏移按“目标”分块而接收按“来源”读（`d*cb+pos` → `brank*cb+pos`）；行宽未对齐到 `_row_len`（`_pack_rows` 仍按 `H+8` 分配 → 2064 B 行的老问题）；**组内位置 `pos` 必须用已排序的 `d_sorted` 计算（`arange(R)-cum[d_sorted]`），原先用未排序 `d` 再对偏移二次取排列，产生负偏移**（真正根因，`DBG d.dtype…pos_min=-43` 那条调试打印定位）；测试脚本模拟 `routed_experts_forward` 时漏乘 `recv_w`（`ub-m1-runN-missing-weights-in-test.log`）。
+- DeepJIT 约束补充：每个 JIT 编译单元只能含 1 个 `__global__` 内核 → `ub_scatter.hpp` 用 `UB_IMPL_SCATTER/UB_IMPL_SIGNAL/UB_IMPL_WAIT` 宏裁剪。
+- 真实形状压测（22:27）：decode 形（T=16, hidden=7168, topk=8, E=256）`UB_M1 verdict=PASS … worst_maxabs=0.00833`；prefill 尺寸（T=128）`UB_M1 verdict=PASS … worst_maxabs=0.01076`。
+
+### 4.8 自研 UB_MEM 形态接入 DeepInfer v13.8 与真模型验证（2026-12-09 22:2x 起 +08）
+
+**接入改动（归档 `ascend/deploy/patches/ub-mem-ep/`：`deepep-v11-ub950-fork.patch` + `deepinfer-v138-ubep-integration.patch` + `run-ub950.sh` + README）**：
+- fork 端：`deep_ep/buffers/ub_ep.py`（`UBMemEPBuffer`，另存可读全文 `ub_ep.py`）、`csrc/ub_ep_probe.hpp`、`deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp`。
+- 旧检出端 3 文件：`environ.py` 增 `DEEPINFER_UB_EP`；`userbuffer.py::allocate_ep` 增 UB_EP 分支（`from deep_ep import UBMemEPBuffer`，日志 `Created UBMemEPBuffer (ub950 UB_MEM two-level EP) …`）；`v4_modules/mlp.py` 把 `DEEPINFER_UB_EP` 与 PCIe 回退同列（dispatch 传 bf16 激活、收端本地量化 fp8）。原文件备份 `*.pre-ubep`。
+- `run-ub950.sh` 增 `UB950_PROFILE=pcie|ubmem`（默认 `pcie` 向后兼容）。`ubmem` 设 `DEEPINFER_PCIE_EP=0 DEEPINFER_UB_EP=1`、`PYTHONPATH` 前置 fork、`DEEPINFER_ENFORCE_EAGER=1`（v1 主机编排实现不可 graph 捕获 → decode 走 eager；Engram 仍由 `DEEPINFER_PCIE_ENGRAM=1` 走 `PCIeEngramBuffer`）。
+- 真实模型运行参数（自基线日志读出）：`num_max_tokens_per_rank=2048, hidden=5120, num_topk=6, use_fp8_dispatch=True`。
+
+**真模型冒烟迭代（`UB950_PROFILE=ubmem bash /home/mch/dev/deploy/scripts/run-ub950.sh smoke`；日志 `$EV/ub950-ubmem-smoke-run{1,2,…}.log`）**：
+- run1（`ub950-ubmem-smoke-run1-ipcname.log`，22:29–22:31）：8/8 rank `Created UBMemEPBuffer 7.61 GiB` 成功，但首层 dispatch 的 `ub_ep_acquire` 报 `HcclChannelAcquire(UB_MEM x3) rc=2`。plog 根因 `rtSetIpcMemoryName errNo 0x500000f (507899), ptr=…, byteCount=579735552`——**用 torch 缓存分配器张量充当大块（~553 MiB）对称缓冲在引擎进程里 HCOMM 端点注册失败**（独立探针进程里 525 MB 尚可通过，属分配器/进程状态相关）。修法：对称缓冲改用 `aclrtMalloc`（`_C.ub_ep_alloc`，huge page，同旧引擎），收发用 `_C.ub_ep_d2d_copy` 把已用行块取到 torch 张量再处理；M1 复验仍 `PASS`（`worst_maxabs=0.00833`）。
+- run2（`ub950-ubmem-smoke-run2-emptyfp8.log`，22:34–22:36）：**prefill 全通并进入 decode 步**，在 decode 某层 `topk_idx.shape=[1,6]` 处报 `IndexError: index 0 is out of bounds for dimension 0 with size 0`（`mlp.py:438 hidden_states[0]`）——本 rank 该层收到 0 行（`m_recv==0`，小批量 decode 很常见）时 fp8 分支返回了空 bf16 单张量而非 `(fp8, sf)` 元组。修法：`m_recv==0` 且 `use_fp8_dispatch` 时保留 1 行 dummy padded 行（对 1×hidden 零张量做 `per_token_cast`），psum 全零——与旧 `StaticPCIeEPBuffer` 的 `m_pad_max+1` 行布局一致。
+- run3（**PASS**，`ub950-ubmem-smoke-PASS-20261209.log`，22:37:47 启动、22:39:17 完成建缓冲、22:40:3x 结束）：**`SMOKE_RESULT verdict=PASS ranks=8 gen_tokens_total=8 wall_s=17.198 tokens_per_s=0.47 len=16384 batch=2048`**，`SMOKE_SAMPLE dp=0 text='____\n我先来：\n杭州，湖'`。→ 自研 UB_MEM 数据面 EP 算子首次在真模型上以 `UB950_PROFILE=ubmem` 跑通 prefill + decode（eager），8 卡参与。
+- 生成文本说明：`SamplingParams` 默认 `temperature=1.0` 且 `seq_seed` 随机（`deepinfer/sampling_params.py`），故 ubmem 与 PCIe r13（`'我在头条发了关于守城的5篇文章'`）文本不同属随机采样预期，不作为数值证据；真模型确定性等价另用贪心对照（`examples/ub950_greedy_check.py`，`run-ub950.sh greedy`：temperature=0、2 条固定 prompt、16 token，8 dp_rank 全打印 token id，`pcie` 与 `ubmem` 各跑一次逐条比对）。
+
+**5 点指标（`UB950_PROFILE=ubmem bash run-ub950.sh metrics --seqs 1,4,8,16,32 --mode-label eager_ubmem --out_json /home/mch/dev/ub950-ubmem-5pt.json`）**：
+- run1（`ub950-ubmem-metrics.log` → 归档 `ub950-ubmem-metrics-run1-realloc-hang.log` + `ub950-ubmem-5pt-run1-partial-N1.json`）：N=1 完成并写出部分行——**eager 口径 N=1：Prefill 237.6 tok/s/rank（graph PCIe 基线 1919.6）、decode step 139.69 ms（基线 13.61）、tok/s/GPU 7.16（基线 73.47）≈ 慢 10×**，符合“host-orchestrated、无 graph 捕获、每层两次 UB fence 主机同步 + 孪生 P2P”的 v1 预期（性能优化见 §5）。随后在 N=1→N=4 切换后冻结：stats 日志显示 N=1 结束后引擎空转 1000 步（`running 0 | pending 4`，各 dp 副本空闲步不对齐），约 22:45:00 起无输出，22:48:48 以 `combine → _p2p_rows → cnt_in.item()` 的 507001/EI0002（等待 peer 1 的 Notify 超时，HCCL_EXEC_TIMEOUT=200）爆出。根因：**`_ensure_sym` 按每次调用实时 T 计算容量并现场重分配**——空闲漂移后各板 rank 在 N=4 prefill 处于不同分块/步位（T 不等），跨容量边界的 rank 单独重分配（换对称缓冲地址、epoch 清零、flag 偏移改变），板内 `ub_wait` 永远等不到对端新 epoch → 挂起。修法：**构造 `UBMemEPBuffer` 时按 `num_max_tokens_per_rank × num_topk` 一次性固定容量**（真模型 2048×6 → cb=6719 → 对称缓冲 578,027,520 B/卡），运行期不再重分配，`cb`/flag 偏移/epoch 在所有 rank 恒定；不同 rank 的 T 暂时不等由动态计数 + 定长行处理。M1 复验仍 `UB_M1 verdict=PASS ok_ranks=8/8`。
+- run2（`ub950-ubmem-metrics-run2-p2p-race-hang.log` + `ub950-ubmem-5pt-run2-partial.json`，22:54:45 启动、22:58:09 写出 N=1 行、约 22:59:3x 冻结、23:03:17 首发超时）：固定容量后仍在 N=1→N=4 阶段冻结，**证明重分配不是根因**（但固定容量仍是必要加固，保留）。N=1 行（eager 口径）：Prefill 262.14、decode step 142.43 ms、tok/s/GPU 7.02。逐 rank 首错表定位真因：**r7 于 23:03:17 首错在 `combine → _p2p_rows → cnt_in.item()`（孪生子组内等待 group 局部 rank 0 = 全局 r3）**；r3 于 23:04:32 才错在**下一层 dispatch**（`mlp.py:619`）的 P2P 点；其余 6 个 rank 于 23:05:44–45 同样错在 dispatch。即 r7 还停在 L 层 combine 的孪生交换，而 r3 已越过它进入 L+1 层 dispatch——**同一 2 卡孪生子组上每层 4 次“小计数消息 + 条件行载荷”的 `batch_isend_irecv` 微交换发生跨层错配**（`isend` wait 返回不代表对端已收完；8 B 计数与 `[rows, M]` 行载荷宽度不同，快的一侧把下一层的计数消息发给了慢的一侧仍挂着的载荷接收），运行数千次交换后命中成环等。M0b 当初只验证了单次 P2P 的正确性/时延，没覆盖长循环配对稳健性。
+- **传输修正（已实施）**：孪生交换 `_twin_exchange` 改走**调用方 8 卡 EP 组上的两次全局有序 `all_to_all_single`**——① 计数：输入向量仅 `[twin]` 槽为 `cnt_mr`、其余 W−1 槽为 0，输出 `cnt_out[twin]` 即孪生将发来的行数；② 载荷：输入把全部 `cnt_mr` 行路由到 `[twin]` 槽（其余 0 行），按精确 `in_splits/out_splits` 收 `recv_cnt` 行。全组集合每层顺序一致，无按序配对竞态，与旧 `StaticPCIeEPBuffer` 依赖 8 卡 `all_to_all_single` 的成功模式同构；`__init__` 不再创建 4 个孪生子组（只建 2 个板内子组）。M1 复验 `UB_M1 verdict=PASS ok_ranks=8/8`（33.7 s）。
+- run3 链路（在飞，`run_ubmem_chain.sh`：先真模型 smoke 再 5 点 metrics，`ub950-ubmem-chain.log` 留 `SMOKE_DONE/METRICS_DONE/CHAIN_END` 标记）：结果待回填。
+
+**副作用清单**：`lo` 上临时加的 4 个 IPv6 地址已删除（现仅 `::1/128`）；`elfutils-devel` 已装（可留，编译依赖）；现有 site-packages 里的旧 `deep_ep` 未动；950PR 驱动/固件/HDK 未动；新增文件仅在 `/home/mch/dev/ub-ep-dev/`。
+
+### 4.9 v2 性能重写：探针数据、静态 decode 图捕获路径与实测（2026-12-09 23:3x–12-10 00:xx +08）
+
+run3（`eager_ubmem`）取得 N=1/4/8/16 四行后在 N=32 prefill 因固定 per-dst 容量 `cb=6720` 溢出（`cnt_dst=[…,8124,…]`，32 条相同长 prompt 导致路由强相关，远超独立 Binomial 假设；证据 `ub950-ubmem-metrics.log` 23:22:31）。同时 v1 慢 ~10× 的根因逐项测量确认（表 G），据此做 v2 重写：
+
+表 G：v2 设计探针（950PR 8 卡实跑；脚本与日志见 `$EV/epdev/ub_m0{e,h,i,j,k,3,m1,m2}*`）
+| 探针 | 事实与判定行 | 对 v2 的决策 |
+|---|---|---|
+| M0E 8 卡稀疏 split a2a | C=3/6/64/154 字节级 PASS；C=154×5376 bf16（1.66 MB/向）时延 0.102 ms；**NPU graph 捕获+重放 PASS**；2 卡子组 a2a 在本机不可用（非零 split 校验失败/零 split 返回错数据） | 跨板孪生交换固定走 8 卡 EP 组的显式零 split `all_to_all_single`：静态 decode 单次集合、形状由 T 决定、可图捕获、全局有序无死锁 |
+| M0H 远端窗口 DMA | `aclrtMemcpy(peer_ptr)` 返回成功但读回不符 | UB_MEM 远端窗口只能由 AIV 内核写；本地拉回可用异步 `aclrtMemcpyAsync` |
+| M0I 段拷贝内核 | 原标量 `ub_scatter` 仅 2.2 GB/s（12288 行 61 ms）；新 MTE2/MTE3 双缓冲经 UB 段拷贝为 **59.8–90 GB/s（12288 行 2.2 ms，27×）**；SIMT 512 线程版 26–31 GB/s；无主机同步写→自动 epoch 栅栏→异步拉回 3 轮字节级 PASS；异步 D2D 与自动栅栏均可被 NPU graph 捕获 | 采用 MTE 段拷贝内核（`ub_copy.hpp`）+ 自动 epoch 栅栏（设备端 int64 计数器，单调 `>=` 比较）+ `aclrtMemcpyAsync`；v1 的 `==` 栅栏在流水 epoch 会错过中间值（M0E 首版即挂死），已改 |
+| M0J 零行 a2a | 8 卡显式 split 支持 0 行输入/输出（tensor shape `(0,M)`） | 动态 prefill 孪生集合可按精确计数无条件参与 |
+| M0K 动态计数可见性 | MTE 段拷贝读取**设备端动态行数**（bypass DCache）+ 自动栅栏 + 异步拉回，无主机同步 5 轮全 PASS | 段描述可整段留在设备侧，无需 host 回读 |
+| M1 数值对拍 | 动态 prefill 路径（精确计数矩阵+动态块前缀）：默认 PASS（worst_maxabs 0.0073）；T=16/H=7168/K=8/E=256 PASS（0.0088） | 动态路径按精确 4×4 计数矩阵布局，`capA=8·n_max`、`capB=2·n_max` 为硬上界（不再有 per-dst 桶溢出） |
+| M2 静态 decode | eager 3 轮 + **NPU graph 捕获后换路由重放 3 轮** 8/8 PASS（worst_err 0.032，BF16），overflow_report 0/0 | 静态路径全 device-only（无 `.item/.cpu/nonzero`），定长 per-(src,dst) 桶 + 掩码；修复两处初版缺陷：① pos_pad 为专家排序序而接收槽位为接收序，combine 元数据需经 perm/按来源排序对齐；② 未写槽会残留旧层数据，改为发送端每步用 64B 段拷贝发布 4×int64 计数、接收端行掩码过滤 |
+
+v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`）：① 构造时一次性分配对称缓冲：区域 A `capA=8·n_max` 行、区域 B `capB=2·n_max` 行、尾部 8 行 flags + 每源 64B 计数元数据（真模型 5120/2048/6 → 122888 行 ≈ 1.32 GB/卡）；② 栅栏改为 `ub_signal_auto/ub_wait_auto`，epoch 存设备内存，图内重放自增，单调比较；③ decode（`num_max_tokens_per_rank < 构造上限`）走静态路径：稀疏 8 卡 a2a 定长 n 行、板内 per-dst 桶容量 `stat_capacity(2n, 2S, 8σ, +32)`、组合元数据在 dispatch 期预对齐、fp8 路径跳过 bf16 `rx_pad` 直接对有效行 `per_token_cast` 散射进持久 fp8/SF 缓冲（padding 保持初始零）、异步拉回+无主机同步；④ prefill 走动态路径：精确 4×4 计数矩阵、动态块前缀偏移、MTE 段拷贝、异步拉回、combine 孪生回传复用 dispatch 已知计数（单次 a2a、无计数交换）、参数键排序改 float32（绕开 NPU int64 argsort AiCpu 慢路径）。
+
+真模型结果：
+- eager smoke（`ub950-ubmem-smoke-eager-v2.log`，00:16–00:18）：**PASS**，1.32 GB/卡注册成功，`SMOKE_RESULT verdict=PASS ranks=8 wall_s=17.762`。
+- graph smoke（`ub950-ubmem-smoke-graph-v2.log`，00:20）：**PASS**，`All graph capturing finished in 1.9s`，`SMOKE_RESULT verdict=PASS ranks=8 wall_s=7.291`（17.762 → 7.291 s）。
+- **贪心 token 对照判定为无效口径（首轮失败留证）**：`ub950-greedy-{pcie,ubmem}.log` 中两形态各 rank 的贪心序列均不一致。排查证据（`$EV/ub-greedy-diag*.log`）：① `SamplingParams(temperature=0.0)` 被归一为 `SAMPLING_EPS=1e-5`；单测 `fused_sample/process_sampling` 在 temp=1e-5 或 `top_k=1` 下候选 token 与逐位 argmax 完全一致且跨 seed 稳定（候选是 topk 空间下标，映射回词表后与 argmax 相同）；引擎侧钩子确认实际传给采样器的 `temperatures=1e-5`、`cand==am`。② 关闭 EPLB、同 rank 同一引擎连跑两次完全相同的 `top_k=1`/温度 0 请求，输出 token 序列仍不同（pcie 基线自身即非确定性）→ 非采样器单侧问题，该模型/NPU 前向对微小数值差异高度敏感，贪心轨迹会分叉。
+- **教师强制 logprob 对照结果（FAIL/不可作严格等价门，首轮与复跑均留证）**：`run-ub950.sh parity`（`golden_token_ids` 固定 8 步轨迹、`temperature=1.0`、`sampler_force_topk=0` 取全词表真实 logprob）共跑 pcie 两次（run1/run2，eplb=0）与 ubmem 一次；`ub950_parity_compare.py` 聚合（16 sample×8 位）：
+  - pcie run1 vs run2（基线自噪声）：mean|Δlogprob| **0.522**（max 5.313；top1 一致 99/128=77.3%；跨 rank top1 73.2%）；
+  - pcie run1 vs ubmem：mean|Δlogprob| **1.524**（max 6.753；top1 68.0%）；pcie run2 vs ubmem：1.546 / 65.6%；ubmem 跨 rank top1 92.0%。
+  - 结论：pcie 基线自身两次独立运行就有 ~0.5 nat 平均 logprob 抖动（模型含 mHC/Sinkhorn/fp8 量化对微小扰动放大），且两形态 combine 累加分组顺序不同（pcie 单次 a2a 源序累加；ubmem 板内 own 与孪生回传两段累加），跨 profile 差异大于基线自噪声、未通过严格等价门。**自研算子正确性以独立 torch 参考测试验收**：真实维度（E=416/H=5120/K=6/align=256）动态 bf16 `UB_M1`（maxabs 0.0073）、静态 eager+NPU graph `UB_M2`（T=4/T=2，err 0.023–0.028）、fp8 dispatch 反量化逐行对拍 `UB_M4`（动态/静态有效行全中、psum 一致），均 8/8 PASS；pcie 参照从未做过同级别参考验证。若 owner 要求模型级 bitwise 等价，需统两边 combine 累加精度/顺序（如 fp32 累加）后另立验收，不在本轮“优化耗时”范围内。
+    - M2 T=2 首轮失败留证（`ub-m2-t2.log` 首轮 00:58）：测试脚本 `make_case` 对 T=2 仍写 `ti[2,:]` 触发 IndexError，先崩 rank 的异常导致其余 rank 在 HCCL 上等待超时（报 `HcclAlltoAllV`）；修脚本对 T<3 加保护后复跑 `UB_M2 verdict=PASS ok_ranks=8/8`（T=2，err 0.023），非算子缺陷。
+
+- **v2 优化批次（v2.1，01:15 前后）**：在 v2 首版指标基础上实施三项低风险优化：① 静态/动态 combine 将 `x[pos_pad]` 与 `[order_back]` 两次大 gather 合并为一次（dispatch 期预算 `comb_idx`）；② 动态 prefill 改用 lean-cast（只对接收有效行 `per_token_cast` 后散射进零初始化的 fp8/SF 缓冲，跳过 bf16 `rx_pad` 整块分配/零/拷贝）；③ 动态 dispatch 用一次 `(rem_mask.sum, own_mask.sum)` 汇总同步 + argsort 截取替换两次 `torch.nonzero` 形状同步。同步修 M2 测试 T<3 边界。v2.1 复验：`UB_M1/UB_M2(T=2,T=4)/UB_M4` 全 8/8 PASS；最终 graph smoke `SMOKE_RESULT verdict=PASS ranks=8 wall_s=7.291`（`ub950-ubmem-smoke-graph-v2.1.log`）。
+
+**5 点性能指标（表 H；`UB950_PROFILE=ubmem bash run-ub950.sh metrics --seqs 1,4,8,16,32 --mode-label graph_ubmem --out_json /home/mch/dev/ub950-ubmem-5pt-v2.json`，`METRICS_RESULT verdict=PASS mode=graph_ubmem rows=5`，JSON `$EV/ub950-ubmem-5pt-v2.json`，日志 `$EV/ub950-ubmem-metrics-v2.1.log`；01:12:09 启动 loadavg 9.95/13.13/10.78，nproc 256）**：
+
+口径：ubmem 列 = `graph_ubmem`（decode NPU graph 捕获 + prefill 动态 eager，UB_MEM 两级 EP）；对比列 = `graph_real`（r13 PCIe 回退 `StaticPCIeEPBuffer` + NPU graph，19:44 启动 loadavg 3.25，nproc 256；`$EV/ub950-baseline-5pt.json`）。两表共用 batch 2048、max_model_len 32768、eplb=0、out_tokens=16、repeats=3；吞吐均为每 rank/每卡口径，TTFT_est 为扣 harness 固定开销的派生值。NPU util 本轮未独立采集（表中标 N/A）。
+
+| N | Prefill tok/s/rank（ubmem，NPU util N/A） | Prefill PCIe 基线 | Prefill Δ | Decode step ms（ubmem） | Decode step PCIe 基线 | Decode Δ | tok/s/GPU（ubmem / PCIe） | TTFT_est ms（ubmem / PCIe） |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **1396.2** | 1919.6 | −27.3% | **12.99** | 13.61 | −4.6% | **77.0 / 73.5** | 81.0 / 63.1 |
+| 4 | **3221.6** | 2788.5 | **+15.5%** | **28.18** | 29.85 | −5.6% | **141.9 / 134.0** | **146.1 / 166.1** |
+| 8 | 2071.4 | 2471.5 | −16.2% | **38.62** | 39.39 | −2.0% | **207.1 / 203.1** | 405.5 / 346.9 |
+| 16 | 1725.1 | 2066.6 | −16.5% | 53.78 | 51.81 | +3.8% | 297.5 / 308.8 | 934.9 / 787.3 |
+| 32 | 1495.9 | 1810.7 | −17.4% | 77.92 | 69.91 | +11.5% | 410.7 / 457.7 | 2110.2 / 1748.8 |
+
+对比 v1（eager）：N=1 decode step 130.75→12.99 ms（**10.1×**），N=4 234.56→28.18（8.3×），N=8 263.08→38.62（6.8×），N=16 308.74→53.78（5.7×），N=32 由容量溢出失败→77.92 ms 完成；Prefill N=1/4/8/16 由 236/284/272/262 → 1396/3222/2071/1725 tok/s/rank（4.4–11.3×）。v2.1 相对优化前 v2：Prefill +18.0%/+23.4%/+7.6%/+3.9%/+2.9%，decode N=16 −2.7%，其余在负载噪声内（v2: 12.64/28.24/38.00/55.27/77.26 ms）。N=1 Prefill 仅 1396（基线 −27%）主因动态 prefill 每层仍有 ~4 次主机同步 + 双跳（孪生/板内）行拷贝；N≥16 decode 落后 4–11% 主因静态路径每层 3 次 MTE 拷贝（板内 60–90 GB/s）+ 计数元数据小内核与接收固定 C_bd 桶（T=32 时 m_recv=528 行）；见 §5 后续 ROI 项。
+
 ### 4.3 一键资产与复现
 
-- 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics …`（本仓 `ascend/deploy/scripts/run-ub950.sh` 同步）；补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
+- 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics|greedy|parity …`（本仓 `ascend/deploy/scripts/run-ub950.sh` 同步；`UB950_PROFILE=pcie|ubmem`，ubmem 默认 `DEEPINFER_ENFORCE_EAGER=0` 图捕获，`UB950_UBMEM_EAGER=1` 回退 eager）；自研 UB_MEM EP 交付归档 `ascend/deploy/patches/ub-mem-ep/`（DeepEP-Ascend v1.1 fork 补丁 + DeepInfer 集成补丁 + 探针/脚本/README）；其余补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
 - 复现顺序：旧卷挂载与 bind（§3 P1）→ 应用两补丁（或从 `.pre-ub950` + patch 重放）→ 放好 env 包装 → `bash run-ub950.sh smoke`（期望 `SMOKE_RESULT verdict=PASS ranks=8`）。
 
 ## 5. ROI 排序的下一步与耗时
 
+0. **v2.1 自研 UB_MEM EP 后续性能项（按 ROI 排序；本轮“优化耗时”已完成 v1→v2.1 的 10× 级收敛，以下留作下一批）**：
+   - **decode N≥16 落后 PCIe 4–11%**（53.78 vs 51.81 / 77.92 vs 69.91 ms）：先跑 `ub_bench_v2.py`（静态 T=1/16/32、动态 T=2048 分层 dispatch/combine 计时）拆分设备节点与主机侧占比；重点候选：a) 提高 MTE 段拷贝有效带宽（当前 60–90 GB/s；增大 UB 分块/双缓冲阶段数或多段并发，目标 ≥150 GB/s）；b) 静态路径把“计数元数据 64B 拷贝 + 2×fence 内核 + 2×异步拉回”进一步合并/精简（例如把计数写进 scatter 尾部或与 signal 合并）；c) 静态接收固定桶容量下调/按 expert 布局裁剪无效行处理算子；d) 减少静态路径小算子数量（pack/where/scatter 链融合为单个 Ascend C 内核）。
+   - **prefill 落后 PCIe 16–27%**（除 N=4 已 +15.5%）：a) 把动态 dispatch 剩余主机同步压缩到 1 次（当前 sum 汇总 / 孪生计数 `.item()` / 4×4 矩阵 `.cpu().tolist()` / psum `.item()` 共 4 次；可将孪生计数并入 8 卡 all_gather 一次回读，或对小 T 使用固定容量 twin 交换避免计数交换）；b) 动态 dispatch 的 `cat(own_rows, recv_hand)` + 按 d 排序 index_select 两次整行拷贝改为一趟内核/预排序合并；c) 动态 combine 回程包 `_pack4` 与板内/孪生两段 write 合并，减少一次行重排；d) 评估 prefill 专用静态容量档（有 `DEEPINFER_UB_EP` 溢出 watcher 与参考测试兜底）以复用图捕获能力。
+   - **模型级等价口径**：若 owner 要求与 PCIe 基线逐位/紧容差一致，需要统一两条路径的 combine 累加顺序/精度（如 fp32 累加后再 cast bf16）并重测 parity；当前算子正确性以 M1/M2/M4（真实维度参考对拍）为准。
+   - 回归门固定为：`UB_M1/UB_M2(real dims)/UB_M4` + `run-ub950.sh smoke`（graph）+ `run-ub950.sh metrics --mode-label graph_ubmem`，并检查 `check_capacity_overflow()` 为 0。
 1. **P6 首版基线（DONE；结果仅作 8 卡回退形态的参考，按 owner 指令挂起）**：19:44:33–19:47:12 +08，`METRICS_RESULT verdict=PASS mode=graph_real rows=5`（8 卡回退、batch 2048、eplb=0、out_tokens=16、repeats=3、len 32768；启动 loadavg 3.25 / nproc 256；json `$EV/ub950-baseline-5pt.json`，日志 `$EV/ub950-baseline-20261209.log`）。五点值（N=1/4/8/16/32）：Prefill 1919.57/2788.54/2471.50/2066.62/1810.75 tok/s/rank；Decode step 13.61/29.85/39.39/51.81/69.91 ms；Decode 73.47/133.99/203.09/308.82/457.75 tok/s/GPU；每用户 73.47/33.50/25.39/19.30/14.30 tok/s/user；TTFT_est 63.1/166.1/346.9/787.3/1748.8 ms。**Arm A**（追加 `HCCL_OP_EXPANSION_MODE=AIV`+`CUDAGRAPH_BATCH_SIZE_INTERVAL=1`，`mode=graph_aiv_g1`，`$EV/ub950-armA-aiv-g1-5pt.json`）配对 delta：N=1/4/8/16 的 Prefill +8.0%/+4.7%/+7.0%/+8.8%、decode step −3.3%/−2.3%/−2.1%/−2.0%、TTFT_est −6.5%/−4.1%/−6.1%/−7.7%；**N=32 的 decode step 由 69.9 ms 恶化到 236.0 ms（−237.6%，即 3.4× 慢）、Prefill −15.7%** → 不可整包采纳（若将来获豁免需按 N 分档或拆因子）。单因子消融链（仅 AIV / 仅 graph-int1 / 仅 batch 4096）在 Arm B 启动后即被叫停（`$EV` 外：`/home/mch/dev/ub950-ablation-chain-20261209.log` 仅有 `CHAIN_START 19:54:24` 与 `ArmB` 启动行），未产出可比数据。
 2. **P7 消融（PAUSED——等待 §4.4 的 D1–D4 决策；若获 D3 豁免再从以下清单续跑）**：
    - 并行/静态 EP：`DEEPINFER_PCIE_EP_STATIC_CAP_MODE=stat`（现基线）对照 `legacy(C=n)` 档、`DEEPINFER_PCIE_EP_STATIC_NOZERO`、`LEAN_CAST`；

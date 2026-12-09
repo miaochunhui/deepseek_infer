@@ -1,0 +1,199 @@
+{
+ "generated_at": "2026-12-10 01:14:05 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "graph_ubmem",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "0",
+ "ep_static_env": "0",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
+  "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 3,
+  "K": 16,
+  "long_tokens": 200,
+  "eplb": "disabled for steady-state measurement"
+ },
+ "config": {
+  "ep": 8,
+  "batch": 2048,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "0",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+ },
+ "ladder": [
+  {
+   "N": 1,
+   "prefill_tok_s_per_rank": 1396.202,
+   "prefill_tok_s_agg7": 11169.61,
+   "decode_step_s": 0.012987,
+   "decode_step_ms": 12.987,
+   "decode_tok_s_per_gpu": 77.0,
+   "decode_tok_s_agg7": 616.0,
+   "decode_tok_s_per_user": 77.0,
+   "ttft_batch_ms": 2137.23,
+   "ttft_est_ms": 81.03,
+   "harness_fixed_overhead_ms": 2054.77,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.6171,
+     2.0692,
+     2.0697
+    ],
+    "long_out1_s": [
+     2.1434,
+     2.1372,
+     2.1345
+    ],
+    "short_out1plusK_s": [
+     2.7284,
+     2.2564,
+     2.277
+    ]
+   }
+  },
+  {
+   "N": 4,
+   "prefill_tok_s_per_rank": 3221.625,
+   "prefill_tok_s_agg7": 25773.0,
+   "decode_step_s": 0.028183,
+   "decode_step_ms": 28.183,
+   "decode_tok_s_per_gpu": 141.931,
+   "decode_tok_s_agg7": 1135.45,
+   "decode_tok_s_per_user": 35.483,
+   "ttft_batch_ms": 2262.77,
+   "ttft_est_ms": 146.14,
+   "harness_fixed_overhead_ms": 2114.15,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.6895,
+     2.1448,
+     2.1466
+    ],
+    "long_out1_s": [
+     2.2633,
+     2.2607,
+     2.2628
+    ],
+    "short_out1plusK_s": [
+     3.0578,
+     2.5829,
+     2.5957
+    ]
+   }
+  },
+  {
+   "N": 8,
+   "prefill_tok_s_per_rank": 2071.408,
+   "prefill_tok_s_agg7": 16571.26,
+   "decode_step_s": 0.038622,
+   "decode_step_ms": 38.622,
+   "decode_tok_s_per_gpu": 207.138,
+   "decode_tok_s_agg7": 1657.1,
+   "decode_tok_s_per_user": 25.892,
+   "ttft_batch_ms": 2516.38,
+   "ttft_est_ms": 405.52,
+   "harness_fixed_overhead_ms": 2103.13,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.6961,
+     2.3765,
+     2.1495
+    ],
+    "long_out1_s": [
+     2.5164,
+     2.5176,
+     2.5164
+    ],
+    "short_out1plusK_s": [
+     3.2195,
+     2.7674,
+     2.7662
+    ]
+   }
+  },
+  {
+   "N": 16,
+   "prefill_tok_s_per_rank": 1725.066,
+   "prefill_tok_s_agg7": 13800.53,
+   "decode_step_s": 0.053779,
+   "decode_step_ms": 53.779,
+   "decode_tok_s_per_gpu": 297.512,
+   "decode_tok_s_agg7": 2380.09,
+   "decode_tok_s_per_user": 18.594,
+   "ttft_batch_ms": 3032.98,
+   "ttft_est_ms": 934.91,
+   "harness_fixed_overhead_ms": 2079.52,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.6987,
+     2.1532,
+     2.1519
+    ],
+    "long_out1_s": [
+     3.253,
+     3.0323,
+     3.033
+    ],
+    "short_out1plusK_s": [
+     3.4549,
+     3.0123,
+     3.0098
+    ]
+   }
+  },
+  {
+   "N": 32,
+   "prefill_tok_s_per_rank": 1495.889,
+   "prefill_tok_s_agg7": 11967.12,
+   "decode_step_s": 0.077915,
+   "decode_step_ms": 77.915,
+   "decode_tok_s_per_gpu": 410.702,
+   "decode_tok_s_agg7": 3285.62,
+   "decode_tok_s_per_user": 12.834,
+   "ttft_batch_ms": 4191.1,
+   "ttft_est_ms": 2110.15,
+   "harness_fixed_overhead_ms": 2038.16,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     1.7044,
+     2.1589,
+     2.1597
+    ],
+    "long_out1_s": [
+     4.1911,
+     4.1871,
+     4.414
+    ],
+    "short_out1plusK_s": [
+     3.8328,
+     3.4055,
+     3.4004
+    ]
+   }
+  }
+ ],
+ "updated_at": "2026-12-10 01:16:42 +0800",
+ "partial": true
+}

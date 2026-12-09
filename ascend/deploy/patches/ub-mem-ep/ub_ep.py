@@ -1,0 +1,912 @@
+# -*- coding: utf-8 -*-
+"""ub950 (2026-12-09): UBMemEPBuffer v2 -- EP8 on a 2 x 4-card Ascend 950PR box whose public HDK cannot bring
+up HCOMM UB jetties.
+
+Two-level transport:
+  * intra-board (4 cards, one UB plane): every rank registers a large `aclrtMalloc` symmetric buffer over a
+    board-local HCCL UB_MEM channel (deep_ep._C.ub_ep_acquire). Token rows are staged in local UB by the
+    MTE2/MTE3 multi-segment copy kernel (deep_ep/include/deep_ep/impls/comm/ub_copy.hpp) and written straight
+    into the destination rank's symmetric buffer window, followed by a graph-safe device-side epoch fence
+    (ub_signal_auto / ub_wait_auto: monotonic flag compare, epoch counter in device memory).
+  * cross-board (twin ranks r <-> r ^ board_size): rows ride on the full 8-rank EP group via
+    `all_to_all_single` with explicit sparse splits (only the twin slot is non-zero). Every such exchange is a
+    globally ordered collective (prevents cross-layer pairing races and keeps all 8 ranks in lockstep) and is
+    static-shape in the decode path, so NPU graph capture works.
+
+Two data paths:
+  * static decode path (decode call / NPU graph capture): fully device-only, no `.item()` / `.cpu()` /
+    `nonzero`, fixed per-(source, destination) capacity C_bd inside region A/B, masked padding rows, fp8
+    re-quantisation via persistent lean-cast buffers. Shapes depend only on T (= x.shape[0]) and constructor
+    parameters. This is the graph-capturable path used by decode.
+  * dynamic prefill path (eager): host-known exact counts exchange once per dispatch; region A/B blocks are
+    packed with dynamic prefix offsets so arbitrary routing skew (e.g. many identical long prompts) can never
+    overflow a per-destination bucket. Transfers still use the fast UB copy kernel and async D2D pull-ins.
+
+Row layouts (bf16 elements; M = UBMemEPBuffer._row_len(hidden); the tail 8 bf16 = four int32 slots):
+  dispatch row  : [ payload (hidden) | out_slot i32 | lex (board-local expert) i32 | weight f32 | origin i32 ]
+  combine back  : [ y (hidden)           | out_slot i32 | origin i32                     | valid i32  | 0 ]
+lex < 0 marks an unused/padding row (origin=1 handoff rows for the twin keep lex >= 0).
+
+Symmetric buffer layout (rows of M bf16, byte offset = row * M * 2):
+  rows [0, capA)                 region A (dispatch inbox)
+      static : S source blocks of C_bd rows each (A[src][pos])
+      dynamic: S source blocks of exact sizes, packed from row 0 (prefix offsets from the count matrix)
+  rows [capA, capA + capB)       region B (combine inbox), same block schemes
+  rows [capA + capB, +8)         completion flags (one 64-byte epoch slot per source brank)
+
+Capacity sizing (constructor num_max_tokens_per_rank * num_topk = n_max):
+  static decode : per-(src, dst) C_bd = stat_capacity(2*T*K, 2*S, sigma, margin) clipped to 2*T*K.
+  dynamic       : capA = num_ranks * n_max (worst-case entries bound to one rank),
+                  capB = num_boards * n_max (own + twin-forwarded rows bound).
+"""
+from __future__ import annotations
+
+import math
+import os
+from typing import Any
+
+import torch
+import torch.distributed as dist
+
+from .ep import EPBuffer, EPHandle
+from ..utils.event import EventOverlap, EventHandle
+
+
+class _DummyEvent:
+    """Placeholder for capture(): our comms are synchronous on the current stream."""
+
+    def __init__(self) -> None:
+        self.event = None
+
+    def current_stream_wait(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+class _SyncOverlap(EventOverlap):
+    """EventOverlap whose work is on the current stream; yields the stored result tuple."""
+
+    def __init__(self, *result: Any) -> None:
+        super().__init__(event=None)
+        self._result = result
+
+    def current_stream_wait(self, release_handle: bool = False) -> Any:
+        return self._result
+
+    def wait(self) -> Any:
+        return self._result
+
+
+class UBMemEPHandle(EPHandle):
+    """Duck-typed EPHandle: routed_experts_forward only needs `psum_num_recv_tokens_per_expert`."""
+
+    def __init__(self, psum: torch.Tensor, meta: dict) -> None:
+        self.psum_num_recv_tokens_per_expert = psum
+        self.meta = meta
+
+
+def stat_capacity(num_rows: int, num_buckets: int, sigma: float = 6.0, margin: int = 16) -> int:
+    """Per-bucket capacity for `num_rows` independent uniform assignments (Binomial tail bound), clipped to num_rows."""
+    if num_rows <= 0:
+        return 1
+    p = 1.0 / num_buckets
+    mean = num_rows * p
+    std = math.sqrt(num_rows * p * (1.0 - p))
+    return int(min(num_rows, max(1, math.ceil(mean + sigma * std) + margin)))
+
+
+class UBMemEPBuffer:
+    _NBLOCKS = 56          # vector cores on 950PR (28 AI cores x 2)
+
+    def __init__(self, group: dist.ProcessGroup, num_max_tokens_per_rank: int = 0, hidden: int = 0, num_topk: int = 0,
+                 use_fp8_dispatch: bool = False, allow_hybrid_mode: bool = True, allow_multiple_reduction: bool = True,
+                 explicitly_destroy: bool = False, **kwargs: Any) -> None:
+        assert allow_multiple_reduction, 'Ascend requires allow_multiple_reduction=True'
+        self.group = group
+        self.rank_idx = group.rank()
+        self.num_ranks = group.size()
+        assert self.num_ranks % 2 == 0 and self.num_ranks >= 2, 'UBMemEPBuffer needs an even EP size'
+        self.num_boards = 2
+        self.board_size = self.num_ranks // self.num_boards          # cards per UB board
+        self.board = self.rank_idx // self.board_size
+        self.brank = self.rank_idx % self.board_size
+        self.twin_rank = self.rank_idx ^ self.board_size             # same slot on the other board
+        self.num_max_tokens_per_rank = int(num_max_tokens_per_rank)
+        self.hidden = int(hidden)
+        self.num_topk = int(num_topk)
+        self.use_fp8_dispatch = bool(use_fp8_dispatch)
+        self.explicitly_destroy = explicitly_destroy
+        self.destroyed = False
+        self.num_bytes = self.get_buffer_size_hint(group, self.num_max_tokens_per_rank, self.hidden, self.num_topk)
+        self.deterministic = False
+        self.allow_hybrid_mode = allow_hybrid_mode
+        self.allow_multiple_reduction = allow_multiple_reduction
+        self.prefer_overlap_with_compute = True
+        self.runtime = None
+        self.context = None
+
+        self._cap_sigma = float(os.environ.get('UB950_EP_CAP_SIGMA', '8.0'))
+        self._cap_margin = int(os.environ.get('UB950_EP_CAP_MARGIN', '32'))
+        self._watch_overflow = os.environ.get('UB950_EP_OVERFLOW_WATCH', '1').lower() not in ('0', 'false', 'no', 'off')
+
+        from torch_npu._C._distributed_c10d import ProcessGroupHCCL
+
+        # Board-local HCCL subgroups, created + warmed one by one (interleaved rule for the 4P+4P box: never
+        # pre-create every group before the first collective). Cross-board traffic uses the caller's full EP
+        # group (sparse-split all_to_all_single), so no twin subgroups are created.
+        S = self.board_size
+        self.board_group = None
+        for b in range(self.num_boards):
+            ranks = list(range(b * S, (b + 1) * S))
+            opt = ProcessGroupHCCL.Options()
+            g = dist.new_group(ranks, backend='hccl', pg_options=opt)
+            if self.board == b:
+                dist.all_reduce(torch.zeros(1, dtype=torch.float32, device='npu'), group=g)
+                self.board_group = g
+        torch.npu.synchronize()
+
+        self._board_comm_name = self.board_group._get_backend(torch.device('npu')).get_hccl_comm_name(self.brank)
+        self._sym_tag_base = 'ubep/%s/%d' % (self._board_comm_name, int(os.getpid()))
+        self._tag_seq = 0
+        self._sym_ptr = 0
+        self._sym_tag: str | None = None
+        self._sym_M = 0
+        self._sym_hidden = 0
+        self._capA = 0
+        self._capB = 0
+        self._flags_off = 0
+        self._peer_ptrs_dev: torch.Tensor | None = None
+        self._epoch: torch.Tensor | None = None
+        self._cap_over: torch.Tensor | None = None
+        self._pad_over: torch.Tensor | None = None
+        self._seg_dst_rank: torch.Tensor | None = None
+        self._static_cache: dict = {}
+        self._cast_bufs: dict = {}
+        self.last_n = 0
+        self.last_capacity = 0
+        self.last_m_recv = 0
+        self.last_m_pad_max = 0
+
+        if self.hidden > 0 and self.num_topk > 0 and self.num_max_tokens_per_rank > 0:
+            self._alloc_sym(self.hidden, torch.device('npu'))
+
+    # ------------------------------------------------------------------ buffer management
+    @staticmethod
+    def get_buffer_size_hint(group: dist.ProcessGroup, num_max_tokens_per_rank: int, hidden: int, num_topk: int = 0,
+                             use_fp8_dispatch: bool = False, allow_hybrid_mode: bool = True,
+                             allow_multiple_reduction: bool = True, **kwargs: Any) -> int:
+        world = group.size() if hasattr(group, 'size') else int(kwargs.get('world_size', 8))
+        n = max(1, int(num_max_tokens_per_rank)) * max(1, int(num_topk))
+        return 8 * world * n * (2 * int(hidden) + 64) + (64 << 20)
+
+    def get_theoretical_num_sms(self, num_experts: int = 0, num_topk: int = 0, *a: Any, **kw: Any) -> int:
+        return self._NBLOCKS
+
+    def get_theoretical_num_qps(self, num_sms: int = 0) -> int:
+        return 1
+
+    def capture(self) -> _DummyEvent:
+        return _DummyEvent()
+
+    def reset(self) -> None:
+        return None
+
+    def destroy(self) -> None:
+        from deep_ep import _C
+        if self._sym_tag is not None:
+            try:
+                _C.ub_ep_release(self._sym_tag)
+            except Exception:  # noqa: BLE001
+                pass
+        if self._sym_ptr:
+            try:
+                _C.ub_ep_free(self._sym_ptr)
+            except Exception:  # noqa: BLE001
+                pass
+        self._sym_ptr = 0
+        self._sym_tag = None
+        self._peer_ptrs_dev = None
+        self._epoch = None
+        self._static_cache.clear()
+        self._cast_bufs.clear()
+        self.destroyed = True
+
+    def _alloc_sym(self, hidden: int, dev: torch.device) -> None:
+        """Allocate the symmetric buffer once with worst-case-safe capacity for the dynamic path.
+
+        The buffer is allocated with aclrtMalloc (huge pages) rather than from the torch NPU caching allocator:
+        HCOMM's UB_MEM endpoint registration calls rtSetIpcMemoryName on it, which was observed to fail (rc
+        507899) for large torch-allocator segments inside the engine process.
+        """
+        from deep_ep import _C
+        S, W = self.board_size, self.num_ranks
+        M = self._row_len(hidden)
+        n_max = max(1, self.num_max_tokens_per_rank * max(1, self.num_topk))
+        capA = W * n_max
+        capB = self.num_boards * n_max
+        num_rows = capA + capB + 8
+        num_bytes = num_rows * M * 2
+        sym_ptr = int(_C.ub_ep_alloc(num_bytes, True))
+        torch.npu.synchronize()
+        self._tag_seq += 1
+        tag = '%s/%d' % (self._sym_tag_base, self._tag_seq)
+        peer_ptrs = [int(x) for x in _C.ub_ep_acquire(self._board_comm_name, sym_ptr, num_bytes, self.brank, S,
+                                                      tag, True)]
+        assert len(peer_ptrs) == S and all(peer_ptrs), peer_ptrs
+        torch.npu.synchronize()
+        self._sym_ptr, self._sym_tag = sym_ptr, tag
+        self._sym_M, self._sym_hidden = M, hidden
+        self._capA, self._capB = capA, capB
+        self._flags_off = (capA + capB) * M * 2
+        # Count metadata area lives right after the S 64-byte flag slots in the trailing 8-row metadata region.
+        # Each source writes its S destination counts as one 64-byte block per peer (counts-validity mask for the
+        # static path's fixed capacity blocks).
+        assert 64 * (2 * self.board_size) <= 8 * M * 2, (self.board_size, M)
+        self._meta_off = self._flags_off + 64 * self.board_size
+        self._peer_ptrs_dev = torch.tensor(peer_ptrs, dtype=torch.int64, device=dev)
+        self._epoch = torch.zeros((1,), dtype=torch.int64, device=dev)
+        self._cap_over = torch.zeros((), dtype=torch.int64, device=dev)
+        self._pad_over = torch.zeros((), dtype=torch.int32, device=dev)
+        self._seg_dst_rank = torch.arange(S, dtype=torch.int64, device=dev)
+        _C.ub_ep_prewarm()
+        if os.environ.get('UB_EP_DEBUG'):
+            print('[ub_ep][r%d] sym alloc: rows=%d bytes=%d capA=%d capB=%d M=%d' % (
+                self.rank_idx, num_rows, num_bytes, capA, capB, M), flush=True)
+
+    def _require_sym(self, hidden: int, dev: torch.device) -> int:
+        if not self._sym_ptr:
+            self._alloc_sym(hidden, dev)
+        assert self._row_len(hidden) == self._sym_M, 'UBMemEPBuffer hidden size mismatch'
+        return self._sym_M
+
+    def check_capacity_overflow(self, raise_on_overflow: bool = False, reset: bool = False) -> dict:
+        info = {'capacity': 0, 'pad': 0}
+        if self._cap_over is not None:
+            info['capacity'] = int(self._cap_over.item())
+            info['pad'] = int(self._pad_over.item())
+        if raise_on_overflow and (info['capacity'] > 0 or info['pad'] > 0):
+            raise RuntimeError('UBMemEPBuffer static-path capacity/pad overflow: %s' % info)
+        if reset and self._cap_over is not None:
+            self._cap_over.zero_()
+            self._pad_over.zero_()
+        return info
+
+    def capacity_report(self) -> dict:
+        return {'cap_sigma': self._cap_sigma, 'cap_margin': self._cap_margin, 'watch_overflow': self._watch_overflow,
+                'num_max_tokens_per_rank': self.num_max_tokens_per_rank, 'hidden': self.hidden,
+                'num_topk': self.num_topk, 'capA': self._capA, 'capB': self._capB,
+                'last_n': self.last_n, 'last_capacity': self.last_capacity, 'last_m_recv': self.last_m_recv,
+                'last_m_pad_max': self.last_m_pad_max}
+
+    # ------------------------------------------------------------------ helpers
+    @staticmethod
+    def _row_len(hidden: int) -> int:
+        """bf16 elements per row: payload + 8-bf16 slot tail, rounded up to 512 bytes (64-byte multiple required
+        by UB_MEM remote writes; 512 B alignment for sector behaviour)."""
+        return (hidden + 8 + 255) // 256 * 256
+
+    @staticmethod
+    def _pack4(x_rows: torch.Tensor, s0: torch.Tensor, s1: torch.Tensor, s2: torch.Tensor,
+               s3: torch.Tensor) -> torch.Tensor:
+        """[n, H] bf16 + four int32-compatible slot vectors -> [n, M] bf16 (M = _row_len(H))."""
+        n, H = int(x_rows.shape[0]), int(x_rows.shape[1])
+        M = UBMemEPBuffer._row_len(H)
+        dev = x_rows.device
+        out = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+        if n:
+            out[:, :H] = x_rows
+            slots = torch.empty((n, 4), dtype=torch.int32, device=dev)
+            slots[:, 0] = s0.to(torch.int32)
+            slots[:, 1] = s1.to(torch.int32)
+            slots[:, 2] = s2.contiguous().view(torch.int32).reshape(n) if s2.dtype == torch.float32 else s2.to(torch.int32)
+            slots[:, 3] = s3.to(torch.int32)
+            out[:, H:H + 8] = slots.view(torch.bfloat16)
+        return out
+
+    @staticmethod
+    def _unpack_slots(rows: torch.Tensor, H: int) -> torch.Tensor:
+        return rows[:, H:H + 8].contiguous().view(torch.int32).reshape(-1, 4)
+
+    def _fence(self) -> None:
+        """Graph-safe device-side completion fence across the board (no host synchronisation)."""
+        from deep_ep import _C
+        _C.ub_signal_auto(self._peer_ptrs_dev.data_ptr(), self._flags_off, self.brank, self.board_size,
+                          self._epoch.data_ptr())
+        _C.ub_wait_auto(self._sym_ptr + self._flags_off, self.board_size, self._epoch.data_ptr(), 2000000000)
+
+    def _twin_splits(self, rows: int) -> list[int]:
+        out = [0] * self.num_ranks
+        out[self.twin_rank] = int(rows)
+        return out
+
+    def _copy_segments_raw(self, src: torch.Tensor, seg_src_row: torch.Tensor, seg_dst_rank: torch.Tensor,
+                           seg_dst_row: torch.Tensor, seg_rows: torch.Tensor, row_bytes: int) -> None:
+        from deep_ep import _C
+        if int(src.shape[0]) == 0:
+            return
+        _C.ub_copy_segments(src.data_ptr(), seg_src_row.data_ptr(), seg_dst_rank.data_ptr(),
+                            seg_dst_row.data_ptr(), seg_rows.data_ptr(), self._peer_ptrs_dev.data_ptr(),
+                            self.board_size, row_bytes, self._NBLOCKS)
+
+    def _seg_copy(self, src: torch.Tensor, seg_src_row: torch.Tensor, seg_dst_rank: torch.Tensor,
+                  seg_dst_row: torch.Tensor, seg_rows: torch.Tensor, M: int) -> None:
+        self._copy_segments_raw(src, seg_src_row, seg_dst_rank, seg_dst_row, seg_rows, M * 2)
+
+    @staticmethod
+    def _argsort(keys: torch.Tensor, max_abs: int) -> torch.Tensor:
+        """Stable argsort; small non-negative keys go through float32 AiCore sort (exact below 2**24)."""
+        if max_abs < (1 << 24):
+            return torch.argsort(keys.to(torch.float32), stable=True)
+        return torch.argsort(keys, stable=True)
+
+    def _trace(self, msg: str) -> None:
+        if os.environ.get('UB_EP_TRACE'):
+            print('[ub_ep-trace][r%d] %s' % (self.rank_idx, msg), flush=True)
+
+    # ------------------------------------------------------------------ fp8 lean cast
+    def _get_lean_cast_buffers(self, m_rows: int, hidden: int, dev: torch.device):
+        key = (int(m_rows), int(hidden), str(dev))
+        entry = self._cast_bufs.get(key)
+        if entry is not None:
+            return entry
+        import tile_kernels.quant.common as _qc
+        cfg = _qc.get_cast_output_config(
+            'e4m3', (1, 32), use_tma_aligned_col_major_sf=True, round_sf=True,
+            use_packed_ue8m0=True, use_e4m3_sf=False)
+        raw_shape = tuple(_qc.get_sf_shape((int(m_rows), int(hidden)), cfg))
+        raw = torch.zeros(raw_shape, dtype=cfg.sf_torch_dtype, device=dev)
+        packed_sf = raw.view(_qc.get_packed_ue8m0_torch_dtype())
+        fp8 = torch.zeros((int(m_rows), int(hidden)), dtype=torch.float8_e4m3fn, device=dev)
+        fp8_u8 = fp8.view(torch.uint8)
+        entry = (fp8, fp8_u8, raw, packed_sf)
+        self._cast_bufs[key] = entry
+        return entry
+
+    def _lean_cast_scatter(self, gathered_rows: torch.Tensor, pos_pad: torch.Tensor, m_rows: int,
+                           hidden: int, dev: torch.device, persistent: bool = True):
+        import tile_kernels
+        cast_kwargs = dict(fmt='e4m3', num_per_channels=32, round_sf=True,
+                           use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
+        if persistent:
+            fp8, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, hidden, dev)
+        else:
+            cfg = self._get_cast_cfg()
+            import tile_kernels.quant.common as _qc
+            raw_shape = tuple(_qc.get_sf_shape((int(m_rows), int(hidden)), cfg))
+            raw = torch.zeros(raw_shape, dtype=cfg.sf_torch_dtype, device=dev)
+            packed_sf = raw.view(_qc.get_packed_ue8m0_torch_dtype())
+            fp8 = torch.zeros((int(m_rows), int(hidden)), dtype=torch.float8_e4m3fn, device=dev)
+            fp8_u8 = fp8.view(torch.uint8)
+        cast_x, cast_sf = tile_kernels.quant.per_token_cast(gathered_rows, **cast_kwargs)
+        fp8_u8.index_copy_(0, pos_pad, cast_x.view(torch.uint8))
+        packed_sf.index_copy_(1, pos_pad, cast_sf.T)
+        # return fresh view objects: routed_experts_forward rebinds hidden_states[i].data = Tensor()
+        return fp8.detach(), packed_sf.T.detach()
+
+    def _get_cast_cfg(self):
+        cfg = getattr(self, '_cast_cfg_obj', None)
+        if cfg is None:
+            import tile_kernels.quant.common as _qc
+            cfg = _qc.get_cast_output_config(
+                'e4m3', (1, 32), use_tma_aligned_col_major_sf=True, round_sf=True,
+                use_packed_ue8m0=True, use_e4m3_sf=False)
+            self._cast_cfg_obj = cfg
+        return cfg
+
+    # ------------------------------------------------------------------ static decode cache
+    def _get_static_cache(self, dev: torch.device, T: int, K: int, E: int, align: int, H: int) -> dict:
+        key = (str(dev), T, K, E, align, H)
+        c = self._static_cache.get(key)
+        if c is not None:
+            return c
+        S, D, W = self.board_size, self.num_boards, self.num_ranks
+        assert E % W == 0 and E % D == 0, (E, W, D)
+        E_r = E // W
+        E_half = E // D
+        assert E_half == S * E_r
+        n = T * K
+        assert n <= self._capA and n * 2 <= self._capB
+        C_bd = stat_capacity(2 * n, 2 * S, self._cap_sigma, self._cap_margin)
+        assert S * C_bd <= self._capA and S * C_bd <= self._capB
+        m_recv = S * C_bd
+        m_pad_max = E_r * align
+        M = self._row_len(H)
+        toks = torch.arange(T, dtype=torch.int64, device=dev).unsqueeze(1).expand(T, K).reshape(-1).contiguous()
+        ar = torch.arange(n, dtype=torch.int64, device=dev)
+        ar2 = torch.arange(2 * n, dtype=torch.int64, device=dev)
+        ar_mrecv = torch.arange(m_recv, dtype=torch.int64, device=dev)
+        ones2 = torch.ones(2 * n, dtype=torch.int64, device=dev)
+        seg_dst_rank = torch.arange(S, dtype=torch.int64, device=dev)
+        disp_dst_row = torch.full((S,), self.brank * C_bd, dtype=torch.int64, device=dev)
+        comb_src_row = torch.arange(S, dtype=torch.int64, device=dev) * C_bd
+        comb_dst_row = torch.full((S,), self._capA + self.brank * C_bd, dtype=torch.int64, device=dev)
+        comb_rows = torch.full((S,), C_bd, dtype=torch.int64, device=dev)
+        splits = self._twin_splits(n)
+        assert S <= 8, 'metadata block packs up to 8 int64 counts'
+        ar_C = torch.arange(C_bd, dtype=torch.int64, device=dev)
+        meta_seg_dst_row = torch.full((S,), self._meta_off // 64 + self.brank, dtype=torch.int64, device=dev)
+        ones_S = torch.ones(S, dtype=torch.int64, device=dev)
+        c = dict(key=key, T=T, K=K, n=n, E=E, E_r=E_r, E_half=E_half, align=align, H=H, M=M, S=S, W=W,
+                 C=C_bd, m_recv=m_recv, m_pad_max=m_pad_max, m_rows=m_pad_max + 1,
+                 toks=toks, ar=ar, ar2=ar2, ar_mrecv=ar_mrecv, ones2=ones2,
+                 seg_dst_rank=seg_dst_rank, disp_dst_row=disp_dst_row,
+                 comb_src_row=comb_src_row, comb_dst_row=comb_dst_row, comb_rows=comb_rows,
+                 splits=splits, ar_C=ar_C, meta_seg_dst_row=meta_seg_dst_row, ones_S=ones_S)
+        self._static_cache[key] = c
+        return c
+
+    # ------------------------------------------------------------------ dispatch
+    def dispatch(self, x: Any, topk_idx: torch.Tensor, topk_weights: torch.Tensor, cumulative_local_expert_recv_stats=None,
+                 num_experts: int | None = None, num_max_tokens_per_rank: int | None = None, expert_alignment: int | None = None,
+                 num_sms: int = 0, num_qps: int = 0, layer_idx: int = 0, previous_event=None, async_with_compute_stream: bool = False,
+                 allocate_on_comm_stream: bool = False, handle: EPHandle | None = None, do_handle_copy: bool = False,
+                 do_cpu_sync: bool | None = None, do_expand: bool = True, do_zero_padding: bool = False,
+                 use_tma_aligned_col_major_sf: bool = False, defer_epilogue: bool = False, **kwargs: Any) -> EventOverlap:
+        assert isinstance(x, torch.Tensor) and x.dtype == torch.bfloat16, 'UBMemEPBuffer expects bf16 [T, H] activations'
+        assert handle is None, 'cached dispatch handles are not supported by UBMemEPBuffer'
+        dev = x.device
+        H = int(x.shape[1])
+        M = self._require_sym(H, dev)
+        T = int(x.shape[0])
+        K = int(topk_idx.shape[1])
+        E = int(num_experts or 0)
+        assert E > 0 and E % self.num_ranks == 0, (E, self.num_ranks)
+        assert T * K <= self._capA, 'T*K exceeds constructor capacity'
+        align = max(int(expert_alignment or 128), 1)
+        is_decode = (num_max_tokens_per_rank is not None
+                     and int(num_max_tokens_per_rank) < self.num_max_tokens_per_rank)
+        if is_decode:
+            return self._dispatch_static(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
+                                         num_experts=E, align=align, layer_idx=layer_idx)
+        return self._dispatch_dynamic(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
+                                      num_experts=E, align=align, layer_idx=layer_idx)
+
+    def combine(self, x: torch.Tensor, handle: EPHandle, topk_weights: torch.Tensor | None = None, bias: Any = None,
+                num_sms: int = 0, num_qps: int = 0, previous_event=None, async_with_compute_stream: bool = False,
+                allocate_on_comm_stream: bool = False, defer_epilogue: bool = False, **kwargs: Any) -> EventOverlap:
+        meta = handle.meta
+        if meta.get('static'):
+            return self._combine_static(x, meta, bias)
+        return self._combine_dynamic(x, meta, bias)
+
+    # ------------------------------------------------------------------ static decode (graph-safe)
+    def _dispatch_static(self, x: torch.Tensor, topk_idx: torch.Tensor, topk_weights: torch.Tensor,
+                         cumulative_stats, num_experts: int, align: int, layer_idx: int) -> EventOverlap:
+        dev = x.device
+        T, H = int(x.shape[0]), int(x.shape[1])
+        K = int(topk_idx.shape[1])
+        E = int(num_experts)
+        S, W = self.board_size, self.num_ranks
+        c = self._get_static_cache(dev, T, K, E, align, H)
+        n, M, C = c['n'], c['M'], c['C']
+        row_bytes = M * 2
+        m_recv, m_pad_max = c['m_recv'], c['m_pad_max']
+        E_r, E_half = c['E_r'], c['E_half']
+
+        idx = topk_idx.reshape(-1).to(torch.int64)
+        wts = topk_weights.reshape(-1).to(torch.float32)
+        valid = (idx >= 0) & (idx < E)
+        safe = torch.where(valid, idx, torch.zeros_like(idx))
+        dest_rank = torch.div(safe, E_r, rounding_mode='floor')
+        dest_board = torch.div(dest_rank, S, rounding_mode='floor')
+        own_mask = valid & (dest_board == self.board)
+        rem_mask = valid & (dest_board != self.board)
+
+        # --- twin handoff (fixed n rows, remote entries sorted to the front; padding rows lex=-1)
+        key_t = torch.where(rem_mask, c['ar'], c['ar'] + n)
+        order_t = self._argsort(key_t, 2 * n)
+        rem_sorted = rem_mask.index_select(0, order_t)
+        exp_sorted = safe.index_select(0, order_t)
+        tok_sorted = c['toks'].index_select(0, order_t)
+        w_sorted = wts.index_select(0, order_t)
+        hand = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+        hand[:, :H] = x.index_select(0, tok_sorted)
+        sl = torch.empty((n, 4), dtype=torch.int32, device=dev)
+        sl[:, 0] = torch.where(rem_sorted, c['ar'], torch.full_like(c['ar'], -1)).to(torch.int32)
+        sl[:, 1] = torch.where(rem_sorted, torch.remainder(exp_sorted, E_half),
+                               torch.full_like(exp_sorted, -1)).to(torch.int32)
+        sl[:, 2] = torch.where(rem_sorted, w_sorted, torch.zeros_like(w_sorted)).view(torch.int32)
+        sl[:, 3] = 1
+        hand[:, H:H + 8] = sl.view(torch.bfloat16)
+
+        recv_hand = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+        dist.all_to_all_single(recv_hand, hand, output_split_sizes=c['splits'], input_split_sizes=c['splits'],
+                               group=self.group)
+
+        # --- own-board entries (all n routes packed; padding rows lex=-1)
+        own = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+        own[:, :H] = x.index_select(0, c['toks'])
+        so = torch.empty((n, 4), dtype=torch.int32, device=dev)
+        so[:, 0] = c['toks'].to(torch.int32)
+        so[:, 1] = torch.where(own_mask, torch.remainder(safe, E_half),
+                               torch.full_like(safe, -1)).to(torch.int32)
+        so[:, 2] = torch.where(own_mask, wts, torch.zeros_like(wts)).view(torch.int32)
+        so[:, 3] = 0
+        own[:, H:H + 8] = so.view(torch.bfloat16)
+
+        rows_all = torch.cat((own, recv_hand), dim=0)
+        rs_in = rows_all[:, H:H + 8].contiguous().view(torch.int32).reshape(2 * n, 4)
+        lex_all = rs_in[:, 1].to(torch.int64)
+        row_valid = lex_all >= 0
+        dst = torch.where(row_valid, torch.div(lex_all, E_r, rounding_mode='floor'), torch.zeros_like(lex_all))
+        sort_key = torch.where(row_valid, dst, torch.full_like(dst, S))
+        order = self._argsort(sort_key, S)
+        rows_sorted = rows_all.index_select(0, order)
+
+        hist = torch.zeros((S + 1,), dtype=torch.int64, device=dev)
+        hist.scatter_add_(0, sort_key, c['ones2'])
+        counts_dst = hist[:S].contiguous()
+        if self._watch_overflow:
+            torch.maximum(self._cap_over, (counts_dst - C).amax(), out=self._cap_over)
+        cum = torch.cumsum(counts_dst, 0) - counts_dst
+        self._seg_copy(rows_sorted, cum, c['seg_dst_rank'], c['disp_dst_row'], counts_dst, M)
+        # Publish this source's per-destination valid row counts (64 B per destination) so receivers can mask
+        # the unwritten tail of each fixed capacity block without any host synchronisation.
+        counts_src = torch.zeros((S, 8), dtype=torch.int64, device=dev)
+        counts_src[:, :S] = counts_dst
+        self._copy_segments_raw(counts_src, c['seg_dst_rank'], c['seg_dst_rank'],
+                                c['meta_seg_dst_row'], c['ones_S'], 64)
+        self._fence()
+
+        # --- pull fixed region A back (async, stream-ordered)
+        recv_pad = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+        meta_buf = torch.empty((S, 8), dtype=torch.int64, device=dev)
+        from deep_ep import _C
+        _C.ub_ep_d2d_copy_async(recv_pad.data_ptr(), self._sym_ptr, m_recv * row_bytes)
+        _C.ub_ep_d2d_copy_async(meta_buf.data_ptr(), self._sym_ptr + self._meta_off, S * 64)
+
+        # --- receiver: expert grouping (fixed m_pad_max+1 padded layout, masked invalid rows)
+        rs = recv_pad[:, H:H + 8].contiguous().view(torch.int32).reshape(m_recv, 4)
+        lex_r = rs[:, 1].to(torch.int64)
+        w_r = rs[:, 2].contiguous().view(torch.float32)
+        cnt_from_src = meta_buf[:, self.brank]                      # [S] rows source s sent to me
+        valid_fixed = (c['ar_C'].unsqueeze(0) < cnt_from_src.unsqueeze(1)).reshape(-1)
+        valid_r = valid_fixed & (lex_r >= 0)
+        rx = recv_pad[:, :H]
+        le_safe = torch.where(valid_r, torch.remainder(lex_r, E_r), torch.zeros_like(lex_r))
+        key_e = torch.where(valid_r, le_safe * m_recv + c['ar_mrecv'],
+                            torch.full_like(le_safe, E_r * m_recv) + c['ar_mrecv'])
+        perm = self._argsort(key_e, (E_r + 1) * m_recv)
+        le_sorted = le_safe.index_select(0, perm)
+        valid_sorted = valid_r.index_select(0, perm)
+        counts = torch.zeros((E_r,), dtype=torch.int32, device=dev)
+        counts.scatter_add_(0, le_sorted.to(torch.int32), valid_sorted.to(torch.int32))
+        aligned = torch.div(counts + (align - 1), align, rounding_mode='floor') * align
+        aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
+        psum = torch.cumsum(aligned.to(torch.int64), dim=0).to(torch.int32)
+        if self._watch_overflow:
+            torch.maximum(self._pad_over, psum[-1] - m_pad_max, out=self._pad_over)
+        counts64 = counts.to(torch.int64)
+        starts = torch.cumsum(counts64, dim=0) - counts64
+        vcum = torch.cumsum(valid_sorted.to(torch.int64), dim=0) - valid_sorted.to(torch.int64)
+        block_start = psum.to(torch.int64) - aligned.to(torch.int64)
+        pos_raw = block_start.index_select(0, le_sorted) + (vcum - starts.index_select(0, le_sorted))
+        pos_pad = torch.where(valid_sorted, pos_raw, torch.full_like(pos_raw, m_pad_max))
+        rx_perm = rx.index_select(0, perm)
+        if self.use_fp8_dispatch:
+            recv_x = self._lean_cast_scatter(rx_perm, pos_pad, c['m_rows'], H, dev)
+        else:
+            rx_pad = torch.empty((c['m_rows'], H), dtype=torch.bfloat16, device=dev)
+            rx_pad.index_copy_(0, pos_pad, rx_perm)
+            recv_x = rx_pad
+        rw_pad = torch.zeros((c['m_rows'],), dtype=torch.float32, device=dev)
+        rw_pad.index_copy_(0, pos_pad, w_r.index_select(0, perm))
+        if cumulative_stats is not None:
+            try:
+                cumulative_stats.add_(counts.to(cumulative_stats.dtype))
+            except Exception:  # noqa: BLE001
+                pass
+        # Combine metadata must line up with x[pos_pad]: pos_pad is indexed in expert-sorted order (perm), while
+        # recv_slots are in receive order. Map slots through perm and sort by source block into region-B order.
+        src_perm = torch.div(c['ar_mrecv'], C, rounding_mode='floor').index_select(0, perm)
+        order_back = self._argsort(src_perm, S)
+        rs_perm = rs.index_select(0, perm).index_select(0, order_back)
+        valid_back = valid_r.index_select(0, perm).index_select(0, order_back)
+        comb_idx = pos_pad.index_select(0, order_back)
+        self.last_n = n
+        self.last_capacity = C
+        self.last_m_recv = m_recv
+        self.last_m_pad_max = m_pad_max
+        meta = dict(static=True, cache=c, pos_pad=pos_pad, order_back=order_back, comb_idx=comb_idx,
+                    rs_back=rs_perm, valid_back=valid_back,
+                    rem_valid_pad=rem_sorted, rem_tok_pad=torch.where(rem_sorted, tok_sorted, 0),
+                    T=T, K=K, n=n, H=H, M=M)
+        return _SyncOverlap(recv_x, None, rw_pad, UBMemEPHandle(psum, meta))
+
+    def _combine_static(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+        dev = x.device
+        c = meta['cache']
+        T, H, M, n, m_recv = meta['T'], meta['H'], meta['M'], meta['n'], c['m_recv']
+        row_bytes = M * 2
+        from deep_ep import _C
+        gather = x.index_select(0, meta['comb_idx'])
+        back_pad = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+        back_pad[:, :H] = gather
+        sb = torch.empty((m_recv, 4), dtype=torch.int32, device=dev)
+        rs = meta['rs_back']
+        sb[:, 0] = rs[:, 0]
+        sb[:, 1] = rs[:, 3]
+        sb[:, 2] = meta['valid_back'].to(torch.int32)
+        sb[:, 3] = 0
+        back_pad[:, H:H + 8] = sb.view(torch.bfloat16)
+        self._seg_copy(back_pad, c['comb_src_row'], c['seg_dst_rank'], c['comb_dst_row'], c['comb_rows'], M)
+        self._fence()
+        back_recv = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+        _C.ub_ep_d2d_copy_async(back_recv.data_ptr(), self._sym_ptr + self._capA * row_bytes, m_recv * row_bytes)
+        bs = back_recv[:, H:H + 8].contiguous().view(torch.int32).reshape(m_recv, 4)
+        out_slot = bs[:, 0].to(torch.int64)
+        origin = bs[:, 1]
+        validb = bs[:, 2] != 0
+        payload = back_recv[:, :H]
+        y = torch.zeros((T, H), dtype=torch.bfloat16, device=dev)
+        mask_own = validb & (origin == 0)
+        idx_own = torch.where(mask_own, out_slot, torch.zeros_like(out_slot))
+        y.index_add_(0, idx_own, payload.masked_fill((~mask_own).unsqueeze(1), 0.0))
+        mask_tw = validb & (origin == 1)
+        j_safe = torch.where(mask_tw, out_slot, torch.zeros_like(out_slot))
+        tw_out = torch.zeros((n, H), dtype=torch.bfloat16, device=dev)
+        tw_out.index_add_(0, j_safe, payload.masked_fill((~mask_tw).unsqueeze(1), 0.0))
+        twin_in = torch.empty((n, H), dtype=torch.bfloat16, device=dev)
+        dist.all_to_all_single(twin_in, tw_out, output_split_sizes=c['splits'], input_split_sizes=c['splits'],
+                               group=self.group)
+        mask_rem = meta['rem_valid_pad']
+        idx_rem = torch.where(mask_rem, meta['rem_tok_pad'], torch.zeros_like(meta['rem_tok_pad']))
+        y.index_add_(0, idx_rem, twin_in.masked_fill((~mask_rem).unsqueeze(1), 0.0))
+        if bias is not None:
+            y = y + bias
+        return _SyncOverlap(y, None)
+
+    # ------------------------------------------------------------------ dynamic prefill (eager)
+    def _dispatch_dynamic(self, x: torch.Tensor, topk_idx: torch.Tensor, topk_weights: torch.Tensor,
+                          cumulative_stats, num_experts: int, align: int, layer_idx: int) -> EventOverlap:
+        from deep_ep import _C
+        dev = x.device
+        T, H = int(x.shape[0]), int(x.shape[1])
+        K = int(topk_idx.shape[1])
+        S, D, W = self.board_size, self.num_boards, self.num_ranks
+        M = self._sym_M
+        row_bytes = M * 2
+        E = int(num_experts)
+        assert T <= self.num_max_tokens_per_rank, (T, self.num_max_tokens_per_rank)
+        E_r = E // W
+        E_half = E // D
+        n = T * K
+
+        idx = topk_idx.reshape(-1).to(torch.int64)
+        wts = topk_weights.reshape(-1).to(torch.float32)
+        toks = torch.arange(T, dtype=torch.int64, device=dev).unsqueeze(1).expand(T, K).reshape(-1)
+        valid = (idx >= 0) & (idx < E)
+        safe = torch.where(valid, idx, torch.zeros_like(idx))
+        dest_rank = torch.div(safe, E_r, rounding_mode='floor')
+        dest_board = torch.div(dest_rank, S, rounding_mode='floor')
+        own_mask = valid & (dest_board == self.board)
+        rem_mask = valid & (dest_board != self.board)
+
+        # --- remote handoff to twin (dynamic counts via one tiny full-group a2a + host read)
+        ar_n = torch.arange(n, dtype=torch.int64, device=dev)
+        cnt_mr, cnt_own = [int(v) for v in torch.stack((rem_mask.sum(), own_mask.sum())).cpu().tolist()]
+        if cnt_mr > 0:
+            rem_order = self._argsort(torch.where(rem_mask, ar_n, ar_n + n), 2 * n)[:cnt_mr]
+            rem_tok = toks.index_select(0, rem_order)
+            rem_exp = safe.index_select(0, rem_order)
+            rem_w = wts.index_select(0, rem_order)
+            hand = self._pack4(x.index_select(0, rem_tok),
+                               torch.arange(cnt_mr, dtype=torch.int64, device=dev),
+                               torch.remainder(rem_exp, E_half), rem_w,
+                               torch.ones(cnt_mr, dtype=torch.int32, device=dev))
+        else:
+            rem_tok = torch.empty(0, dtype=torch.int64, device=dev)
+            hand = torch.empty((0, M), dtype=torch.bfloat16, device=dev)
+        cnt_vec = torch.zeros(W, dtype=torch.int64, device=dev)
+        cnt_vec[self.twin_rank] = cnt_mr
+        cnt_out = torch.empty(W, dtype=torch.int64, device=dev)
+        dist.all_to_all_single(cnt_out, cnt_vec, group=self.group)
+        recv_cnt = int(cnt_out[self.twin_rank].item())
+        recv_hand = torch.empty((recv_cnt, M), dtype=torch.bfloat16, device=dev)
+        in_splits = self._twin_splits(cnt_mr)
+        out_splits = self._twin_splits(recv_cnt)
+        dist.all_to_all_single(recv_hand, hand, output_split_sizes=out_splits,
+                               input_split_sizes=in_splits, group=self.group)
+        self._trace('dispatch-dyn: cnt_mr=%d recv_cnt=%d' % (cnt_mr, recv_cnt))
+
+        # --- own-board entries
+        if cnt_own > 0:
+            own_order = self._argsort(torch.where(own_mask, ar_n, ar_n + n), 2 * n)[:cnt_own]
+            own_tok = toks.index_select(0, own_order)
+            own_exp = safe.index_select(0, own_order)
+            own_rows = self._pack4(x.index_select(0, own_tok), own_tok,
+                                   torch.remainder(own_exp, E_half), wts.index_select(0, own_order),
+                                   torch.zeros(cnt_own, dtype=torch.int32, device=dev))
+        else:
+            own_rows = torch.empty((0, M), dtype=torch.bfloat16, device=dev)
+        if cnt_own > 0 and recv_cnt > 0:
+            rows = torch.cat((own_rows, recv_hand), dim=0)
+        elif cnt_own > 0:
+            rows = own_rows
+        else:
+            rows = recv_hand
+        R = cnt_own + recv_cnt
+
+        # --- board-local destination distribution + exact 4x4 count matrix
+        if R > 0:
+            slots_r = self._unpack_slots(rows, H)
+            lex = slots_r[:, 1].to(torch.int64)
+            d = torch.div(lex, E_r, rounding_mode='floor')
+            counts_in = torch.zeros(S, dtype=torch.int64, device=dev)
+            counts_in.scatter_add_(0, d, torch.ones(R, dtype=torch.int64, device=dev))
+        else:
+            d = torch.empty(0, dtype=torch.int64, device=dev)
+            counts_in = torch.zeros(S, dtype=torch.int64, device=dev)
+        counts_in_i32 = counts_in.to(torch.int32)
+        gathered = [torch.empty_like(counts_in_i32) for _ in range(S)]
+        dist.all_gather(gathered, counts_in_i32, group=self.board_group)
+        mat_rows = [counts_in_i32 if r == self.brank else gathered[r] for r in range(S)]
+        mat = torch.stack(mat_rows, dim=0)                                 # [src brank][dst brank]
+        mat_list = mat.cpu().tolist()
+        cnt_rs = [int(mat_list[s][self.brank]) for s in range(S)]
+        m_recv = sum(cnt_rs)
+        if m_recv > self._capA:
+            raise RuntimeError('UBMemEPBuffer dynamic region A overflow: m_recv=%d > capA=%d' % (m_recv, self._capA))
+        if R > self._capB:
+            raise RuntimeError('UBMemEPBuffer dynamic region B overflow: R=%d > capB=%d' % (R, self._capB))
+        row_pref = torch.cumsum(mat, dim=0) - mat
+        base_A = row_pref[self.brank].to(torch.int64)
+        col_pref = torch.cumsum(mat, dim=1) - mat
+        comb_dst_row = self._capA + col_pref[:, self.brank].to(torch.int64)
+        counts_in_list = [int(mat_list[self.brank][e]) for e in range(S)]
+        cnt_rs_t = mat[:, self.brank].to(torch.int64)
+        cum = torch.cumsum(counts_in, dim=0) - counts_in
+        if R > 0:
+            order = self._argsort(d, S)
+            rows_sorted = rows.index_select(0, order)
+            self._seg_copy(rows_sorted, cum, self._seg_dst_rank, base_A, counts_in, M)
+        self._fence()
+
+        # --- pull exact rows out of region A (blocks by source rank, prefix offsets)
+        # host-side prefix offsets for the async pull loop
+        off_rs = []
+        acc = 0
+        for s in range(S):
+            off_rs.append(acc)
+            acc += cnt_rs[s]
+        if m_recv > 0:
+            recv_stage = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+            for s in range(S):
+                c = cnt_rs[s]
+                if c > 0:
+                    o = off_rs[s] * row_bytes
+                    _C.ub_ep_d2d_copy_async(recv_stage.data_ptr() + o, self._sym_ptr + o, c * row_bytes)
+            slots = self._unpack_slots(recv_stage, H)
+            out_slot = slots[:, 0].to(torch.int64)
+            lex = slots[:, 1].to(torch.int64)
+            w_recv = slots[:, 2].contiguous().view(torch.float32)
+            origin = slots[:, 3]
+            rx = recv_stage[:, :H]
+            le = torch.remainder(lex, E_r)
+            perm = self._argsort(le, E_r)
+            le_sorted = le.index_select(0, perm)
+            counts_le = torch.zeros(E_r, dtype=torch.int64, device=dev)
+            counts_le.scatter_add_(0, le_sorted, torch.ones(m_recv, dtype=torch.int64, device=dev))
+            aligned = torch.where(counts_le > 0,
+                                  torch.div(counts_le + (align - 1), align, rounding_mode='floor') * align,
+                                  torch.zeros_like(counts_le))
+            psum = torch.cumsum(aligned, dim=0).to(torch.int32)
+            m_pad = int(psum[-1].item())
+            starts = torch.cumsum(counts_le, dim=0) - counts_le
+            block_start = psum.to(torch.int64) - aligned
+            ar = torch.arange(m_recv, dtype=torch.int64, device=dev)
+            pos_pad = block_start.index_select(0, le_sorted) + (ar - starts.index_select(0, le_sorted))
+            cast_rows = rx.index_select(0, perm)
+            rw_pad = torch.zeros((m_pad,), dtype=torch.float32, device=dev)
+            rw_pad.index_copy_(0, pos_pad, w_recv.index_select(0, perm))
+            if cumulative_stats is not None:
+                try:
+                    cumulative_stats.add_(counts_le.to(cumulative_stats.dtype))
+                except Exception:  # noqa: BLE001
+                    pass
+            if self.use_fp8_dispatch:
+                recv_x = self._lean_cast_scatter(cast_rows, pos_pad, m_pad, H, dev, persistent=False)
+            else:
+                rx_pad = torch.zeros((m_pad, H), dtype=torch.bfloat16, device=dev)
+                rx_pad.index_copy_(0, pos_pad, cast_rows)
+                recv_x = rx_pad
+            src_of = torch.repeat_interleave(torch.arange(S, dtype=torch.int64, device=dev), cnt_rs_t)
+            # x[pos_pad] is in expert-sorted (perm) order: align out_slot/origin/src with it, then sort by source
+            src_sorted = src_of.index_select(0, perm)
+            order_back = self._argsort(src_sorted, S)
+            out_back = out_slot.index_select(0, perm).index_select(0, order_back)
+            orig_back = origin.index_select(0, perm).index_select(0, order_back)
+            comb_idx = pos_pad.index_select(0, order_back)
+            seg_src_row_B = torch.cumsum(cnt_rs_t, dim=0) - cnt_rs_t
+        else:
+            psum = torch.zeros(E_r, dtype=torch.int32, device=dev)
+            m_pad = 1 if self.use_fp8_dispatch else 0
+            if self.use_fp8_dispatch:
+                import tile_kernels
+                recv_x = tile_kernels.quant.per_token_cast(
+                    torch.zeros((1, H), dtype=torch.bfloat16, device=dev), fmt='e4m3', num_per_channels=32,
+                    round_sf=True, use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
+            else:
+                recv_x = torch.empty((0, H), dtype=torch.bfloat16, device=dev)
+            rw_pad = torch.zeros(m_pad, dtype=torch.float32, device=dev)
+            pos_pad = torch.empty(0, dtype=torch.int64, device=dev)
+            order_back = torch.empty(0, dtype=torch.int64, device=dev)
+            out_back = torch.empty(0, dtype=torch.int32, device=dev)
+            orig_back = torch.empty(0, dtype=torch.int32, device=dev)
+            comb_idx = torch.empty(0, dtype=torch.int64, device=dev)
+            seg_src_row_B = torch.cumsum(cnt_rs_t, dim=0) - cnt_rs_t
+
+        # back-block offsets on my buffer B (blocks by sender expert brank, sizes = my outgoing counts)
+        back_off_host = []
+        acc = 0
+        for e in range(S):
+            back_off_host.append(acc)
+            acc += counts_in_list[e]
+        meta = dict(static=False, T=T, K=K, n=n, H=H, M=M, S=S, E=E, E_r=E_r, E_half=E_half, align=align,
+                    m_recv=m_recv, m_pad=m_pad, pos_pad=pos_pad, order_back=order_back, comb_idx=comb_idx,
+                    out_back=out_back, orig_back=orig_back, cnt_rs=cnt_rs, cnt_rs_t=cnt_rs_t,
+                    seg_src_row_B=seg_src_row_B, comb_dst_row=comb_dst_row,
+                    rem_tok=rem_tok, cnt_mr=cnt_mr, recv_cnt=recv_cnt, R=R,
+                    back_counts_host=counts_in_list, back_off_host=back_off_host,
+                    keep=[hand, recv_hand, rows, cum, mat, base_A])
+        if os.environ.get('UB_EP_DEBUG'):
+            print('[ub_ep][r%d L%s] dyn dispatch T=%d K=%d cnt_own=%d cnt_mr=%d recv_cnt=%d R=%d cnt_rs=%s '
+                  'counts_in=%s m_recv=%d m_pad=%d' % (
+                      self.rank_idx, str(layer_idx), T, K, cnt_own, cnt_mr, recv_cnt, R, cnt_rs,
+                      counts_in_list, m_recv, m_pad), flush=True)
+        self.last_n = n
+        self.last_m_recv = m_recv
+        return _SyncOverlap(recv_x, None, rw_pad, UBMemEPHandle(psum, meta))
+
+    def _combine_dynamic(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+        from deep_ep import _C
+        dev = x.device
+        T, H, M, S = meta['T'], meta['H'], meta['M'], meta['S']
+        row_bytes = M * 2
+        m_recv = meta['m_recv']
+        R = meta['R']
+        if m_recv > 0:
+            y_pack = x.index_select(0, meta['comb_idx'])
+            out_back = meta['out_back']
+            orig_back = meta['orig_back']
+            valid_one = torch.ones(m_recv, dtype=torch.int32, device=dev)
+            back_rows = self._pack4(y_pack, out_back, orig_back, valid_one, torch.zeros_like(valid_one))
+            self._seg_copy(back_rows, meta['seg_src_row_B'], self._seg_dst_rank, meta['comb_dst_row'],
+                           meta['cnt_rs_t'], M)
+        self._fence()
+
+        back_stage = torch.empty((R, M), dtype=torch.bfloat16, device=dev)
+        for e in range(S):
+            c = meta['back_counts_host'][e]
+            if c > 0:
+                o = (self._capA + meta['back_off_host'][e]) * row_bytes
+                _C.ub_ep_d2d_copy_async(back_stage.data_ptr() + meta['back_off_host'][e] * row_bytes,
+                                        self._sym_ptr + o, c * row_bytes)
+        y = torch.zeros((T, H), dtype=torch.bfloat16, device=dev)
+        recv_cnt = meta['recv_cnt']
+        cnt_mr = meta['cnt_mr']
+        if R > 0:
+            slots = self._unpack_slots(back_stage, H)
+            out_slot = slots[:, 0].to(torch.int64)
+            origin = slots[:, 1]
+            valid = slots[:, 2] != 0
+            payload = back_stage[:, :H]
+            mask_own = valid & (origin == 0)
+            idx_own = torch.where(mask_own, out_slot, torch.zeros_like(out_slot))
+            y.index_add_(0, idx_own, payload.masked_fill((~mask_own).unsqueeze(1), 0.0))
+            mask_tw = valid & (origin == 1)
+            j_safe = torch.where(mask_tw, out_slot, torch.zeros_like(out_slot))
+            tw_out = torch.zeros((recv_cnt, H), dtype=torch.bfloat16, device=dev)
+            if recv_cnt > 0:
+                tw_out.index_add_(0, j_safe, payload.masked_fill((~mask_tw).unsqueeze(1), 0.0))
+        else:
+            tw_out = torch.empty((0, H), dtype=torch.bfloat16, device=dev)
+        twin_in = torch.empty((cnt_mr, H), dtype=torch.bfloat16, device=dev)
+        in_splits = self._twin_splits(recv_cnt)
+        out_splits = self._twin_splits(cnt_mr)
+        dist.all_to_all_single(twin_in, tw_out, output_split_sizes=out_splits,
+                               input_split_sizes=in_splits, group=self.group)
+        if cnt_mr > 0:
+            y.index_add_(0, meta['rem_tok'], twin_in)
+        if bias is not None:
+            y = y + bias
+        return _SyncOverlap(y, None)

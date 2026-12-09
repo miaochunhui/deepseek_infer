@@ -1,0 +1,71 @@
+{
+ "generated_at": "2026-12-09 22:56:21 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "eager_ubmem",
+ "engram_graph_safe_env": "1",
+ "enforce_eager_env": "1",
+ "ep_static_env": "0",
+ "protocol": {
+  "method": "same-shape warmup then margin-based phase timing",
+  "warmup": "each (prompt-set, out_tokens) shape run once before measuring",
+  "decode_step": "(median_wall(out=1+K) - median_wall(out=1)) / K",
+  "prefill_tok_s": "(pt_long-pt_short)*N / (median_wall_long(out=1)-median_wall_short(out=1))",
+  "decode_tok_s_per_gpu": "N / decode_step_s (single rank); agg7 = EP * that",
+  "ttft_batch_ms": "raw median wall of N long prompts with out_tokens=1; CONTAMINATED by per-generate harness overhead, do not publish",
+  "ttft_est_ms": "DERIVED = (long_out1 - short_out1) + decode_step: marginal batch prefill wall + 1 decode step; use this for publishing, label as derived",
+  "harness_fixed_overhead_ms": "per-generate engine placeholder-step overhead (observed ~2.7s, ~67 placeholder forwards); not a token-level serving metric",
+  "repeats": 3,
+  "K": 16,
+  "long_tokens": 200,
+  "eplb": "disabled for steady-state measurement"
+ },
+ "config": {
+  "ep": 8,
+  "batch": 2048,
+  "max_model_len": 32768,
+  "gpu_mem": 0.85,
+  "nextn": "0",
+  "index_attn_memory_limit": "16777216",
+  "pcie_fallback": "1",
+  "pcie_engram": "1",
+  "pcie_ep": "0",
+  "npu_summary": "7x Ascend 950PR (PCIe, no UB)"
+ },
+ "ladder": [
+  {
+   "N": 1,
+   "prefill_tok_s_per_rank": 262.142,
+   "prefill_tok_s_agg7": 2097.14,
+   "decode_step_s": 0.142432,
+   "decode_step_ms": 142.432,
+   "decode_tok_s_per_gpu": 7.021,
+   "decode_tok_s_agg7": 56.17,
+   "decode_tok_s_per_user": 7.021,
+   "ttft_batch_ms": 8148.29,
+   "ttft_est_ms": 504.83,
+   "harness_fixed_overhead_ms": 7635.83,
+   "prompt_tokens_short": 2,
+   "prompt_tokens_long": 97,
+   "samples": {
+    "short_out1_s": [
+     5.9724,
+     7.7967,
+     7.7859
+    ],
+    "long_out1_s": [
+     8.1791,
+     8.1483,
+     8.1364
+    ],
+    "short_out1plusK_s": [
+     11.8795,
+     10.0648,
+     10.0505
+    ]
+   }
+  }
+ ],
+ "updated_at": "2026-12-09 22:58:09 +0800",
+ "partial": true
+}

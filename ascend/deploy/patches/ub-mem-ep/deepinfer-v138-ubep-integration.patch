@@ -1,0 +1,55 @@
+--- a/deepinfer/environ.py
++++ b/deepinfer/environ.py
+@@ -129,6 +129,10 @@
+     DEEPINFER_PCIE_EP = EnvVar.bool()
+     DEEPINFER_PCIE_EP_STATIC = EnvVar.bool()
+     "EP dispatch/combine 走 deepinfer.pcie_ep.PCIeEPBuffer 回退。默认关闭。"
++    DEEPINFER_UB_EP = EnvVar.bool()
++    "ub950 自研 UB_MEM 数据面（v2，graph-safe decode）：EP dispatch/combine 走修改版 DeepEP-Ascend v1.1 fork 的"
++    " deep_ep.UBMemEPBuffer（板内 4 卡 MTE 段拷贝直写 UB_MEM 对称缓冲 + 设备端 epoch 栅栏；跨板孪生经 8 卡 EP 组显式"
++    "零 split all_to_all_single）；与 DEEPINFER_PCIE_EP 互斥，需 PYTHONPATH 前置 fork。默认关闭。"
+     DEEPINFER_MEGA_MOE_PCIE = EnvVar.bool()
+     "PCIe 回退下的 MegaMoE 传输变体：dispatch 传 fp8+packed-SF（HCCL 等长 all_to_all，见 deepinfer/mega_moe_pcie.py）；仅 DEEPINFER_PCIE_FALLBACK=1 生效。默认关闭。"
+ 
+--- a/deepinfer/model_executor/parallel_utils/userbuffer.py
++++ b/deepinfer/model_executor/parallel_utils/userbuffer.py
+@@ -106,6 +106,27 @@
+             assert self.ep.num_bytes >= EPBuffer.get_buffer_size_hint(**ep_kwargs)
+             return self.ep
+ 
++        if envs.DEEPINFER_UB_EP:
++            # ub950 自研 UB_MEM 数据面 v2（2026-12-10）：EP 走修改版 DeepEP-Ascend v1.1 fork 的 UBMemEPBuffer ——
++            # 板内 4 卡经 HCCL UB_MEM 对称缓冲 + MTE 段拷贝内核直写（设备端 epoch 栅栏，无主机同步）；跨板孪生 rank
++            # 经 8 卡 EP 组显式零 split all_to_all_single 交换；decode 静态路径可被 NPU graph 捕获，prefill 走精确计数
++            # 动态路径。Engram 仍由 DEEPINFER_PCIE_ENGRAM 走 PCIeEngramBuffer。
++            try:
++                from deep_ep import UBMemEPBuffer as _UBMemEpCls
++            except ImportError as exc:
++                raise RuntimeError(
++                    "DEEPINFER_UB_EP=1 requires the modified DeepEP-Ascend v1.1 fork on PYTHONPATH "
++                    "(deep_ep.UBMemEPBuffer), e.g. PYTHONPATH=/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950"
++                ) from exc
++            self.ep = _UBMemEpCls(**ep_kwargs, explicitly_destroy=True)
++            if envs.DEEPINFER_USERBUFFER_COMM_SMS == 0:
++                envs.DEEPINFER_USERBUFFER_COMM_SMS = _pcie_comm_sms()
++            logger.info(
++                f"Created UBMemEPBuffer (ub950 UB_MEM two-level EP) {_gib(getattr(self.ep, 'num_bytes', 0))}, "
++                f"num_sms={envs.DEEPINFER_USERBUFFER_COMM_SMS}, (EP {ep_group.rank()}/{ep_group.size()}), {ep_kwargs=}"
++            )
++            return self.ep
++
+         if envs.DEEPINFER_PCIE_EP:
+             # PCIe fallback: the DeepEP dispatch/combine kernels need UB peer access
+             # (and an even rank count), neither of which the 7-card PCIe box has.
+--- a/deepinfer/model_executor/models/v4_modules/mlp.py
++++ b/deepinfer/model_executor/models/v4_modules/mlp.py
+@@ -603,7 +603,8 @@
+             # MegaMoE-PCIe：直接传上游 fused norm cast 的 fp8+SF（dispatch 通信量约为 bf16 的 52%）
+             if self.use_mega_pcie:
+                 dispatch_x = hidden_states
+-            elif envs.DEEPINFER_PCIE_EP:
++            elif envs.DEEPINFER_PCIE_EP or envs.DEEPINFER_UB_EP:
++                # 回退/自研 UB_MEM EP（UBMemEPBuffer）都按 bf16 行搬运，收端再本地量化为 fp8+SF
+                 dispatch_x = hidden_states_bf16
+             else:
+                 dispatch_x = hidden_states
