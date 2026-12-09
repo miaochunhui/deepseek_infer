@@ -350,3 +350,49 @@
 - **首轮失败 / 异常留痕**：本节零首轮失败——沿用 §9.7 已验证的发布链；新文字在落盘前逐条对照脱敏门规则预检，门 `findings=0`。沿用项不变：`OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL`（昇腾版本页）为他线事项，未处置（§9.3 表 9-3）。
 - **版本号顺延提示**：`.3` 已被本节占用 → 主工作树里的 v4 性能草稿 WIP（`module_version` 仍为 `2026-12-09.1`）日后合并时须递增到 `2026-12-09.4` 或更高，且性能数字解冻前不得带入（§9.5、§9.7 的提示顺延一条）。
 - **③ 的后续动作（全部待 owner 输入）**：到货形态与时间、机房供电 / 散热窗口 → 到货后按页面 §3 的 7 步门序执行（前置门 → 上机门 → 接口与稳定窗口验收 → 功能边界逐项声明 → 性能测试另行解冻 → 接入售卖 → 回滚），每步判定行回填本 PLAN 新节；引擎版本按届时 SGLang 面向 B300 的发布复核（页面所引 cookbook 清单为 2026-10-05 的记录）。本线在 B300 通过全部门之前保持线上不变、性能测试冻结不变（§8 ①②）。
+
+## 9.9 能力验证：工具调用 + JSON 约束解码（2026-12-09 14:1x +08；module 2026-12-09.4）
+
+- **owner 交互**：问「《工具调用与 JSON 约束解码未验证》是否需要验证？」→ 答「需要，建议尽快」并给出矩阵（6 个用例、经公网网关、串行、脚本按网关占空比配速、输出上限合计 800 token）与通过 / 部分过 / 全不过三个分支 → owner 回「go」。
+- **验证前的现查事实（只读）**：起服清单 `--tool-call-parser auto` / `--reasoning-parser auto`；线上 `/get_server_info`（内网直连）现读 `tool_call_parser='deepseekv41'`、`reasoning_parser='deepseek-v41'`、`grammar_backend='xgrammar'`——声明配置与生效环境都在，端到端行为零实测（声明配置 → 生效环境 → 实际行为，上一层不证明下一层）。
+- **工具**：新增 `openrouter/function_verify.py`——离线自检 13 例（`--selftest`）；6 个用例；经公网网关 + `--resolve` 固定 A 值（与 §9.2 E 同法）；串行；**按网关占空比滑窗规则的本地镜像自动配速**（窗口 / 阈值读 `GW_DUTY_WINDOW_SECONDS` / `GW_DUTY_CYCLE_MAX`，缺省 300 s / 0.2；真的收到 429 才按 `Retry-After` 等待后重试一次并留痕）；逐项 PASS/FAIL + 落原始请求 / 响应 / 响应头；只记通过与否与响应结构，**不产生任何耗时 / 吞吐数字**。
+
+表 9-9：能力验证用例与结果（判定行：`OPENROUTER_FUNCTION_VERIFY ts=2026-12-09T14:12:50+0800 host=api.ai4everyone.top verdict=PASS items=6 failed=0 model_requests=6 duty_waits=0 busy_seconds_total=26.1`；运行窗口 14:12:24→14:12:50，顺序 T1→T2→T3→T4→J1→J2）
+
+| 用例 | 请求要点（输出上限 token） | 通过判据 | 实测结果 |
+|---|---|---|---|
+| T1 | 非流式；`tools` = 1 个函数（get_weather：city 必填、unit 枚举）；`tool_choice=auto`；模型名走一级前缀别名（160） | 结构化 `tool_calls`、函数名正确、arguments 可解析且 city=Beijing、`finish_reason=tool_calls` | **PASS**：`n_calls=1 finish=tool_calls args={"city": "Beijing"}`；usage prompt=312 / completion=49 / total=361 |
+| T2 | 流式同题（160） | 增量拼装后与非流式等价、含结束标记 | **PASS**：17 块，拼装 `get_weather {"city": "Beijing"}`，`[DONE]` 在 |
+| T3 | 第 2 轮：assistant `tool_calls` + `role=tool` 回传 `{"temperature_c": -2, "condition": "light snow", "city": "Beijing"}`（128） | 给出使用工具结果的最终答复、不再发起调用 | **PASS**：`finish=stop`，`"Right now in Beijing it's **-2°C** with **light snow**…"` |
+| T4 | `tool_choice` 以对象形式强制 `get_weather`，问题与天气无关（"Hello! Tell me how you are doing today."；模型名走别名；160） | 恰好调用被指定的函数 | **PASS**：`n_calls=1 finish=tool_calls args={"city": "Beijing"}` |
+| J1 | `response_format={"type":"json_schema","json_schema":{"name":"weather_report","strict":true,…}}`：小对象（city 字符串 / condition 枚举 4 值 / temp_c 整数∈[-60,60]，`additionalProperties=false`）（96） | 内容为 JSON 且通过本地 schema 校验（必填、枚举、类型与范围、无多余键） | **PASS**：`finish=stop`，`{"city": "Beijing", "condition": "sunny", "temp_c": -2}` |
+| J2 | 同上流式（96） | 拼装后通过校验、含结束标记 | **PASS**：22 块，同一对象 |
+
+- **网关侧对照**（收到请求的那台 `journalctl -u llm-gateway`，since 14:12:20）：`POST_lines=6`，全部 `path=/v1/chat/completions status=200 outcome=ok`；`max_tokens` 160/160/128/160/96/96、`stream` 0/1/0/0/0/1，与用例一一对应；`duty_waits=0`（26.1 s 繁忙 < 任意 300 s 滑窗 60 s 额度，网关无需回 429）。
+- **GPU 功率口径**：6 个请求、输出上限合计 800 token、**到达上游的模型请求 6 个**（相对 §9.2 的 4 个为功能验证新增）；总繁忙 26.1 s；非压测、非并发、非长上下文。冻结令 §8 ① 不受影响。
+- **首轮失败留痕（1 条；开发期、发出任何请求之前）**：`function_verify.py --selftest` 首轮 `verdict=FAIL cases=13 failed=1 failing=t2_good`。调试脚本取证（`assemble_sse → chunks=4 bad_lines=0 done=True finish='tool_calls' tool_calls={0: {'name': 'get_weather', 'arguments': '{"city":"Beijing"}', …}}`，而 `orig eval → (False, 'name=None')`）→ **根因（实锤）**：评估器把流式拼装的扁平结构（`name`/`arguments`）按非流式的嵌套结构（`function.{name,arguments}`）读取，属尺子自身的 bug，不是被测服务的问题。修评估器（不改判据）→ `OPENROUTER_FUNCTION_VERIFY_SELFTEST verdict=PASS cases=13 failed=0`；真实验证环节零首轮失败。SOP §9 表 7 第 6 行同步。
+
+- **声明更新（「全过」分支）**：
+  - 页面（整体方案）：表 5「对外口径」行 → 「能力与对外口径」（写明 2026-12-09 14:12 功能验证通过、6 个用例全过、经公网网关 6 个极小请求）；表下新增《④ 的能力验证》说明与「尚未验证、不对平台声明」三项；§4 流程第 2 步改为「发给平台的模型事实都有实测依据……『尚未验证』一栏里的能力不要勾选」；§5 新增「④ 的能力声明以实测为据」边界条目；page-data `openrouter.capabilities`（verified_at / items_total=6 / items_failed=0 / model_requests=6 / script / verified[6] / not_claimed[3]）；`module_version 2026-12-09.4`、`captured_at 2026-12-09T14:13+08:00`。
+  - SOP：新增 §2 F（命令、用例、判定行、可声明与不可声明的边界、非性能测试声明）；表 2「能力与对外口径」行、§3 模型事实句、§8 清单第 8 条、§9 留痕第 6 行、§10 证据同步；`openrouter/README.md`、`site/README.md` 同步。
+  - **仍未验证、不声明**：并行多工具调用（一次返回多个 `tool_calls`）、`response_format` 的 `json_object` 与正则模式、`tool_choice=required / none`。OpenRouter 供应商表单口径：tools / structured outputs 类开关可如实勾选；与上述三项对应的开关不要勾；slug、定价、KYB 等仍由 owner 在后台办理（§3）。
+- **公开页口径**：页面只写「已验证 / 尚未验证」的清单与验证时刻，不写耗时与吞吐（功能验证不是性能测试）；脱敏门对仓内 5 件与线上下载三页均 `findings=0`。
+
+表 9-10：能力验证的提交 / 发布台账（判定行为命令原始输出；`$D`、`$E` 同前）
+
+| 时刻 (+08) | 写集 | 动作 / 结果 | 判定行（实测） | 证据 |
+|---|---|---|---|---|
+| 14:1x | 本仓 `openrouter/`、`site/`、`docs/` | 新增 `function_verify.py`；SOP 六处 + `openrouter/README.md` + `site/README.md` + `gen_pages.py`（表 5 行、表下说明、流程第 2 步、§5 条目）+ `page-data.json`（capabilities、版本、快照时刻）+ `site/out/**` + `module.json` | `SITE_GEN verdict=PASS pages=3 bytes=34161 edited_at=2026-12-09 out=site/out`（flash `d0959212db595104`/22735 B、deepseek `f871612e87b4cea5`/6787 B、llm 索引不变 `d927312fba2025ce`/4639 B）；`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；registry `repo-fragment.json` 零 diff | `site/out/MANIFEST.json` |
+| 14:14:51–14:14:57 | `deepseek_infer`（工作树 `/data/dev/wt-dsi-openrouter-20261209`） | 提交 `79775f6`（10 文件 +520/−19）+ 手册法推送 | `95a26a4..79775f6  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=79775f6d4b9e046c35fffabfb224cff41fb0f911 match=PASS`；`remote_before_was=95a26a40ab14`；askpass clean | `$D/push7-evidence.txt` |
+| 14:15:11–14:15:38 | 双 edge + infra 生产者 | `module_release --dry-run` → `--i-confirm --evidence $E/module-release-2026-12-09.4.json`；台账副本与 fragment `cmp → YES`（**infra 仓零提交**）；`compose-index --check-only` → `--i-confirm` | `MODULE_RELEASE verdict=PASS dry_run=1 module=deepseek-flash pages=3`；`MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=b7311e5dd8c04e8c registry_unchanged=0`；`OPENSOURCE_INDEX_PV verdict=PASS version=v15 date=2026-12-09 entries=15 core=80131c90f859 prev_core=80131c90f859 bumped=0 cards=30`；`OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=d0862b9e023dd1a8`；生产者工作树 0 dirty | `$E/module-release-2026-12-09.4.dryrun.json`、`$E/module-release-2026-12-09.4.json`、`$E/compose-run-2026-12-09-v5.log` |
+| 14:15:4x | 公开页（匿名，hadoop6） | 回读三页 + 首页；**对下载的线上字节重跑脱敏门**；新旧标记核对 | 三页 `repo_match=PASS`（`d0959212db595104`/22735、`f871612e87b4cea5`/6787、`d927312fba2025ce`/4639）；`PAGE_SANITIZED verdict=PASS files=3 findings=0 rules_fired=0`；flash 页「能力与对外口径」×1、「④ 的能力验证（2026-12-09 14:12…」×1、「尚未验证、不对平台声明」×1、旧「工具调用与 JSON 约束解码**未验证**」行 ×0；首页 `sha256=d0862b9e023dd1a8…`、`h3c=0`、`ipv4=0`、徽标未变 | `$D/live4-{flash,deepseek,llm-index,home}.html`、`$D/live-site-v4-20261209/` |
+| 14:15:5x–14:16:0x | `mch/web`（新工作树 `/data/dev/wt-dsflash-web-capabilities-20261209`，分支 `docs/deepseek-flash-capabilities-20261209`，基于 `origin/main 90c66d5d`——他席在 13:52 之后推进 main 1 笔 `docs(zfs-coldlake)…`，未触碰） | `sync_upstream_pages.py --check` → `--write`（四页） | check `OPENSOURCE_SYNC verdict=CHECK_NEEDED upstream=77 checked=4 unchanged=1 changed=3 recorded=0 … mode=check`；write `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3 repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0`；登记 `index v14→v15`（`native_version=v15`）、`llm/index` skip（unchanged）、`llm/deepseek v6→v7`、`flash v6→v7` | `$D/mweb4-sync-check.log`、`$D/mweb4-sync-write.log` |
+| 14:18:2x | `mch/web` | 三连门 | `PAGE_VERSIONS verdict=PASS pages=58 ok=58 problems=0 mode=check`；`PAGE_VERSION_INJECT verdict=PASS pages=103 ok=26 needs=0 bad=0 mode=check site=opensource upstream=77`；`OPENSOURCE_PAGES verdict=PASS pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 live_checked=26 drift=0 upstream_drift=7 problems=0 mode=check` | 会话记录 |
+| 14:18:41–14:18:55 | `mch/web` | pathspec 提交 `15a098a6`（4 文件：版本登记 + 三个镜像页；作者 infra） | `WEB_PRECOMMIT verdict=PASS checks=11 staged=4 advisory=0`；提交后 0 dirty | `$D/mweb4-commit.log` |
+| 14:18:57–14:19:03 | `mch/web` | 手册法推送 main | `90c66d5d..15a098a6  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=15a098a69f8b2f0351cad4e0fb7ef8524d4f5c39 match=PASS`；`remote_before_was=90c66d5d65a0`；askpass clean | `$D/push-mweb4-evidence.txt` |
+| （本笔） | `deepseek_infer` | 次笔只回填 §9.9；手册法推送；原始输出见 `$D/push8-evidence.txt`（`remote_main_before == 79775f6d4b9e046c35fffabfb224cff41fb0f911`；`remote_after_ssh == remote_after_https == local_head`） | 同左 | `$D/push8-evidence.txt` |
+
+- **遗留与后续**：
+  - 三项「尚未验证」若要转为可声明，各需增设用例（并行多工具调用 = 给两个函数并要求同时查两地；`json_object`、正则各 1 例；`tool_choice=required / none` 各 1 例），合计约 5–6 个极小请求 → 需 owner 另行点头。
+  - 版本号顺延：`.4` 已被本节占用 → 主工作树 v4 性能草稿 WIP 日后合并须递增到 `2026-12-09.5` 或更高，且性能数字解冻前不得带入（§9.5、§9.7、§9.8 的提示顺延一条）。
+  - 他线事项（`OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL` 昇腾版本页）状态同 §9.3 表 9-3，未处置。
