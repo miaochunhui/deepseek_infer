@@ -396,3 +396,41 @@
   - 三项「尚未验证」若要转为可声明，各需增设用例（并行多工具调用 = 给两个函数并要求同时查两地；`json_object`、正则各 1 例；`tool_choice=required / none` 各 1 例），合计约 5–6 个极小请求 → 需 owner 另行点头。
   - 版本号顺延：`.4` 已被本节占用 → 主工作树 v4 性能草稿 WIP 日后合并须递增到 `2026-12-09.5` 或更高，且性能数字解冻前不得带入（§9.5、§9.7、§9.8 的提示顺延一条）。
   - 他线事项（`OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL` 昇腾版本页）状态同 §9.3 表 9-3，未处置。
+
+## 9.10 ③ B300 方案补「硬件需求清单」（2026-12-09 14:3x–14:4x +08；module 2026-12-09.5）
+
+- **owner 指令原文**：「B300方案要写清楚硬件需求」。
+- **页面改动**：§3 在表 4（规划基线对照）之后新增 h3「③ 要买什么、接什么：硬件需求清单」+ **表 5**（六行：GPU 与互联 / 主机：内存与 CPU / 存储：权重与系统盘 / 网络 / 供电与散热（前置硬门）/ 到货核对项（固件与软件栈）），每行两列——「规划要求」与「口径与依据」；表后新增「形态边界」小段；门序第 1 步改为“把表 5 六行逐项落成清单”；§3 导语改述；未决项由 5 项增为 6 项；**表号顺延**：④ 入口与限电参数 表 5 → **表 6**（caption 与正文 4 处引用同步：入口与密钥 / 限电运行 / §5 受控入口）。页面合计 34161 → 38029 B（flash 页 22735 → 26603 B）。
+
+表 9-11：硬件需求清单逐行口径（口径三类：公开规格 / 公开量级；由本线已记录事实外推的估算；我方规划准入值——**没有任何 B300 实测**，数值到货后必须按整机规格书与实测复算回填）
+
+| 行 | 规划要求（页面要点） | 口径 / 依据 | 类别 |
+|---|---|---|---|
+| GPU 与互联 | 8 × NVIDIA B300（Blackwell Ultra），单机 8 卡全互联（NVSwitch），一个 NVLink 域覆盖全部 8 卡 | 单卡 288 GB HBM3e、卡间 NVLink 为 NVIDIA 公开规格（§9.8 表 9-7 已入页）；“整机 8 卡”是规划基线 | 公开规格 + 规划假设 |
+| 主机：内存与 CPU | 系统内存 ≥ 256 GB（建议 512 GB）；CPU ≥ 64 物理核 | **估算（到货复算）**：宿主内存表约 7.9 GiB / 每 GPU 进程（① 线记录：6 进程约 47.3 GiB → 8 进程约 63 GiB；① 线 64 GiB 上限 OOM、80 GiB 可行 ⇒ 每 6 进程宿主开销 ≥ 约 17 GiB），加页缓存余量后取整到 256 GB；CPU 按每 GPU ≥ 8 核规划 | 估算 |
+| 存储 | 权重只读通路二选一：本地 NVMe ≥ 1 TB 可用（建议 2 TB 或镜像卷），或现网共享存储的只读挂载；系统盘 SSD ≥ 480 GB | 权重 475.24 GiB / 整树约 510 GB（本仓记录）；① 线镜像 13.8 GiB（`k8s/h3c-serving/HANDOFF` 记录）；权重与 ① 线同一份数据，自冷备整树搬运并逐文件完整性校验 | 规划准入值（基于本线已记录体量） |
+| 网络 | 到 ④ 的网关所在节点内网可达 ≥ 10 GbE（建议 25 GbE）+ 带外管理口（BMC / Redfish 级）与远程开关机；**仅共享存储方案**另需 ≥ 100 GbE RoCE（或与现网共享存储同等的客户端网络） | 对外仍只经现有网关入口（GPU 节点不暴露公网、不新开入口）；① 线用共享存储时每个 GPU 工作单元带 1 个 RDMA 网卡（清单 03 记录），B300 若不落本地盘需同等级客户端网络 | 规划准入值 |
+| 供电与散热 | 整机十千瓦量级：机柜预留供电容量、双路 PSU 输入与 PDU 接口；散热形态（风冷 / 液冷）与机房条件按整机厂商规格书核对 | 千瓦级 / 卡为公开量级（§9.8 表 9-7）；页面不写配置数字；供电未落实不排上机 | 公开量级 + 前置硬门 |
+| 到货核对项 | GPU 固件 / 驱动与 CUDA 满足 Blackwell Ultra 要求；引擎版本在发布说明中列明支持 B300；NVLink 拓扑自检（全互联、无降级） | 引擎支持依据仍是 2026-10-05 记录的 cookbook 清单（到货按届时版本复核）；三项任一不满足即停在上机门之前 | 规划准入值 |
+| 形态边界（表后小段） | 单机 8 卡整机是规划基线；两卡 / 四卡半配只在“显存上放得下权重”的意义上成立（288 GB × 2 仅略大于 475.24 GiB），没有可售卖的吞吐与 KV 余量；跨机柜级 NVLink 域属另案；表 5 不含采购型号（机型随到货确定后先逐行落清单再排上机） | 算术（§9.8）+ 规划假设 | 算术 + 规划假设 |
+
+- **page-data**：`b300.hardware` 新增（`note`、`gpus` 8、`nvlink_domain`、`host_ram_gb_min` 256、`host_ram_gb_recommended` 512、`cpu_physical_cores_min` 64、`weights_local_nvme_tb_min` 1、`os_disk_gb_min` 480、`lan_to_gateway_gbe_min` 10、`lan_to_gateway_gbe_recommended` 25、`roce_gbe_if_shared_storage` 100）；`open_items` 由 5 项改 6 项（到货形态、整机机型与时间 / 机房供电与散热窗口 / 整机固件·驱动与引擎版本 / 并行配置 / 对外限电参数 / 性能测试何时解冻）；`site/README.md` 同步字段说明。
+- **首轮失败留痕（1 条）**：首版落盘后 `PAGE_SANITIZED verdict=FAIL files=5 findings=1 rules_fired=1`，命中为 `page-data.json:80 [token:rdma] "rdma_gbe_if_shared_storage": 100`——规则命中在**字段名**上（渲染文本用的是 “RoCE”，本身不触发规则）。处置：字段改名 `roce_gbe_if_shared_storage` 并同步生成器引用 → `PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0`、`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`。**判据与词表未改、未放宽。**
+
+表 9-12：硬件需求清单的提交 / 发布台账（判定行为命令原始输出；`$D`、`$E` 同前）
+
+| 时刻 (+08) | 写集 | 动作 / 结果 | 判定行（实测） | 证据 |
+|---|---|---|---|---|
+| 14:3x–14:36 | 本仓 `site/` | `gen_pages.py`（表 5 定义 + §3 插入 + 门序第 1 步与 4 处表号引用 + §3 导语）、`page-data.json`（hardware / open_items / `module_version 2026-12-09.5` / `captured_at 2026-12-09T14:35+08:00`）、`site/README.md`、`site/out/**`、`module.json` | 脱敏门首轮 `verdict=FAIL files=5 findings=1`（token:rdma）→ 改字段名后 `SELFTEST verdict=PASS want=8 caught=8`、`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；`SITE_GEN verdict=PASS pages=3 bytes=38029 edited_at=2026-12-09 out=site/out`（flash `40ff8dea490f0ed6`/26603 B、deepseek `e529c1d6e55ac468`/6787 B、llm 索引不变 `d927312fba2025ce`/4639 B）；registry `repo-fragment.json` 零 diff | `site/out/MANIFEST.json` |
+| 14:36:18–14:36:23 | `deepseek_infer`（工作树 `/data/dev/wt-dsi-openrouter-20261209`） | 提交 `11930af`（7 文件 +78/−26）+ 手册法推送 | `ab5dcd6..11930af  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=11930af30a6333938a7f26aba83a896ee4d934e1 match=PASS`；`remote_before_was=ab5dcd6c9574`；askpass clean | `$D/push9-evidence.txt` |
+| 14:36:36–14:37:01 | 双 edge + infra 生产者 | `module_release --dry-run` → `--i-confirm --evidence $E/module-release-2026-12-09.5.json`；台账副本与 fragment `cmp → YES`（**infra 仓零提交**）；`compose-index --i-confirm` | `MODULE_RELEASE verdict=PASS dry_run=1 module=deepseek-flash pages=3`；`MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=72f3344dd999df53 registry_unchanged=0`；`OPENSOURCE_INDEX_PV verdict=PASS version=v15 date=2026-12-09 entries=15 core=80131c90f859 prev_core=80131c90f859 bumped=0 cards=30`；`OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=16d799b39412d837`；生产者工作树 0 dirty | `$E/module-release-2026-12-09.5.dryrun.json`、`$E/module-release-2026-12-09.5.json`、`$E/compose-run-2026-12-09-v6.log` |
+| 14:37:0x | 公开页（匿名，hadoop6） | 回读三页 + 首页；**对下载的线上字节重跑脱敏门**；新旧标记核对 | 三页 `repo_match=PASS`（`40ff8dea490f0ed6`/26603、`e529c1d6e55ac468`/6787、`d927312fba2025ce`/4639）；`PAGE_SANITIZED verdict=PASS files=3 findings=0 rules_fired=0`；flash 页「③ 要买什么、接什么：硬件需求清单」「表 5：③ 的硬件需求清单」「表 6：④ 的入口与严格限电参数」「系统内存 ≥ 256 GB」「GbE RoCE」各 ×1、旧「表 5：④ 的入口」×0；首页 `sha256=16d799b39412d837…`、`h3c=0`、`ipv4=0`、徽标未变 | `$D/live-site-v5-20261209/`、`$D/live5-home.html` |
+| 14:37:2x | `mch/web`（新工作树 `/data/dev/wt-dsflash-web-b300hw-20261209`，分支 `docs/deepseek-flash-b300-hardware-20261209`，基于 `origin/main 2f00749a`——他席迁移提交（描述为 3,847 文件迁入）之上新建，未触碰） | `sync_upstream_pages.py --check` → `--write`（四页） | check `OPENSOURCE_SYNC verdict=CHECK_NEEDED upstream=77 checked=4 unchanged=1 changed=3 recorded=0 … mode=check`；write `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3 repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0`；登记 `index v15→v16`（`native_version=v15`）、`llm/index` skip（unchanged）、`llm/deepseek v7→v8`、`flash v7→v8`；镜像 flash 页「硬件需求清单」×1、`h3c=0`、`ipv4=0` | `$D/mweb5-sync-check.log`、`$D/mweb5-sync-write.log` |
+| 14:39:0x | `mch/web` | 三连门 | `PAGE_VERSIONS verdict=PASS pages=58 ok=58 problems=0 mode=check`；`PAGE_VERSION_INJECT verdict=PASS pages=103 ok=26 needs=0 bad=0 mode=check site=opensource upstream=77`；`OPENSOURCE_PAGES verdict=PASS pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 live_checked=26 drift=0 upstream_drift=7 problems=0 mode=check` | 会话记录 |
+| 14:39:20–14:39:34 | `mch/web` | pathspec 提交 `f63b4b77`（4 文件：版本登记 + 三个镜像页；作者 infra） | `WEB_PRECOMMIT verdict=PASS checks=11 staged=4 advisory=0`；提交后 0 dirty | `$D/mweb5-commit.log` |
+| 14:39:36–14:39:43 | `mch/web` | 手册法推送 main | `2f00749a..f63b4b77  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=f63b4b77a447df0b4d12210eee1ccbac1636024a match=PASS`；`remote_before_was=2f00749ab5c1`；askpass clean | `$D/push-mweb5-evidence.txt` |
+| （本笔） | `deepseek_infer` | 次笔只回填 §9.10；手册法推送；原始输出见 `$D/push10-evidence.txt`（`remote_main_before == 11930af30a6333938a7f26aba83a896ee4d934e1`；`remote_after_ssh == remote_after_https == local_head`） | 同左 | `$D/push10-evidence.txt` |
+
+- **遗留与到期条件**：表 5 中“主机：内存与 CPU”“供电与散热”两行是估算 / 规划值，**到货后必须按整机规格书与实测复算并回填本页与本节**（规划值的到期条件，不是可选项）；整机机型与厂商随到货确定后，先把表 5 逐行落成到货清单再排上机（页面门序第 1 步）。
+- **版本号顺延**：`.5` 已被本节占用 → 主工作树 v4 性能草稿 WIP 日后合并须递增到 `2026-12-09.6` 或更高，且性能数字解冻前不得带入。
+- **未变的遗留项**：三项未验证能力（§9.9：并行多工具调用 / `json_object` 与正则 / `tool_choice=required|none`）待 owner 点头；他线事项（`upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL` 昇腾版本页）未处置；性能测试冻结（§8 ①）不变。
