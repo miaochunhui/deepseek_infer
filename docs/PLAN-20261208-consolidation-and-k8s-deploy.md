@@ -165,3 +165,62 @@
 - 终态时间线（+08）：21:46:50 hydrator 入队（失败留痕）→ 21:52:05 SOP 回迁启动 → 22:52:19 回迁完成 → 22:52:53 遗留退役 → 22:55:20 GPU 窗口 → 22:55:55 apply → 23:05:43 READY → 23:17:48 验收通过 → 23:18 证据汇总 → 23:23:16 全量 sha256 PASS → 23:24 页面 v3 上线并同步三处镜像。
 - 回迁 + 校验 + 部署 + 验收合计约 1h39m（21:46:50–23:25:14），最长单项是冷备回迁 1h00m14s；模型加载 9m38s；稳定窗口 11m22s。
 - 2026-12-09 10:18:21–10:19:05（+08）：按手册自助加成员（`infra`=Maintainer 40）+ 首推 + HTTPS/SSH 双通道回读；本地规则文件与文档同步后再推一笔。
+
+## 8. ⛔ 冻结令（2026-12-09 11:21 +08，用户明确；优先于本文件其余"下一步"）
+
+> 用户原文：「刚才暂停是因为机柜超电，之后不再进行推理部署的性能测试，发布文档，提交推送」
+
+- **原因**：机柜超电（性能压测期间 24 张在用 GPU 曾 100% util，2026-12-09 10:31–10:54）。压测与采样进程已于 10:54 全部停止；11:21 只读复核四节点 24 张在用 GPU `utilization.gpu=0%`、无压测/采样进程。
+- **自即日起本工作流不做**：① 推理部署的性能测试（含未跑的 prefill 并发档 run B、≈64k 档及任何复测）；② 文档发布（opensource 站点 `module_release` / `compose-index`、`mch/web` 同步等）；③ Git 提交与推送（`deepseek_infer`、`mch/web`、infra 生产者分支一律不动）。
+- **线上现状保持**：服务在线但空闲（`RESIDENT_ACCEPTED_HA_UNMET`，四 Pod Ready / restarts=0）；公开页保持 2026-12-08 v3（module `2026-12-08.3`，首页 v13，卡片「已上线 · 单组非 HA（性能未测）」——该表述与"不再做性能测试"一致，无需更正）。
+- **未提交 WIP 原样留在工作树（不提交）**：`site/gen_pages.py`、`site/page-data.json`（v4 草稿）；`?? k8s/tools/bench_serving.py`、`?? k8s/tools/gpu_sampler.py`、`?? site/build_perf_data.py`。性能中间数据、口径发现与原恢复步骤见外置证据 `/hf3fs-jd/data/tmp/deepseek-infer-20261209/PAUSE-NOTE.md`（其第 6 节"恢复步骤"已被冻结令取代）。
+- **解冻条件**：仅当用户明确指示恢复其一或全部时才继续；"永续自主 / 回 BACKLOG 取下一件"的默认不适用于上述三类动作。
+- 若机柜供电仍紧张、需要让出这 24 张卡：停服属另一动作，需用户另行指示（命令见 `k8s/RUNBOOK-restore.md` §7）。
+
+> 编号说明：§8 正文自 11:21 起先记于 `/data/dev/deepseek_infer` 主工作树的未提交改动；2026-12-09 12 时段随本笔提交入库（措辞未改）。**§9 是对 §8 的"部分解冻"记录**：解冻仅限 §9.1 列出的 owner 指令范围，§8 的①（性能测试）与②中"性能数字发布"继续有效。
+
+## 9. 部分解冻：OpenRouter 供应商路径（2026-12-09 11:2x 起 +08）
+
+### 9.1 owner 指令（原文；本节的授权边界）
+
+1. （对 11:3x 方案的答复）「我只是希望把这个路径走通测试，严格限制耗电」→ 以"严格限电"参数执行 A–E 五步（网关 → 证书 → edge 站点块 → DNS → 公网回读）。
+2. 「只能做极简测试，严格控制GPU功率」→ 验收只发 2 个 8-token 模型请求；其余探针不经 GPU；不做任何压测式验证（429 闸不为验证而打流量）。
+3. 「要把在OpenRouter上卖token的流程做成SOP提交推送，并且在https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/index.html上简要描述」→ 解冻范围 = 本路径所需的提交与推送（`deepseek_infer`、infra 生产者分支台账、`mch/web` 镜像）与 opensource 站点这一次页面发布；交付物 = `docs/SOP-openrouter-token-sales.md` + `openrouter/` + `k8s/tools/llm_gateway.py` + 公开页新增「对外服务入口」小节（表 6）。
+
+**仍在冻结**：任何推理部署的性能测试；任何性能中间数字上页 / 上仓（本笔公开页与 SOP 均未写入性能数字）。**不在范围**：上游服务本体（LWS / Service / Pod）不动；OpenRouter 后台的供应商申请、KYB、定价、上架由 owner 办理，本仓不代办、不代述其状态。
+
+### 9.2 生产动作台账（A–E；2026-12-09 +08）
+
+表 9-1：OpenRouter 路径生产动作与判定行（口径：动作时刻为 hadoop6 `date` 现读；判定行为命令原始输出；证据根：`$O` = `/hf3fs-jd/data/tmp/deepseek-infer-20261209/openrouter/`（mch2），`$R` = `/hf3fs-jd/data/tmp/k8s-repair-20261010/s1/openrouter-20261209`（infra））
+
+| 时刻 | 步 | 动作 / 对象 | 判定行（实测） | 回滚点 / 证据 |
+|---|---|---|---|---|
+| ≈11:40 | A | 网关上线 h3c0–h3c3：`/opt/llm-gateway/{llm_gateway.py,config.json}` + `/etc/systemd/system/llm-gateway.service`（enable --now） | 四节点 `svc=active`、`/healthz` `{"ok": true, "gateway": "llmgw/1", …}`；三方 sha256 与本地一致：gateway `8974953d5fa2ab19` / config `7a460a5b0dd3a926` / unit `5ab04e1ffa81e432`（配置只含 provider key 的 sha256） | 四节点 `disable --now` + 删两处文件（SOP §2 A）；`$O/llm-gateway.service`、`$O/llm_gateway.prod.json` |
+| ≈11:3x（上线前） | A′ | 本地功能验证（mch2；监听 127.0.0.1:18080，上游经 leader `192.168.1.192:30000`）：`--selftest` + 非流式 1 + 流式 1（各 8-token 上限）+ 坏模型名 1（网关直接 404、未到上游）；均不出公网 | `LLM_GATEWAY_SELFTEST verdict=PASS checks=3 failed=0`；`/get_server_info`·`/metrics`·`/server_info` 404；无密钥 401；带密钥 `content:"4"`（`completion_tokens=2`）；流式 10 行 SSE 含 `data: [DONE]` 与 usage 块；坏模型 404 `model_not_found`；日志无正文 / 无 Authorization | `$O/llm_gateway.test.json`、`test2.log`、`stream.out`、`body*.json` |
+| ≈11:42:36–11:44:43 | B | 证书：.183 root 跑 infra `origin/master` 的 `ops/dsh/r640-cert-install.py`（sha 前 16 位 `9f54924877375dc1`），`NO_RESTART=1 --peers 192.168.1.184 --dnssleep 90`（Let’s Encrypt，DNS-01 via acme.sh dns_tencent） | `R640_CERT_OK installed=1 skipped=0 failed=0 peers=192.168.1.184`；`subject=CN = api.ai4everyone.top`、SAN 仅该名、`notAfter=Mar 9 02:46:07 2027 GMT`、issuer `Let's Encrypt YE2`；`tls/api.crt`（0644 docsweb 4825 B）/`api.key`（0600 docsweb 227 B）两台同 sha（`f469ac3cc125`/`697bc8ca5d92`）；工具自报 `secs=127.5` | 先摘站点块再删 `tls/api.*`（SOP §7 步 4）；.183 `/tmp/r640-cert-api-20261209.json` |
+| 变更前门 | C 前置 | 两台 edge → 四网关 `:30080/healthz`；确认线上 Caddyfile（4963 行 `68b08070008d65c7`）≠ 仓内副本（4426 行）→ 禁用整装器 | 8/8 `health=200`；`/v1/models` 含 `deepseek-v4.1-flash`；两台 Caddyfile sha 相同 | 只读 |
+| 11:46:15–11:46:28 | C | edge 站点块（两台；先 .183 后 .184）：`openrouter/edge/edge_openrouter_block_apply.py` → 远端 `remote_edge_block_install.py`（root）：备份 0600 → 追加块 → 缩水闸 → `caddy-edge validate` → `restart gitlab-edge` → canary + 本站探针，任一失败自动还原 | 两台均 `OPENROUTER_EDGE_BLOCK host=r640-6x verdict=PASS action=inserted blocks_before=202 blocks_after=203 unit=active probes=docs=401,gitlab=200,dsh-alpha-mch=401,api=200 backup=Caddyfile.bak-preopenrouter-20261209T114615`；总 `EDGE_APPLY verdict=PASS edges=2 stamp=20261209T114615`；事后两台 Caddyfile 4986 行、sha `f8abdf385d2eb85c`、各 1 份备份 | 每台 `remote_edge_block_install.py --rollback`（备前 `68b08070008d65c7`）；备份在 `/etc/gitlab-edge/`；`$R/`（脚本副本） |
+| 变更前失败留痕 | C | 驱动脚本前两轮（11:45:28、11:45:58）在 copy 阶段失败 | `EDGE_APPLY verdict=FAIL stage=copy host=192.168.1.183 err=ssh: Could not resolve hostname :`——ssh 目标被拼成 `infra@` + 主机名两个参数，**两轮均未连上 edge**；事前事后回读：两台 Caddyfile 仍 `68b08070008d65c7`、无备份文件、unit active（生产零改动） | 修正 `SSH` 参数表后第三轮 PASS |
+| 11:47:00–11:47:03 | D | DNSPod：infra `origin/master` 的 `ops/dsh/subdomain-dns-add-r640.py`（`git archive` 取件到 `$R/repo`；工作树副本是旧版 sha 不同）先 dry-run 后 `--apply --evidence-dir $R/dns` | dry-run `SUBDOMAIN_DNS_ADD_OK added=1 existing=0 failed=0 value=43.135.70.136 mode=dry-run`；apply `[CREATE] api.ai4everyone.top A 43.135.70.136 ttl=600 line=默认 (RecordId=2477170066)`、`RECHECK ok=1 mismatch=0`、`SUBDOMAIN_DNS_ADD_OK added=1 existing=0 failed=0 value=43.135.70.136 mode=apply`；`[WARN] 日志目录不可写，只打 stdout`（缺省 log-dir 属主问题，回退 stdout，不影响） | 删 RecordId `2477170066` 并 `DescribeRecordList` 复核；`$R/dns/dnspod-ai4everyone.top-{before,after}-20261209T114700.json` |
+| 11:48:59、11:50:50 | E | 公网回读 round 1 / round 2（`$O/public_verify.py` 初版，走 hadoop6 系统解析） | `OPENROUTER_PUBLIC_VERIFY … verdict=FAIL items=13 failed=10` ×2：公共解析器三家均 `ok`、canary 3/3 PASS，但 `sysresolver=none` → 10 项全为 `http=000 Could not resolve host: api.ai4everyone.top`。根因（实锤）：hadoop6 内网递归解析器池对新名字的负缓存未过期（SOA minimum 180 s；池内不同步——11:49:29 直连其一已 `NOERROR=43.135.70.136` 而 libc 路径仍 `ENOTFOUND`） | **未改公网侧任何配置**；两轮原始输出保留 `$O/public_verify.out`、`public_verify.round2.out` |
+| 11:52:03 | E | 公网回读 round 3（脚本改版：HTTPS 探针 `--resolve` 固定 A 值 `43.135.70.136`，本机解析状态降级为 INFO；新增三家 DoH 交叉验证） | `OPENROUTER_PUBLIC_VERIFY ts=2026-12-09T11:52:03+0800 host=api.ai4everyone.top pinned_ip=43.135.70.136 verdict=PASS items=14 failed=0 info=2`：`tls_verify … verify=0`；`models_public http=200 ids=['deepseek-v4.1-flash'] ctx=[32768]`；4 个上游端点在公网全 404；`chat_no_key_401`；`chat_key_200 http=200 t=0.56s content='4' completion_tokens=2`；`stream_key_200 http=200 t=0.59s bytes=1071 done=1`；canary docs=401 / gitlab=200 / dsh-alpha-mch=401；INFO `hadoop6_sysresolver A=43.135.70.136`、`hadoop6_plain_curl http=200`；DoH `alidns=ok cloudflare=none dnspod=ok`（见下） | `$O/public_verify.round3.out`、`$O/public_verify.result-20261209T115203.json`；网关四节点任一 `journalctl -u llm-gateway` 有逐项对应的 `LLM_GW` 行 |
+
+- 全天 OpenRouter 相关**到达上游的模型请求 = 4 个**（chat 请求共发出 5 个）：上线前本地 2 个（非流式 + 流式，各 8-token 上限，127.0.0.1）+ 公网验收 2 个（各 8-token 上限、返回 `completion_tokens=2`）；另 1 个坏模型名请求在网关即 404、未到上游。全部不是压测；压测 / 采样进程自 10:54 起未再启动。
+- DoH 明细原文为 `dns_public_doh alidns=ok cloudflare=none dnspod=ok`：cloudflare 一条是探测端（hadoop6 直连 1.1.1.1 的 DoH）不可达，不是"解析为空"；判定口径 = 至少一家 DoH ok，未深究（非关键项）。完整失败 / 异常表见 SOP §9 表 7（共 5 条，含首轮失败）。
+
+### 9.3 提交、发布与台账（本路径的三处写集）
+
+（发布完成后于次笔提交回填：`deepseek_infer` 推送回读、`module_release` / `compose-index` 判定行、`mch/web` 同步与 infra 生产者分支台账。）
+
+### 9.4 公开页更新（deepseek flash 页新增「对外服务入口」小节）
+
+- 源：`site/page-data.json`（`captured_at 2026-12-09T11:52+08:00`、`edited_at 2026-12-09`、`module_version 2026-12-09.1`、新增 `openrouter` 块）+ `site/gen_pages.py`（§3 之后新增 h3「对外服务入口：OpenRouter 供应商路径（2026-12-09 做通，极简验证）」+ 表 6；§5 复现入口与 §6 边界各加一条；flash 页 `<meta description>` 追加一句）。生成：`SITE_GEN verdict=PASS pages=3 bytes=41208 edited_at=2026-12-09 out=site/out`（三页 sha256 前 16 位：`llm/index.html e909d34fb3118bf2`、`llm/deepseek/index.html fa249cc59cd99dac`、`llm/deepseek/deepseek-flash/index.html 686102f226355d67`；以 `site/out/MANIFEST.json` 为准）。
+- **registry / card 不变**（状态徽标仍为「已上线 · 单组非 HA（性能未测）」，`index_highlights` 不变；`site/portal-module/repo-fragment.json` 无 diff）→ 首页卡片与首页 index 不受本次发布影响；`llm/index.html`、`llm/deepseek/index.html` 仅快照时间戳 / 页脚字节变化（随模块一并重发）。
+- 公开页措辞：只写"机柜供电受限"与限电参数、判定行、边界，不写性能数字，也不写压测事故细节；"OpenRouter 侧申请 / KYB / 定价 / 上架由 owner 办理、本页不代述"。
+
+### 9.5 WIP 处置与残留
+
+- **主工作树 `/data/dev/deepseek_infer` 的未提交 WIP 原样保留、未提交**（v4 草稿：`site/gen_pages.py`、`site/page-data.json`、`docs/PLAN-…md` 的 §8 入库前副本；`?? k8s/tools/bench_serving.py`、`?? k8s/tools/gpu_sampler.py`、`?? site/build_perf_data.py`）。本次改动走独立工作树 `/data/dev/wt-dsi-openrouter-20261209`（分支 `docs/openrouter-provider-sop-20261209`，基于 `38299ce`），以 `infra` 身份提交与推送；工作树内文件属主为 mch2（git 元数据仍 infra）。
+- **合并注意（给后续的自己）**：v4 草稿的 `page-data.json.module_version = 2026-12-09.1` 与本次发布**撞号**——草稿日后合并时必须再递增（→ `2026-12-09.2`），且在任何性能数字解冻之前不得带入 `build_perf_data.py` / `perf-data.json` 相关内容；草稿对 `site/page-data.json`、`site/gen_pages.py`、PLAN（§8 尾部）的改动与本次提交同文件，需 rebase 式合并（`git stash` → `git pull --rebase` 不适用于 WIP 时，改在草稿分支上 `git rebase main` 后解冲突）。
+- 性能中间结果仍在 `/hf3fs-jd/data/tmp/deepseek-infer-20261209/perf/`，未进 Git、未上页（冻结不变）。
+- 供电提示：有真实流量时 24 卡持续高功耗；供电再紧张时按 SOP §7 步 1→2（摘 DNS → 摘 edge 块）让公网流量归零，上游服务本体是否停服另行请示（`k8s/RUNBOOK-restore.md` §7）。

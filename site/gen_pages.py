@@ -249,6 +249,30 @@ def page_flash(data: dict) -> str:
         ("3FS 冷备回拉（2026-12-08）", "hydrator v3 的 strict 路径策略要求目标各级目录属主为 root/service，而本数据集冷备源树属主是 uid 1002（<code>rsync -aHAX --numeric-ids</code> 保属主），<code>/fetch</code> 以 <code>plan_invalid</code> 失败；恢复改走 SOP 执行器 <code>restore-all.py</code>（单 shard <code>--only</code>，原位续传，保留 uid/mtime_ns）。"),
     ]
 
+    orr = data["openrouter"]
+    ol = orr["limits"]
+    duty_busy = ol["duty_window_seconds"] * ol["duty_cycle_max"]
+    orr_rows = [
+        ["入口（Base URL / Models API URL）",
+         f'<code>{esc(orr["base_url"])}</code>（对话补全根地址）<br><code>{esc(orr["models_url"])}</code>（模型清单）',
+         "OpenAI 兼容。两者即 OpenRouter 供应商表单里的「OpenAI-compatible base URL」与「Models API URL」；清单实时透传上游后改写对外上下文标注"],
+        ["鉴权与暴露面",
+         "<code>GET /v1/models</code>、<code>GET /healthz</code> 匿名；<code>POST /v1/chat/completions</code> 需 <code>Authorization: Bearer &lt;key&gt;</code>；其余路径一律 404",
+         "网关不代理上游 <code>/get_server_info</code>、<code>/metrics</code>、<code>/server_info</code>、<code>/health</code>（实测全 404）；节点配置只存密钥 sha256；Caddy 层再限请求体 1 MB"],
+        ["严格限电参数",
+         f'并发 <b>{ol["max_concurrent"]}</b> 路（超出立即 429）；单请求输出 ≤<b>{ol["max_output_tokens"]}</b> token（缺省注入、超限钳到该值）；请求体 ≤<b>{ol["max_body_kib"]}</b> KiB；任意 {ol["duty_window_seconds"]:.0f} s 滑窗内“有请求在处理”的时间 ≤<b>{ol["duty_cycle_max"] * 100:.0f}%</b>（≈{duty_busy:.0f} s），超出 429 + <code>Retry-After: {ol["retry_after_seconds"]}</code>',
+         "动机：该模型每个 token 都由 24 张在用 GPU 协同计算，有流量即 24 卡高功耗，而机柜供电受限（这也是本轮不做压测的原因）——对外能力被主动限制在低并发、短输出、低占空比。参数在 <code>/opt/llm-gateway/config.json</code>，改后滚动重启 <code>llm-gateway</code> 生效"],
+        ["对外口径",
+         f'上下文标 <b>{ol["advertised_max_model_len"]}</b>（服务端上限 131072 不对外放开：长输入 prefill 很慢，会长时间占住唯一并发名额）；输出上限 {ol["max_output_tokens"]} token；支持流式（SSE 逐块透传）',
+         "工具调用 / JSON 约束解码<b>未验证</b>，不对平台声明；OpenRouter 内部字段（provider / transforms / …）在网关剥离，<code>model</code> 改写为 <code>deepseek-v4.1-flash</code>（接受可选一级前缀别名）"],
+        ["公网链路",
+         "DNS <code>api.ai4everyone.top A 43.135.70.136</code>（TTL 600）→ 公网 443 → frps2 隧道 → 两台 edge <code>127.0.0.1:18445</code>（SNI 站点块，Caddy 终止 TLS）→ 网关 <code>192.168.1.190–193:30080</code> → ClusterIP <code>v41f-flash-openai:8082</code>",
+         "站点块 202 → 203（两台各 +1，只在变更窗口 11:46:15–11:46:28 各重启一次 gitlab-edge）；证书为 Let’s Encrypt 按域独立签发（CN=api.ai4everyone.top，到期 2027-03-09，两台字节一致）；上游服务本体、Service、Pod 均未改动"],
+        ["状态",
+         f'路径已做通：<code>{esc(orr["verdict"])}</code>（{esc(orr["verified_at"])} 公网回读：TLS 校验通过、模型清单 200、4 个内部端点 404、无密钥 401、带密钥非流式与流式各 1 个 8-token 极小请求成功——completion_tokens 各 2、约 0.6 s；3 个共存站点 canary 正常）',
+         f'OpenRouter 侧供应商申请 / KYB / 定价 / 上架由 owner 在 OpenRouter 后台办理，本页不代述其状态；步骤、判定行与回滚见统一仓 <code>{esc(orr["sop_path"])}</code>。本入口是严格限电的受控入口，不是 SLA 或售卖承诺'],
+    ]
+
     body = f"""
 <h1>deepseek flash</h1>
 <p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（552B MoE，48 个 safetensors 分片，权重 475.24 GiB / 整树约 510 GB）的推理部署：昇腾 950PR 上已验证的 EP7 回退推理，与 h3c K8s GPU 池上以 SGLang 4 Pod × 6 卡形态进行的受控部署。</p>
@@ -285,6 +309,12 @@ def page_flash(data: dict) -> str:
 {table("表 5：h3c K8s 侧关键历史节点（口径：时间线来自交接文档与工单证据；历史结果不作为当前验收）",
        ["时间", "事件", "结果 / 边界"], history)}
 
+<h3>对外服务入口：OpenRouter 供应商路径（{esc(data["edited_at"])} 做通，极简验证）</h3>
+<p>为了让聚合平台以“供应商”身份调用本服务（在 OpenRouter 上架并售卖 token），{esc(data["edited_at"])} 在 K8s 服务前加了一层公网网关：对外的 OpenAI 兼容根地址是 <code>{esc(orr["base_url"])}</code>，模型清单是 <code>{esc(orr["models_url"])}</code>。网关进程跑在 h3c0–h3c3 上、只代理两条路由，其余路径（含上游的配置与指标端点）一律 404；它同时是这道入口的“限电器”——按 owner「极简测试、严格控制 GPU 功率」的指示，对外能力被主动限制在低并发、短输出、低占空比（见表 6）。</p>
+{table("表 6：对外服务入口与严格限电参数（口径：网关线上配置与 " + esc(orr["verified_at"]) + " 的公网回读；易变事实取自 site/page-data.json 的 openrouter 块）",
+       ["项目", "值", "口径 / 说明"], orr_rows)}
+<p class="small">当前阶段：路径已做通并完成极简公网验收（<code>{esc(orr["verdict"])}</code>；本次验收全程只有 2 个 8-token 模型请求，其余探针不经 GPU）。OpenRouter 侧的供应商申请、KYB、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。步骤、判定行、限电参数与回滚见统一仓 <code>{esc(orr["sop_path"])}</code> 与 <code>openrouter/</code>。</p>
+
 <h2>4. 踩过的坑（按代价排序）</h2>
 <ol>
 {chr(10).join(f'<li><b>{esc(title)}</b>：{text}</li>' for title, text in pitfalls)}
@@ -299,6 +329,7 @@ def page_flash(data: dict) -> str:
 <li><code>k8s/serving/</code>：S1 受控恢复执行器（preflight → prepare → apply → 观察 → 接口/稳定窗口验收 → 回滚），15 个文件与评审工作树逐字节一致。</li>
 <li><code>k8s/RUNBOOK-restore.md</code>：本次实际执行的部署运行手册（零占位符命令、判定行、回滚）；执行记录在 §8。</li>
 <li><code>k8s/README.md</code>、<code>k8s/PROVENANCE.md</code>：形态与边界、各目录来源与 SHA256 对照；<code>docs/PLAN-20261208-consolidation-and-k8s-deploy.md</code>：计划、现读事实、生产动作台账。</li>
+<li><code>openrouter/</code> 与 <code>k8s/tools/llm_gateway.py</code>：OpenRouter 供应商路径的公网网关部署件（systemd 单元、严格限电配置样例、edge 站点块安装 / 回滚器、公网回读脚本）；<code>docs/SOP-openrouter-token-sales.md</code>：这条路径的 SOP（步骤 A–E、判定行、限电参数、回滚）。</li>
 </ul>
 <p class="small">权重（约 510 GB）、镜像层、kubeconfig 与任何凭据都不进 Git；公开页只写路径、哈希与判定行。</p>
 </div>
@@ -308,14 +339,15 @@ def page_flash(data: dict) -> str:
 <li><b>模型</b>：DeepSeek-V4.1-Flash-1017；48 分片；权重 475.24 GiB 为张量总量，整树约 510.3 GB（含 index/config/tokenizer/文档等）。</li>
 <li><b>昇腾数字</b>：表 2 为 v13.5 口径的 N=16 稳态值；TTFT 为推导值；不同版本窗口的绝对值不可混比；v13 数据已作废。</li>
 <li><b>K8s 数字</b>：本轮部署除接口/稳定性验收外<b>不做</b>性能承诺；任何后续压测数字都必须标明并发、上下文长度、dp/ep 形态与采样窗口后再上页。</li>
-<li><b>高可用</b>：四节点单 TP 组，丢任一节点即停，<b>不是高可用</b>；双组热备需 ≥48 张 GPU，本池只有 32 张。</li>
+<li><b>高可用</b>：四节点单 TP 组，丢任一节点即停，<b>不是高可用</b>；双组热备需 ≥48 张 GPU，本池只有 32 张。对外入口（表 6）只是在它前面加的网关与边缘站点块，不改变这一点。</li>
+<li><b>对外入口</b>：<code>api.ai4everyone.top</code> 是为 OpenRouter 供应商路径新开的受控入口，按表 6 的严格限电参数运行（并发 1、输出 ≤{ol["max_output_tokens"]} token、300 s 滑窗处理占比 ≤{ol["duty_cycle_max"] * 100:.0f}%）；对外上下文只标 {ol["advertised_max_model_len"]}；工具调用 / JSON 约束未验证；它不构成 SLA，性能数字也不在本页发布。</li>
 <li><b>时效</b>：K8s 侧状态以页面快照时刻为准；实时判定行与证据路径见统一仓的运行手册执行记录。</li>
 </ul>
 """
     footer = (f"ai4everyone 公开页 · deepseek flash · 状态快照 {esc(data['captured_at'])} · 内容快照 {esc(data['edited_at'])} · "
               f"由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成")
     return shell(path, "deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署",
-                 "DeepSeek-V4.1-Flash-1017 的推理部署：昇腾 950PR EP7 回退推理实测与 h3c K8s GPU 池 SGLang 4×6 卡受控部署。",
+                 "DeepSeek-V4.1-Flash-1017 的推理部署：昇腾 950PR EP7 回退推理实测与 h3c K8s GPU 池 SGLang 4×6 卡受控部署；2026-12-09 增 OpenRouter 供应商公网入口（严格限电，路径已做通）。",
                  [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", None)],
                  body, footer)
 

@@ -1,0 +1,22 @@
+{
+ "listen_host": "0.0.0.0",
+ "listen_port": 30080,
+ "upstream": "http://10.107.53.18:8082",
+ "upstream_model": "deepseek-v4.1-flash",
+ "model_regex": "^(?:[A-Za-z0-9_.-]+/)?deepseek-v4\\.1-flash(?:-1017)?$",
+ "keys": [
+  {
+   "id": "openrouter-20261209",
+   "sha256": "<64位十六进制：printf %s \"$BEARER_KEY\" | sha256sum；线上配置只存哈希，明文密钥不进本仓、不进节点、不进日志>"
+  }
+ ],
+ "advertised_max_model_len": 32768,
+ "max_concurrent": 1,
+ "max_output_tokens": 512,
+ "max_body_bytes": 131072,
+ "duty_cycle_max": 0.2,
+ "duty_window_seconds": 300.0,
+ "retry_after_seconds": 30,
+ "upstream_connect_timeout": 10.0,
+ "upstream_read_timeout": 300.0
+}

@@ -1,7 +1,7 @@
 # site/ — 《LLM部署》《deepseek》《deepseek flash》三页的生成器与机读数据
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络）。
-- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 现读判定块（`k8s_status_html`）、`module_version`。静态叙述（形态、口径、历史、坑、边界）写在生成器里。
+- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 现读判定块（`k8s_status_html`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与判定行、SOP 路径）、`module_version`。静态叙述（形态、口径、历史、坑、边界）写在生成器里。
 - `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**，改 `page-data.json` / `gen_pages.py` 后重生成。
 - `portal-module/module.json`：给 opensource 站点生产者 `module_release.py` 用的模块描述（页面清单 + 首页卡片 fragment）。
 

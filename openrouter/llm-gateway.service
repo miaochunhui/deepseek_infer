@@ -1,0 +1,18 @@
+[Unit]
+Description=LLM gateway (strict-power front door for v41f; OpenRouter path test)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=infra
+Group=infra
+ExecStart=/usr/bin/python3 -B /opt/llm-gateway/llm_gateway.py --config /opt/llm-gateway/config.json
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

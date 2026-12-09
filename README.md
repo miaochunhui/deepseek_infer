@@ -29,8 +29,10 @@ k8s/
   serving-support/          make_owner_approval.py（把 owner 明确指令落成 S1 apply 审批 JSON）
   tools/                    retire_stale_objects.py（10 月遗留 PodGroup/ConfigMap 的最小范围退役）；以及 h3c-serving/tools 下的下载/发布/压测工具
 docs/
-  PLAN-20261208-consolidation-and-k8s-deploy.md   五段式计划 + 现读事实 + 生产动作台账 + 决策点
+  PLAN-20261208-consolidation-and-k8s-deploy.md   五段式计划 + 现读事实 + 生产动作台账 + 决策点（§9 = OpenRouter 供应商路径台账）
+  SOP-openrouter-token-sales.md                   OpenRouter 供应商路径 SOP：上线 A–E、判定行、严格限电参数、回滚（2026-12-09 首版）
 site/          《LLM部署》《deepseek》《deepseek flash》三页的生成器与机读数据（发布物在 mch/web）
+openrouter/    公网网关部署件：systemd 单元、严格限电配置样例、edge 站点块安装/回滚器、公网回读脚本（网关本体在 k8s/tools/llm_gateway.py）
 ```
 
 ## 快速入口
@@ -39,6 +41,7 @@ site/          《LLM部署》《deepseek》《deepseek flash》三页的生成�
 - K8s 现状与边界：`k8s/README.md`；执行/复现：`k8s/RUNBOOK-restore.md`
 - 遗留对象只读预检：`sudo -n -u infra python3 -B k8s/tools/retire_stale_objects.py --check`
 - 公开页再生成：见 `site/README.md`
+- OpenRouter 供应商路径（公网网关 `https://api.ai4everyone.top/v1`、验证、限电、回滚）：`docs/SOP-openrouter-token-sales.md`
 - 旧仓（历史保留）：<https://gitlab.ai4everyone.top/mch/deepseek_v41f_ascend>（内容已并入 `ascend/`）
 
 ## 来源、推送与权限
