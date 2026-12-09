@@ -119,6 +119,31 @@
 
 **结论（r13 后）**：本机可行的推理形态是 **8 卡 PCIe 回退（`DEEPINFER_PCIE_*` 开关组 + `--ep 8`）**——原生 DeepEP 路径被跨板非 UB 的硬断言排除，7 卡回退被奇数卡组建组失败排除；r13 已用该形态完成真实起服与 8-token 出词（`SMOKE_RESULT verdict=PASS ranks=8`）。
 
+### 4.4 UB 原生可行性判定（2026-12-09 19:5x–20:0x +08；owner 指令「不允许 8 卡 PCIe 回退，有 UB 应该充分利用 UB」后的专项核查）
+
+**触发**：r13 把 8 卡 PCIe 回退打通后，owner 明确否掉该形态，要求把 UB 用起来。随即停掉 PCIe 回退消融链（Arm B 仅完成启动即被叫停；Arm A 的 5pt 数据留作参考：对 N≤16 小幅普涨，但 N=32 的 decode 慢 3.4×，本来就不可整包采纳），转入 UB 原生路线核查。
+
+表 B：三条“用 UB”路线的逐条判定（每条都有源码或实机证据）
+
+| 路线 | 判定 | 证据（实锤） |
+|---|---|---|
+| ① 单板 4 卡原生 EP4（充分用板内 4 卡 UB 域） | **不可行：显存放不下** | r9/r11/r12/r13 实测每卡权重+运行时占用：EP8 下 75.15 GiB/卡；其中专家分片约 475.24 GiB ÷ 8 ≈ 59.4 GiB/卡（EP4 翻倍为 ~118.8 GiB），加上非分片部分与环境/Engram 缓冲后超过单卡 128 GiB HBM（131072 MB），且尚未计 KV/激活/图内存 |
+| ② 8 卡原生 EP8 跨双板（旧 DeepEP，DeepInfer v13.8 配套检出） | **不可行：DeepEP 只支持单一全 UBMEM 域** | 旧 `vendor/DeepEP-Ascend/csrc/comm/handle.hpp`：`get_physical_domain_size` 固定返回 `{1, num_ranks}`，并逐 peer 断言 `has_ubmem`（`"Ascend currently requires direct UBMEM connectivity to every peer"`）；`deep_ep/comm/handle.py` 的 `allow_hybrid_mode` 被忽略、直接转调 physical 版。本机跨板无 UB（topo SYS）→ r9 在 `csrc/kernels/comm/hccl.hpp:90`（`num_layers > 1`）断言 |
+| ③ 8 卡跨双板（升级到最新 DeepEP-Ascend v1.1 + 最新 DeepInfer 68f0edbe 的分级通信） | **本机固件/HDK 不支持：缺 CLOS scale-up 层与 UB_RTP 跨域链路** | 最新 DeepEP-Ascend（`f5ea3045`，2026-11-27，经 US 新节点 SOCKS `127.0.0.1:1081` 4 秒克隆成功）已实现 scale-up/scale-out 两级通信（`csrc/kernels/comm/hcomm.hpp` 的 `scaleup / scaleup_mem / scaleout` 端点，`physical_domain_size = (num_scaleout_ranks, num_scaleup_ranks)`）；README 写明跨域需 `UB_RTP` 通道、验证平台是 **950DT + CANN 9.2.0 + “PoC HDK … not a publicly distributed release”**。其自动拓扑发现（`csrc/comm/topology.cpp:78-107`）调用 HCOMM `TopoAddrInfoGet`，硬性要求 `level_list` 中存在 `net_layer == 1` 且 `net_type == "CLOS"`（否则 `TORCH_CHECK(false, "the device reports no scale-up network layer 1")`），并要求同一 scale-up 域内各 rank 共享 `net_instance_id` 与 EID。**本机实测**（新增探针 `/home/mch/dev/deploy/scripts/ub950_probe_topoaddr.py`，经 CANN `libtopoaddr.so` 对 8 张物理卡调用 `TopoAddrInfoGetSize/TopoAddrInfoGet`，8/8 rc=0、各 606 B）：每张卡只上报 **1 层 `net_layer=0, net_type="TOPO_FILE_DESC"`**（3 个端口 EID `…dfdf0020/28/30`，`net_instance_id=C8A362D08789` 即主机 eth1 MAC），**没有任何卡的 JSON 含 `net_layer=1`/`CLOS` 层**。另：最新 DeepInfer 68f0edbe 的设备枚举不认本机板型 `0x1a`（§4.1-5），即便固件就绪也需 ~1 行 fallback 补丁 |
+
+**结论**：在“不允许 8 卡 PCIe 回退”的前提下，**这台 4P+4P 公开版 HDK 整机用当前可得的软件/固件栈跑不起整模型**——UB 只覆盖板内 4 卡（显存放不下整模型），跨板只有 SYS/PCIe；让 8 卡都用上 UB 所需的跨板 UB 互联（PoC HDK 的 CLOS/UB_RTP）在本机既无物理链路（topo 板间 SYS、四个 `enp*` 口 NO-CARRIER）也无固件上报。
+
+**解锁选项（需 owner 决策，按 ROI 排序）**：
+
+| 选项 | 内容 | 代价 / 风险 |
+|---|---|---|
+| D1（推荐先问） | 向华为/整机厂商索取**支持跨板 UB 互联（CLOS 层/UB_RTP）的 HDK 固件与连线方案**（即 DeepSeek README 所称 PoC HDK 配置）；到位后在**本机**升级到最新 DeepInfer `68f0edbe` + DeepEP-Ascend `v1.1`（含 DeepGEMM-Ascend 等子模块重建、板型 `0x1a` 枚举补丁、重编 C++ 扩展），按最新栈的验收跑原生 EP8 | 取决于厂商是否向非 PoC 客户提供；软件侧 0.5–1 天；无需换机 |
+| D2 | 换/增一台**单板 8 卡或 UB 全互联域**的 950PR/950DT 整机 | 硬件采购/调配周期；软件即插即用（最新栈 r13 式验证重跑一遍即可） |
+| D3（豁免才有意义） | 给“8 卡 PCIe 回退”过渡豁免：r13 已 `SMOKE_RESULT verdict=PASS ranks=8`，Arm A 已有 5pt 数据（N≤16 小幅收益、N=32 回退，需按 N 分档采纳），可继续完成 §5 的 P7/P8 | 无需新硬件/固件；但 owner 已明确不允许，默认不做 |
+| D4（不建议） | 在旧栈上自研/魔改 DeepEP-Ascend 的两级 EP 通信（板内 UB + 板间 SYS） | 属于通信库内核工程（非部署调优），周期以周计、正确性与性能风险高、且与上游分叉 |
+
+现状：远端 NPU 已清空（无余留进程）；旧检出上仍保留三项 ub950 修复与回退形态资产（可用但按指令挂起）。
+
 ### 4.3 一键资产与复现
 
 - 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics …`（本仓 `ascend/deploy/scripts/run-ub950.sh` 同步）；补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
@@ -126,8 +151,8 @@
 
 ## 5. ROI 排序的下一步与耗时
 
-1. **（在飞）P6 首版基线**：19:42:5x +08 以 `run-ub950.sh metrics --seqs 1,4,8,16,32 --mode-label graph_real --out_json /home/mch/dev/ub950-baseline-5pt.json` 启动（8 卡回退、batch 2048、eplb=0、out_tokens=16、repeats=3、len 32768；loadavg 2.74、nproc 256）；日志 `/home/mch/dev/ub950-baseline-20261209.log`。产出 `METRICS_RESULT` 与 5 点 json 后回填本节并作为后续消融的对照基线（同表同口径重跑）。
-2. **P7 消融（围绕本机硬件配置，一次只动一个变量、交替 A/B、取中位、记录 nproc/loadavg）**：
+1. **P6 首版基线（DONE；结果仅作 8 卡回退形态的参考，按 owner 指令挂起）**：19:44:33–19:47:12 +08，`METRICS_RESULT verdict=PASS mode=graph_real rows=5`（8 卡回退、batch 2048、eplb=0、out_tokens=16、repeats=3、len 32768；启动 loadavg 3.25 / nproc 256；json `$EV/ub950-baseline-5pt.json`，日志 `$EV/ub950-baseline-20261209.log`）。五点值（N=1/4/8/16/32）：Prefill 1919.57/2788.54/2471.50/2066.62/1810.75 tok/s/rank；Decode step 13.61/29.85/39.39/51.81/69.91 ms；Decode 73.47/133.99/203.09/308.82/457.75 tok/s/GPU；每用户 73.47/33.50/25.39/19.30/14.30 tok/s/user；TTFT_est 63.1/166.1/346.9/787.3/1748.8 ms。**Arm A**（追加 `HCCL_OP_EXPANSION_MODE=AIV`+`CUDAGRAPH_BATCH_SIZE_INTERVAL=1`，`mode=graph_aiv_g1`，`$EV/ub950-armA-aiv-g1-5pt.json`）配对 delta：N=1/4/8/16 的 Prefill +8.0%/+4.7%/+7.0%/+8.8%、decode step −3.3%/−2.3%/−2.1%/−2.0%、TTFT_est −6.5%/−4.1%/−6.1%/−7.7%；**N=32 的 decode step 由 69.9 ms 恶化到 236.0 ms（−237.6%，即 3.4× 慢）、Prefill −15.7%** → 不可整包采纳（若将来获豁免需按 N 分档或拆因子）。单因子消融链（仅 AIV / 仅 graph-int1 / 仅 batch 4096）在 Arm B 启动后即被叫停（`$EV` 外：`/home/mch/dev/ub950-ablation-chain-20261209.log` 仅有 `CHAIN_START 19:54:24` 与 `ArmB` 启动行），未产出可比数据。
+2. **P7 消融（PAUSED——等待 §4.4 的 D1–D4 决策；若获 D3 豁免再从以下清单续跑）**：
    - 并行/静态 EP：`DEEPINFER_PCIE_EP_STATIC_CAP_MODE=stat`（现基线）对照 `legacy(C=n)` 档、`DEEPINFER_PCIE_EP_STATIC_NOZERO`、`LEAN_CAST`；
    - 通信与图：`HCCL_OP_EXPANSION_MODE=AIV`、`CUDAGRAPH_BATCH_SIZE_INTERVAL=1`（旧机 v13.5 的两大来源，在本机 8 卡回退 + 板内 UB 下复验）；
    - 批处理：`max_num_batched_tokens` 档（512 / 2048 / 更宽）、decode 并发档与拐点；
