@@ -37,8 +37,8 @@
 | 阶段 | 内容 | 写集 | 状态（2026-12-08） |
 |---|---|---|---|
 | P-M | 只读盘点：集群现状、权重路径、hydrator、遗留对象、文档链 | 无（只读） | DONE（见 §4） |
-| P-A | 统一仓内容落盘与本地提交：`ascend/` 历史合并、`k8s/**`、README、本计划、页面源、状态件 | `/data/dev/deepseek_infer` | DONE（本地 `main`；待 P-B 推送） |
-| P-B | 推送 `deepseek_infer` | GitLab `mch/deepseek_infer` | **BLOCKED**：机器身份 `infra` 无写权限（ls-remote 可读，push main/新分支均被拒；22:07 复测同）；待 owner 给 `infra` 加 Developer/Maintainer |
+| P-A | 统一仓内容落盘与本地提交：`ascend/` 历史合并、`k8s/**`、README、本计划、页面源、状态件 | `/data/dev/deepseek_infer` | DONE（`main` 已推送并在 2026-12-09 复核远端 SHA） |
+| P-B | 推送 `deepseek_infer` | GitLab `mch/deepseek_infer` | **DONE（2026-12-09 10:19）**：按《GitLab 代码托管 · 用户手册》自助把 `infra` 加为 Maintainer(40)，非强制推 `main:main` `ac9e019..d5c4f4f`，HTTPS/SSH 双通道 `ls-remote` 回读一致（§5.3） |
 | P-C | 文档页：源与生成 → `mch/web` upstream 镜像登记 → `module_release` 发布 → 首页 compose → 镜像 sync → 门 → 回读 | `mch/web` + infra opensource-deploy 共享工作树 + deepseek_infer `site/` | DONE（v1 上线 22:03；v2 更正 22:11；回读/门 PASS）；最终态 v3 回填见 P-F |
 | P-D | 权重冷备回迁（SOP 执行器 `restore-all.py`，内网回写） | `/3fs/research3fs/data/deepseek-v41-flash-serving/weights` | **DONE**（21:52:05–22:52:19，`verdict=PASS rc=0`，510,313,376,139 B；SOP verify PASS；hydrator 回拉因 v3 strict 路径策略不兼容 uid 1002 属主而失败，已留痕） |
 | P-E | 清理 10 月遗留 PodGroup/ConfigMap → S1 prepare/assets/owner 审批/apply → 启动观察 → HTTP 双采 + 稳定窗口 | `vllm-v41-serving` | **DONE**：退役 22:52:53；窗口 22:55:20；apply 22:55:55 `CREATED_NOT_ACCEPTED`；READY 23:05:43；HTTP #1 23:06:26；#2 **`RESIDENT_ACCEPTED_HA_UNMET`** 23:17:48（间隔 681.74 s）；HA UNMET 为固有边界 |
@@ -68,7 +68,8 @@
 
 - `git ls-remote`（身份 `infra`）：`deepseek_infer`=`ac9e019`、`deepseek_v41f_ascend`=`f79c522`、均可读。
 - `git push --dry-run`（身份 `infra`，经 `id_ed25519_gitlab`）：`deepseek_infer` main/新分支均 `Could not read from remote repository`；`deepseek_v41f_ascend` 同样被拒；`mch/web` 通过（有写权限）。
-- 结论：推送统一仓前需 owner 给 GitLab 用户 `infra` 授予 `mch/deepseek_infer` 写权限（Developer 可推分支；若 `main` 受保护需 Maintainer），或提供其它可用身份。
+- 结论（2026-12-08 当刻）：推送统一仓前需 owner 给 GitLab 用户 `infra` 授予 `mch/deepseek_infer` 写权限（Developer 可推分支；若 `main` 受保护需 Maintainer），或提供其它可用身份。
+- **已解决（2026-12-09）**：按《GitLab 代码托管 · 用户手册》自助把 `infra` 加为 Maintainer(40)，非强制推送 `ac9e019..d5c4f4f`，HTTPS/SSH 双通道 `ls-remote` 回读一致；全过程见 §5.3。
 
 ### 4.4 部署终态（2026-12-08 23:25 +08 现读；逐条判定行见 §5.1、机读件见 `k8s/status/status-20261208.json`）
 
@@ -93,7 +94,7 @@
    - 21:51:52 改用 SOP 执行器 `restore-all.py`（`ops/3fs-storage/frozen-full-backup-20261014/SOP-ZFS-TO-3FS-RESTORE.md` 规定的恢复执行器；preflight PASS：`snapshot_present=true, target_is_hf3fs=true, write_probe=OK, free_bytes=44,630,471,081,984`）；dry-run PASS（total 510,313,511,346 B）。
    - 21:52:05 经 coldlake01 root 以 transient systemd 单元 `v41f-restore-single-20261208.service` 启动正式恢复（`--only data/deepseek-v41-flash-serving --ack RESTORE_3FS_FROM_ZFS`）。这是 SOP 规定路径，产物属主/元数据与历史一致（rsync 保留 uid 1002 与 mtime_ns），未绕过任何配置或审批门。
 2. **P-E 遗留对象清理 —— 已经 owner 明确授权并于 22:52:53 执行**（`LEFTOVER_RETIRE verdict=PASS retired=2`，见 §5.1）。范围仅 PodGroup `v41f-flash-serving` 与 immutable ConfigMap `v41f-repair-python-launcher`（10 月一次未完成 apply 的残留，无 ownerRefs/receipt；S1 apply 门要求二者不存在）。执行前先落 live JSON+哈希备份，按 UID/resourceVersion 前置删除并验 NotFound；不动 Service/PV/PVC/ConfigMap `v41f-entrypoint`。回滚点 = 备份 JSON（内容可逐字重建，但新对象 UID 不可恢复）。
-3. **P-B 推送权限 —— 仍需 owner 处理**：给 GitLab 用户 `infra` 加 `mch/deepseek_infer` 写权限（Developer 可推分支；若 `main` 受保护需 Maintainer），或指定其它可用身份/凭据路径。本仓本地提交已就绪，权限到位即可 push。
+3. **P-B 推送权限 —— 已自助办结（2026-12-09）**：用户当日指示「之后 GitLab 权限统一参考《GitLab 代码托管 · 用户手册》」；按手册「Agent 自动化」章的自助流程加成员并推送，全过程与 BEFORE→ACTION→AFTER 读回见 §5.3。
 
 ### 5.1 生产动作台账（按时间）
 
@@ -141,6 +142,18 @@
 
 > 页面当前状态（终态）为「已上线 · 单组非 HA（性能未测）」，module `2026-12-08.3`，首页原生版本 v13。公开页：<https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/>。
 
+### 5.3 GitLab 权限与推送台账（2026-12-09；依据：用户令「之后 GitLab 权限统一参考《GitLab 代码托管 · 用户手册》」+ 手册「Agent 自动化」章）
+
+手册：<https://docs.ai4everyone.top/projects/infra/files/docs/external/gitlab-user-guide.html>（本机源文件 `/data/dev/web/docs/external/gitlab-user-guide.html`）。硬约束：Token 只按路径引用、不进 argv/env/URL/日志/仓库；API 用 `--header @<0600 header 文件>`；非强制单分支推送；保留远端历史；推后 `ls-remote` 独立回读；用完删除临时 askpass。
+
+| 时刻 (+08) | 动作 | 结果 / 判定行 | 证据 |
+|---|---|---|---|
+| 10:18:21 | 只读现状（API） | `self: mch id=4 admin=True`；`project: {id: 222, path_with_namespace: mch/deepseek_infer, default_branch: main, visibility: public}`；`infra_user: [(3,'infra','active')]`；deepseek_infer 成员 **BEFORE** `[('mch',50)]`；`mch/web` 参照 `[('mch',50),('infra',40)]`；`main` 保护规则 push/merge = `Maintainers` | `/hf3fs-jd/data/tmp/deepseek-infer-20261208/gitlab-perm-before.txt` |
+| 10:18:32 | 自助加成员：`POST /projects/222/members user_id=3&access_level=40` | **ACTION** `{id:3, username:'infra', name:'infra 服务账号', access_level:40, state:'active'}`；**AFTER** members `[('mch',50),('infra',40)]`；AFTER member `{username:'infra', access_level:40, state:'active'}`（脚本末尾附加的 permissions 打印因空字段 `AttributeError`，不影响上述两条权威回读） | `gitlab-perm-action.txt` |
+| 10:18:51 | 推前读远端 + 祖先检查 | `local_main=d5c4f4f579…`；`remote_main_before=ac9e019…`；`remote_main_is_ancestor(PASS)` | `push2-before.txt` |
+| 10:19:05 | 非强制单分支推送（HTTPS + askpass；root；askpass 在 `/dev/shm` 0700、token 由 askpass 从 0600 文件读取；`-c safe.directory=/data/dev/deepseek_infer`） | `To https://gitlab.ai4everyone.top/mch/deepseek_infer.git  ac9e019..d5c4f4f  main -> main`；`remote_after_https = remote_after_ssh = local_head = d5c4f4f5794fbfcf05fd562b764682dd5ec8cb34`；`askpass_removed=PASS` | `push2-result.txt` |
+| 同日 | 规则落盘 | `~/.config/opencode/AGENTS.md` §3「工具」增「GitLab 权限与推送统一按《GitLab 代码托管 · 用户手册》」条；本仓 README「来源、推送与权限」同步 | 两份文件现读 |
+
 ## 6. ROI 排序的下一步
 
 1. 拿到 1/2/3 答复后：P-D 先起（墙钟最长）→ P-E 全门 → P-F 回填发布。
@@ -151,3 +164,4 @@
 - 2026-12-08 14:30 起只读盘点；16:25 前后完成 P-M；期间服务两次重启造成约 5h 等待；21:35 续作。
 - 终态时间线（+08）：21:46:50 hydrator 入队（失败留痕）→ 21:52:05 SOP 回迁启动 → 22:52:19 回迁完成 → 22:52:53 遗留退役 → 22:55:20 GPU 窗口 → 22:55:55 apply → 23:05:43 READY → 23:17:48 验收通过 → 23:18 证据汇总 → 23:23:16 全量 sha256 PASS → 23:24 页面 v3 上线并同步三处镜像。
 - 回迁 + 校验 + 部署 + 验收合计约 1h39m（21:46:50–23:25:14），最长单项是冷备回迁 1h00m14s；模型加载 9m38s；稳定窗口 11m22s。
+- 2026-12-09 10:18:21–10:19:05（+08）：按手册自助加成员（`infra`=Maintainer 40）+ 首推 + HTTPS/SSH 双通道回读；本地规则文件与文档同步后再推一笔。

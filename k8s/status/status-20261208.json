@@ -102,8 +102,12 @@
  "deployment_repo": {
   "path": "/data/dev/deepseek_infer",
   "branch": "main",
-  "remote": "ssh://git@gitlab.ai4everyone.top:13002/mch/deepseek_infer.git",
-  "push": "BLOCKED: GitLab user infra has read-only access (git push --dry-run denied for main and new branches; rechecked 22:07 +08). Grant infra Developer/Maintainer on mch/deepseek_infer, then: sudo -n -u infra env GIT_SSH_COMMAND=\"ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes\" git -C /data/dev/deepseek_infer push origin main"
+  "remote": "ssh://git@gitlab.ai4everyone.top:13002/mch/deepseek_infer.git (project id 222; main is a protected branch: push/merge Maintainers only)",
+  "addendum_at": "2026-12-09T10:19:05+08:00",
+  "permission_policy": "GitLab permissions and pushes follow the GitLab user guide https://docs.ai4everyone.top/projects/infra/files/docs/external/gitlab-user-guide.html (local source /data/dev/web/docs/external/gitlab-user-guide.html), per user instruction 2026-12-09",
+  "access_ledger_20261209": "BEFORE 10:18:21+08 members=[mch(50)] -> ACTION 10:18:32+08 POST /projects/222/members user_id=3&access_level=40 -> AFTER [mch(50), infra(40)], infra(3) state=active; role 40 equals infra's existing role on mch/web",
+  "push": "DONE 2026-12-09T10:19:05+08:00: ac9e019..d5c4f4f main -> main (non-force, single-branch refspec; remote head confirmed as an ancestor first); ls-remote read-back via HTTPS and via SSH both = d5c4f4f5794fbfcf05fd562b764682dd5ec8cb34; temporary /dev/shm askpass removed",
+  "earlier_blocker": "2026-12-08 22:07+08 pushes were denied because GitLab user infra had no membership on the repo; resolved 2026-12-09 through the guide's self-service API flow"
  },
  "rollback": {
   "stop_service": "kubectl -n vllm-v41-serving delete leaderworkerset v41f-flash-serving ; kubectl -n vllm-v41-serving delete podgroup v41f-flash-serving ; kubectl -n vllm-v41-serving delete configmap v41f-repair-python-launcher (delete the whole group, never individual pods). S1 controlled path: serving_repair.py revert with an action=revert approval bound to plan ac7d3a48..., then verify-revert. Deleted object UIDs cannot be restored.",

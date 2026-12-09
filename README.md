@@ -43,9 +43,12 @@ site/          《LLM部署》《deepseek》《deepseek flash》三页的生成�
 
 ## 来源、推送与权限
 
-- 本仓 `main` 的本地历史：`ac9e019`（GitLab 初始化）→ merge `f79c522`（`mch/deepseek_v41f_ascend`，置于 `ascend/`）→ K8s 部署包、文档与页面源的后续提交。
-- 推送身份：机器账号 `infra`（GitLab 用户 `infra`）当前对 `mch/deepseek_infer` 只有读权限，`git push --dry-run`（main 与新分支）均被拒；**给 `infra` 加本仓 Developer/Maintainer 权限后**执行：
-  `sudo -n -u infra env GIT_SSH_COMMAND="ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes" git -C /data/dev/deepseek_infer push origin main`
+- 本仓 `main` 的本地历史：`ac9e019`（GitLab 初始化）→ merge `f79c522`（`mch/deepseek_v41f_ascend`，置于 `ascend/`）→ K8s 部署包、部署与验收、文档与页面源的后续提交。
+- **GitLab 权限与推送统一遵循《GitLab 代码托管 · 用户手册》**：<https://docs.ai4everyone.top/projects/infra/files/docs/external/gitlab-user-guide.html>（本机源文件 `/data/dev/web/docs/external/gitlab-user-guide.html`；2026-12-09 用户令）。执行细节见其「Agent 自动化：mch2 的 GitLab Token（Git 传输 + 权限管理）与标准链路」章：
+  - Token 只按路径引用（`/home/mch2/.passwd_gitlab_token`，0600；不进 argv / env / URL / 日志 / 仓库）；API 走 `--header @<0600 header 文件>`；Git 传输走 HTTPS + askpass（root，`/dev/shm` 0700，用完即删）。
+  - 权限自助并留读回：2026-12-09 10:18:32 +08，`mch/deepseek_infer`（project id 222）成员 BEFORE `[mch(50)]` → `POST /projects/222/members user_id=3&access_level=40` → AFTER `[mch(50), infra(40)]`（与 `mch/web` 对 `infra` 的既有角色一致；`main` 是受保护分支，仅 Maintainers 可推可合）。
+  - 推送纪律：非强制、单分支 refspec；推前确认远端历史是本地祖先；推后 `ls-remote` 独立回读（HTTPS 与 SSH 两通道）。禁止 force / mirror / 推全部 refs。
+  - 2026-12-09 10:19:05 +08 首推：`ac9e019..d5c4f4f main -> main`，回读 `d5c4f4f5794fbfcf05fd562b764682dd5ec8cb34`（HTTPS 与 SSH 一致）。
 - 模型权重（约 510 GB）与镜像层不进 Git；凭据、kubeconfig、token 不进 Git。
 
 ## 边界
