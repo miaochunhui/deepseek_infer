@@ -1,8 +1,9 @@
 # site/ — 《LLM部署》《deepseek》《deepseek flash》三页的生成器与机读数据
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络）。
-- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 现读判定块（`k8s_status_html`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与判定行、SOP 路径）、`module_version`。静态叙述（形态、口径、历史、坑、边界）写在生成器里。
-- `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**，改 `page-data.json` / `gen_pages.py` 后重生成。
+- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 线现状块（`k8s_status`）、历程（`milestones`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与检查计数、SOP 路径）、`module_version`。静态叙述（形态、口径、边界）写在生成器里。
+- `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**，改 `page-data.json` / `gen_pages.py` 后重生成并跑脱敏门。
+- `check_page_sanitized.py`：**脱敏门**（2026-12-09 owner「页面内容必须脱敏，并且需要精简」起）。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`，禁止出现：任何 IPv4、集群/节点/站点名、内部绝对路径、隧道/边缘/证书设施术语、集群对象与调度器名、工单式判定码、镜像摘要与运行时开关名、16 位以上哈希/UID 片段。页面只给对外摘要（模型、硬件规模、并行形态、对外入口与限电参数、口径与边界）；逐条判定行与运行细节留在 `docs/`、`k8s/`、`openrouter/`。
 - `portal-module/module.json`：给 opensource 站点生产者 `module_release.py` 用的模块描述（页面清单 + 首页卡片 fragment）。
 
 ## 生成
@@ -10,10 +11,16 @@
 ```bash
 cd /data/dev/deepseek_infer
 python3 -B site/gen_pages.py --data site/page-data.json --out site/out --module-dir site/portal-module
-# 判据行：SITE_GEN verdict=PASS pages=3 bytes=<N> edited_at=2026-12-08 out=site/out
+# 判据行：SITE_GEN verdict=PASS pages=3 bytes=<N> edited_at=2026-12-09 out=site/out
 #         SITE_PAGE path=llm/index.html sha256=<16> bytes=…
 #         SITE_PAGE path=llm/deepseek/index.html sha256=…
 #         SITE_PAGE path=llm/deepseek/deepseek-flash/index.html sha256=…
+
+# ② 脱敏门（必须 findings=0 才允许发布）
+python3 -B site/check_page_sanitized.py
+# 判据行：PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0
+# 自检（阴性反证，脏样本必须被抓到）：python3 -B site/check_page_sanitized.py --selftest
+#         → PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0 missing=-
 ```
 
 公开 URL：
@@ -35,7 +42,7 @@ python3 -B site/gen_pages.py --data site/page-data.json --out site/out --module-
 
 ## 更新（例如部署验收收口后把状态从“部署中”改为“已上线”）
 
-1. 改 `site/page-data.json`（`captured_at` / `edited_at` / `card.*` / `k8s_status_html`，`module_version` 递增），重生成。
+1. 改 `site/page-data.json`（`captured_at` / `edited_at` / `card.*` / `k8s_status` / `milestones` / `openrouter`，`module_version` 递增），重生成，跑脱敏门（`findings=0`）。
 2. `module_release.py … --i-confirm` 重发（页面同 path、新字节；fragment 更新），`compose-index --i-confirm --project _shared`（cron 也会在 10 分钟内自动收敛）。
 3. `mch/web`：`sync_upstream_pages.py --write --only index.html --only llm/index.html --only llm/deepseek/index.html --only llm/deepseek/deepseek-flash/index.html`（逐页登记 v2），跑门，提交 push。
 

@@ -2,7 +2,7 @@
  "schema": 1,
  "id": "deepseek-flash",
  "owner": "deepseek-infer",
- "version": "2026-12-09.1",
+ "version": "2026-12-09.2",
  "pages": [
   {
    "path": "llm/index.html",
@@ -19,8 +19,8 @@
  ],
  "registry": {
   "name": "DeepSeek Flash 推理部署",
-  "subtitle": "DeepSeek-V4.1-Flash-1017 的昇腾 950PR EP7 回退推理与 h3c K8s GPU 池（4 Pod × 6 卡）受控部署。",
-  "summary": "DeepSeek 推理部署统一收口页：昇腾 950PR 已验证的 EP7 回退推理（graph-safe，v13.8）与 h3c K8s GPU 池上的 SGLang 4 Pod × 6 卡 TP24/EP24 部署；逐条判定行、踩过的坑、运行手册与复现入口都在 mch/deepseek_infer。",
+  "subtitle": "DeepSeek-V4.1-Flash-1017 的昇腾 950PR EP7 回退推理与 K8s GPU 池（4 节点 × 6 卡）线上服务。",
+  "summary": "DeepSeek 推理部署统一收口页：昇腾 950PR 已验证的 EP7 回退推理（graph-safe，v13.8）与 K8s GPU 池上的 SGLang 4 节点 × 6 卡 TP24/EP24 线上服务，并提供面向 OpenRouter 的严格限电公网 API 入口；复现入口与 SOP 都在 mch/deepseek_infer。",
   "tags": [
    "DeepSeek",
    "DeepSeek-V4.1-Flash",
@@ -32,10 +32,10 @@
    "TP24"
   ],
   "group": "llm-deepseek",
-  "tagline": "昇腾 EP7 实测 + h3c K8s 4×6 卡部署",
+  "tagline": "昇腾 EP7 实测 + K8s GPU 池 4×6 卡线上服务",
   "highlights": [
    "昇腾 EP7：174.8 tok/s/GPU（N=16）",
-   "h3c K8s：4×6 卡 TP24 已上线（单组非 HA）",
+   "K8s GPU 池：4×6 卡 TP24 已上线（单组非 HA）",
    "部署件统一收口 deepseek_infer"
   ],
   "status": {
