@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM部署 · ai4everyone 公开页</title>
-<meta name="description" content="ai4everyone 的大语言模型推理部署公开页区：部署形态、已测数据与边界。">
+<meta name="description" content="ai4everyone 的大语言模型推理部署公开页区：部署形态、整体方案与边界。">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
@@ -43,19 +43,19 @@ ul,ol{padding-left:22px}
 <nav class="crumbs"><a href="../index.html">开源项目</a> / LLM部署</nav>
 
 <h1>LLM部署</h1>
-<p class="lead">大语言模型推理部署公开页区：按模型收口部署形态、已测数据与边界；页面只给对外摘要，逐条判定行与运行细节在部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
+<p class="lead">大语言模型推理部署公开页区：按模型收口部署形态、整体方案与边界；页面只给对外摘要，逐条判定行与运行细节在部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
 
 <h2>栏目</h2>
 <div class="card">
 <h3><a href="deepseek/index.html">deepseek</a> · DeepSeek 推理部署</h3>
-<p>DeepSeek-V4.1-Flash-1017（deepseek flash）在两条平台线上的部署：昇腾 950PR（7 卡 EP7 回退推理，已验证）与 K8s GPU 池（SGLang，4 节点 × 6 卡形态；2026-12-09 起提供面向 OpenRouter 的公网 API 入口）。</p>
-<p><span class="tag">昇腾 950PR</span><span class="tag">K8s</span><span class="tag">SGLang</span><span class="tag">EP7 / TP24</span><span class="tag">DeepSeek-V4.1-Flash-1017</span></p>
+<p>DeepSeek-V4.1-Flash-1017（deepseek flash）的部署整体方案，分四部分：K8s RTX PRO 4500 部署（已上线）、昇腾 950PR 部署（已验证基线）、带 NVLink 的 B300 部署（规划中）、OpenRouter 卖 token（入口已做通，限电运行）。</p>
+<p><span class="tag">RTX PRO 4500 × 24 卡</span><span class="tag">昇腾 950PR · EP7</span><span class="tag">B300 · NVLink（规划）</span><span class="tag">OpenRouter</span><span class="tag">DeepSeek-V4.1-Flash-1017</span></p>
 <p><a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
 </div>
 
 <h2>收录与口径</h2>
 <ul>
-<li><b>一条线一张状态卡</b>：硬件与并行形态 / 当前状态 / 详情入口；未上线或受阻如实标注。</li>
+<li><b>一条线一张状态卡</b>：硬件与并行形态 / 当前状态 / 详情入口；已上线、已验证、规划中如实标注，规划项不给实测数字。</li>
 <li><b>数字带口径</b>：吞吐标并发与聚合范围，区分「实测」「现读」「推算」；历史绿灯不当作当前状态复用。</li>
 <li><b>页面只给摘要</b>：部署清单、执行器、运行手册与逐条判定行在部署仓；权重与凭据不进 Git，页面不写内部地址、主机名与路径。</li>
 </ul>
