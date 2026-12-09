@@ -315,4 +315,38 @@
 - **遗留与注意**：
   - 本次范围 = 公开页三页 + 首页卡片（registry fragment）+ 首页分组描述。`mch/deepseek_infer` 仓内文档（本 PLAN、SOP、`k8s/**`、`openrouter/**`）按设计保留内部细节作为部署件与判定行载体，页面 §4/§6 有指向仓的链接；若 owner 要求仓库也脱敏，属另一动作，另行指示。
   - `OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL`（昇腾版本页）与 §9.3 表 9-3 同状态：他席 / 他线事项，未处置。
-  - v4 性能草稿 WIP 仍原样留在主工作树（§9.5 不变）；其 `module_version 2026-12-09.1` 与已发布的 `.1`、`.2` 均撞号，日后合并须再递增（→ `.3`）且仍不得带性能数字直到解冻。
+  - v4 性能草稿 WIP 仍原样留在主工作树（§9.5 不变）；其 `module_version 2026-12-09.1` 与已发布的 `.1`、`.2` 均撞号，日后合并须再递增（原拟 `.3`，已被 §9.8 的整体方案页占用 → 实际须到 `.4` 或更高）且仍不得带性能数字直到解冻。
+
+## 9.8 公开页改为「整体方案」四部分 + B300 规划入页（2026-12-09 13:4x–13:5x +08；module 2026-12-09.3）
+
+- **owner 指令原文**：「接下来考虑在带nvlink的B300上部署，你在https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/index.html上写整体方案，网页内容应该分以下几个部分：1. k8s rtx pro 4500部署 2. 昇腾 950PR部署 3. B300部署 4. OpenRouter卖token」。
+- **做法**：`page_flash()` 重排为 导语 + KPI + 表 1 总览 → §1 ① → §2 ② → §3 ③ → §4 ④ → §5 口径与边界 → §6 复现入口；表号按页面出现顺序重排（表 1 总览、表 2 ① 形态、表 3 ② 指标、表 4 ③ 规划基线与 ① 对照、表 5 ④ 入口与限电参数）。栏目两页（llm / deepseek）同步改述，deepseek 栏目表新增第三行（③ B300 规划中）。「脱敏 + 精简」政策延续（§9.7）：新增文字落盘前逐条对照脱敏门 53 类规则，门 findings=0；页面合计 25376 → 32733 B（+29%，仍比 §9.7 脱敏前的 41208 B 小 21%）。
+- **只读调查结论（供 ③ 的事实边界）**：现网 K8s 池 4 个节点的 GPU 全部是 RTX PRO 4500；infra 仓 `/data/dev/infra/docs`、`ops` 与记忆库检索**没有任何 B300 到货、位置或配置记录**（字面命中均为哈希 / UUID 噪声）；与 B300 真正相关的既有记录两处，且都已在公开面：① infra 公开子系统页 `docs/external/subsystems/deepseek-v41-flash.html`（最后修改 2026-10-05）记载「SGLang V4.1 cookbook 的 supportedHardware 是 [h200, b200, b300, gb300, mi350x]，不含 SM120（RTX PRO 4500，compute 12.0）」；② 公开《model 深度调研》页的引擎硬件矩阵（SGLang 覆盖 NVIDIA B200/B300/GB200/GB300）。
+
+表 9-7：③ B300 入页的表述分类（口径：只入「公开规格 / 既有公开记录 / 算术」三类；页面状态标「规划中 · 未实施」）
+
+| 页面表述 | 类别 | 依据 | 边界（页面已写明的） |
+|---|---|---|---|
+| 单卡 288 GB HBM3e；卡间 NVLink 全互联；「单机 8 卡」为规划基线 | 公开规格 + 我方规划假设 | NVIDIA 公开资料；规划基线是假设 | 到货形态不同（如整机柜形态）则表 4 与供电一行按到货重算；已列入未决项 |
+| 8 卡共约 2.3 TB；权重约 59 GiB/卡、占单卡显存约 21% | 算术 | 288 GB × 8；475.24 GiB ÷ 8 = 59.4 GiB；59.4 ÷ 288 ≈ 21% | 非实测；页面明写「除公开规格与算术外没有任何 B300 实测」 |
+| 引擎受支持硬件列表含 B200 / B300 / GB300、不含 RTX PRO 4500（compute 12.0）；① 线靠少量运行时适配补丁跑通 | 既有公开记录 | 上列公开子系统页（2026-10-05 记录的 cookbook 清单） | 页面注明「2026-10-05 记录的清单，上线前按届时版本复核」；「预计不需要本线的适配补丁——到货后验证」是假设不是结论 |
+| 供电与冷却是前置硬门：千瓦级/卡 → 整机十千瓦量级 | 公开量级 | B300 系千瓦级功耗的公开认知 | 页面刻意不写配置数字；按机房实测核算 |
+| 性能测试另行解冻、不与 ① 线数字混比；对外入口复用、限电参数按 B300 实测与供电预算另定 | 本线既有约束（§8、§9.1、SOP） | 冻结令与 SOP | 页面写明性能测试仍在冻结 |
+
+表 9-8：整体方案页的提交 / 发布台账（判定行为命令原始输出；`$D`、`$E` 同 §9.6 / §9.3）
+
+| 时刻 (+08) | 写集 | 动作 / 结果 | 判定行（实测） | 证据 |
+|---|---|---|---|---|
+| 13:4x | 本仓 `site/` | 重写 `page_flash()`（四部分）+ `page_llm()/page_deepseek()` 改述 + `page-data.json` 增 `b300` 块（状态标签 / 规划基线 / 公开规格与派生算术 / 引擎支持依据 / 未决项）、`milestones` 末条改述、`module_version 2026-12-09.3`；`site/README.md` 同步 | `PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0`；`SITE_GEN verdict=PASS pages=3 bytes=32733 edited_at=2026-12-09 out=site/out`（llm/index.html `d927312fba2025ce`/4639 B、llm/deepseek/index.html `889855499dd59b6f`/6787 B、flash `aa83d703d2e2518f`/21307 B）；`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；registry `repo-fragment.json` 零 diff、`module.json` 仅版本号变化 | `site/out/MANIFEST.json`、`site/README.md` |
+| 13:49:01–13:49:05 | `deepseek_infer`（工作树 `/data/dev/wt-dsi-openrouter-20261209`） | 提交 `559b33e`（8 文件 +259/−151）+ 手册法推送 | `00d2ec8..559b33e  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=559b33e39584f537f494bf8345c938a41efc91d1 match=PASS`；`remote_before_was=00d2ec855b11`；askpass clean | `$D/push5-evidence.txt` |
+| 13:49:20–13:49:46 | 双 edge + infra 生产者 | `module_release --dry-run` → `--i-confirm --evidence $E/module-release-2026-12-09.3.json`；生产者台账副本与新 fragment `cmp → YES`（registry 未变，**本轮 infra 仓零提交**）；`compose-index --check-only` → `--i-confirm` | `MODULE_RELEASE verdict=PASS dry_run=1 module=deepseek-flash pages=3`；`MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=0821daad1df80bf0 registry_unchanged=0`；`OPENSOURCE_INDEX_PV verdict=PASS version=v15 date=2026-12-09 entries=15 core=80131c90f859 prev_core=80131c90f859 bumped=0 cards=30`（首页卡片未变）；`OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=1f4e69097040809e`；生产者工作树 `git status --porcelain` 为空 | `$E/module-release-2026-12-09.3.dryrun.json`、`$E/module-release-2026-12-09.3.json`、`$E/compose-run-2026-12-09-v4.log` |
+| 13:50:00 | 公开页（匿名，hadoop6） | 回读三页 + 首页；**对下载的线上字节重跑脱敏门**；结构标记逐一在页 | 三页 `repo_match=PASS`（`d927312fba2025ce`/4639、`889855499dd59b6f`/6787、`aa83d703d2e2518f`/21307）；`PAGE_SANITIZED verdict=PASS files=3 findings=0 rules_fired=0`；四个部分标题各 ×1：「1. K8s RTX PRO 4500 部署」「2. 昇腾 950PR 部署」「3. B300 部署（带 NVLink；规划中，未实施）」「4. OpenRouter 卖 token」；「规划中 · 未实施」×2；首页 `sha256=1f4e69097040809e…`（40696 B）`h3c=0 ipv4=0`、徽标未变 | `$D/live-site-v3-20261209/`、`$D/live-final2-home.html` |
+| 13:50:18–13:50:21 | `mch/web`（新工作树 `/data/dev/wt-dsflash-web-b300plan-20261209`，分支 `docs/deepseek-flash-overall-plan-20261209`，基于 `origin/main 09f72372`） | `sync_upstream_pages.py --check` → `--write`（四页） | check `OPENSOURCE_SYNC verdict=CHECK_NEEDED upstream=77 checked=4 unchanged=0 changed=4 recorded=0 … mode=check`；write `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=0 changed=4 recorded=4 repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0`；登记 `index v13→v14`（`native_version=v15`）、`llm/index v4→v5`、`llm/deepseek v5→v6`、`flash v5→v6`；镜像四页 `h3c=0`、flash `ipv4=0`、「整体方案」×3 | `$D/mweb3-sync-check.log`、`$D/mweb3-sync-write.log` |
+| 13:51:4x | `mch/web` | 三连门 | `PAGE_VERSIONS verdict=PASS pages=58 ok=58 problems=0 mode=check`；`PAGE_VERSION_INJECT verdict=PASS pages=103 ok=26 needs=0 bad=0 mode=check site=opensource upstream=77`；`OPENSOURCE_PAGES verdict=PASS pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 live_checked=26 drift=0 upstream_drift=7 problems=0 mode=check` | 会话记录 |
+| 13:51:58–13:52:12 | `mch/web` | pathspec 提交 `c217e245`（5 文件：版本登记 + 四个镜像页；作者 infra） | `WEB_PRECOMMIT verdict=PASS checks=11 staged=5 advisory=0`；提交后 0 dirty | `$D/mweb3-commit.log` |
+| 13:52:13–13:52:19 | `mch/web` | 手册法推送 main | `09f72372..c217e245  HEAD -> main`、`push_rc=0`；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=c217e24500cf70279fd7f5dd5faf2eb84aba80dd match=PASS`；`remote_before_was=09f7237274a4`；askpass clean | `$D/push-mweb3-evidence.txt` |
+| （本笔） | `deepseek_infer` | 次笔只回填本节（§9.8）；手册法推送；原始输出见 `$D/push6-evidence.txt`（本笔不自抄自身 sha；回读等式：`remote_after_ssh == remote_after_https == local_head`，`remote_main_before == 559b33e39584f537f494bf8345c938a41efc91d1`） | 同左 | `$D/push6-evidence.txt` |
+
+- **首轮失败 / 异常留痕**：本节零首轮失败——沿用 §9.7 已验证的发布链；新文字在落盘前逐条对照脱敏门规则预检，门 `findings=0`。沿用项不变：`OPENSOURCE_PAGES … upstream_drift=7`、cron `OPENSOURCE_WATCH verdict=FAIL`（昇腾版本页）为他线事项，未处置（§9.3 表 9-3）。
+- **版本号顺延提示**：`.3` 已被本节占用 → 主工作树里的 v4 性能草稿 WIP（`module_version` 仍为 `2026-12-09.1`）日后合并时须递增到 `2026-12-09.4` 或更高，且性能数字解冻前不得带入（§9.5、§9.7 的提示顺延一条）。
+- **③ 的后续动作（全部待 owner 输入）**：到货形态与时间、机房供电 / 散热窗口 → 到货后按页面 §3 的 7 步门序执行（前置门 → 上机门 → 接口与稳定窗口验收 → 功能边界逐项声明 → 性能测试另行解冻 → 接入售卖 → 回滚），每步判定行回填本 PLAN 新节；引擎版本按届时 SGLang 面向 B300 的发布复核（页面所引 cookbook 清单为 2026-10-05 的记录）。本线在 B300 通过全部门之前保持线上不变、性能测试冻结不变（§8 ①②）。
