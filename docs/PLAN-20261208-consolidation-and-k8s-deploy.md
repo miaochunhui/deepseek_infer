@@ -210,7 +210,37 @@
 
 ### 9.3 提交、发布与台账（本路径的三处写集）
 
-（发布完成后于次笔提交回填：`deepseek_infer` 推送回读、`module_release` / `compose-index` 判定行、`mch/web` 同步与 infra 生产者分支台账。）
+表 9-2：提交、发布与台账（口径：命令原始输出与匿名回读；证据 `$O`/`$R` 同表 9-1；`$E` = `/hf3fs-jd/data/tmp/opensource-20261103/evidence/deepseek-flash-20261209`（infra））
+
+| 时刻 (+08) | 写集 | 动作 / 结果 | 判定行（实测） | 证据 |
+|---|---|---|---|---|
+| 11:56:30–11:56:35 | `deepseek_infer`（工作树 `/data/dev/wt-dsi-openrouter-20261209`，分支 `docs/openrouter-provider-sop-20261209`） | **首笔提交 `d27fd42`**（21 文件 +1314/−21：SOP、`openrouter/`、`k8s/tools/llm_gateway.py`、页面源与生成物、PLAN §8+§9、根 README 与 `site/README.md`）；HTTPS + askpass(root) 非强制单 refspec `HEAD:refs/heads/main` | `PUSH_BEFORE local=d27fd4285487… remote_main_before=38299ce8618…`；`remote_main_is_ancestor(PASS)`；`push_rc=0`（`38299ce..d27fd42  HEAD -> main`）；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=d27fd4285487b7ccaa24a7fef55582a395835d47 match=PASS`；`ASKPASS_CLEANUP removed=PASS leftover_in_devshm=0` | `$O/push1-evidence-20261209T115629.txt` |
+| 11:57:0x | infra 仓（只读门） | 完整性门 + 动作路由：声明 `publish` / `edit --target ops/opensource-deploy` / `commit` / `push` / `data`，完整读 `publish` 专题合集（451 行，含其余四个动作的全部条款） | `RULE_ROUTING_CHECK verdict=PASS rules=57`；各动作 `resolve_rules --read` rc=0 | `$O/../rules/rules-*.txt` |
+| 11:57:27 | opensource 站点双 edge（.183/.184） | `module_release.py … --dry-run`：CAS 期望三页现网 sha = v3（`30418c38…` 等） | `MODULE_RELEASE verdict=PASS dry_run=1 module=deepseek-flash pages=3`；dry-run 后生产者工作树 0 dirty | `$E/module-release-2026-12-09.1.dryrun.json` |
+| 11:57:36–11:57:48 | 同上 | `module_release.py --module /data/dev/wt-dsi-openrouter-20261209/site/portal-module --hosts 192.168.1.183,192.168.1.184 --ssh-key /home/infra/.ssh/id_ed25519 --i-confirm --evidence $E/module-release-2026-12-09.1.json`：三页 + fragment 写入双 edge page store | `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=e2a2acd85145e998 registry_unchanged=0` | `$E/module-release-2026-12-09.1.json` |
+| ≈11:57:5x | infra 生产者工作树 | `publish_opensource.py compose-index --check-only --project _shared`（只读） | `OPENSOURCE_INDEX_PV verdict=PASS version=v13 date=2026-12-08 entries=13 core=efa0b7788237 prev_core=efa0b7788237 bumped=0 cards=30`；`OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 projects=30 active=51806d806b2fd0fe new=81e9b2da0be6ade8` | 本节 |
+| 11:58:08 | — | 首次 `compose-index --i-confirm` 试图把 stdout 重定向进 `$E`（3FS，属主 infra）被我的 shell 拒绝，**命令未执行**（`compose_rc=1` 实为重定向失败 `Permission denied`）；回读生产者工作树 0 dirty 证实零副作用 | 留痕；改为先落本人可写目录再 `install -m 644` 进 `$E` | 本节 |
+| 11:58:16–11:58:25 | infra 生产者工作树 + 双 edge 首页 | `publish_opensource.py compose-index --i-confirm --project _shared` | `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=81e9b2da0be6ade8`；工具内 `PUBLIC_READ` 连续三次 `sha='81e9b2da0be6ade8' bytes='40169'`；`OPENSOURCE_INDEX_PV … version=v13 … bumped=0`（见下：卡片内容未变） | `$E/compose-run-2026-12-09.log`（原件 `$O/compose-run-2026-12-09.log`） |
+| ≈11:58:52 | 公开页（匿名，hadoop6） | 回读四页并与仓内生成物逐字节比对 | 三页 `match=PASS`：`llm/index.html e909d34fb3118bf2`（4712 B）、`llm/deepseek/index.html fa249cc59cd99dac`（6302 B）、`llm/deepseek/deepseek-flash/index.html 686102f226355d67`（30194 B，含「对外服务入口：OpenRouter 供应商路径」小节 ×1 与判定行原文）；首页 `sha256=81e9b2da0be6ade85d1186…`（40169 B） | `$O/live-*.html`；`$O/live-home-20261209.html` |
+| 11:58:58 | infra 并发链路（只读；非本次写集） | 按 infra 仓发布收口口径跑 `ops/page-live-serving/sop_gpu_dev_chain_check.py`（GPU「面向开发者」链路） | `CHAIN_CHECK verdict=PASS`（`CHAIN_CHECK_ANON home=401 archive=401 dev=401 merged=401`；`CHAIN_CHECK_REPRO dry_run=PASS sets=1`） | `/hf3fs-jd/data/tmp/gpu-dev-chain-check/chain-check-20261209T035858Z.json` |
+| ≈11:59:0x–11:59:21 | `mch/web`（新工作树 `/data/dev/wt-dsflash-web-openrouter-20261209`，分支 `docs/deepseek-flash-openrouter-entry-20261209`，基于 `origin/main 8c62c8f0`） | `git fetch origin` + `sync_upstream_pages.py --check --only index.html --only llm/index.html --only llm/deepseek/index.html --only llm/deepseek/deepseek-flash/index.html` | 四页均 `action=would_record … reason=live_changed`；`OPENSOURCE_SYNC verdict=CHECK_NEEDED upstream=77 checked=4 unchanged=0 changed=4 recorded=0 repaired=0 skipped_non_upstream=0 failed=0 mode=check deferred=0` | `$O/mweb-sync-check-2026-12-09.log` |
+| 11:59:46–11:59:48 | `mch/web` | 同参数 `--write`：镜像四页 + 登记版本 `index v11→v12`、`llm/index v2→v3`、`llm/deepseek v3→v4`、`llm/deepseek/deepseek-flash v3→v4`（`SYNC_PAGE … action=recorded old=… new=…`） | `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=0 changed=4 recorded=4 repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0` | `$O/mweb-sync-write-2026-12-09.log` |
+| ≈12:00:0x–12:00:4x | `mch/web` | 三连门（只读） | `PAGE_VERSIONS verdict=PASS pages=58 ok=58 problems=0 mode=check`；`PAGE_VERSION_INJECT verdict=PASS pages=103 ok=26 needs=0 bad=0 mode=check site=opensource upstream=77`；`OPENSOURCE_PAGES verdict=PASS pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 live_checked=26 drift=0 upstream_drift=7 problems=0 mode=check` | 会话记录；`$O/mweb-commit-2026-12-09.log` |
+| 12:01:29–12:01:43 | `mch/web` | pathspec 提交（`page-versions-opensource.json` + 四个镜像页；5 文件 +56/−16；作者 infra）；钩子自动跑 pre-commit | `7cc5e504fb6732a0ef4ed51532c4fbcfa50af788`；`WEB_PRECOMMIT verdict=PASS checks=11 staged=5 advisory=0`；提交后 0 dirty | `$O/mweb-commit-2026-12-09.log` |
+| 12:01:53–12:01:58 | `mch/web` | HTTPS + askpass(root) 非强制单 refspec `HEAD:refs/heads/main` | `PUSH_BEFORE local=7cc5e504fb67… remote_main_before=8c62c8f0c089…`；`remote_main_is_ancestor(PASS)`；`push_rc=0`（`8c62c8f0..7cc5e504  HEAD -> main`）；`PUSH_AFTER remote_after_ssh=remote_after_https=local_head=7cc5e504fb6732a0ef4ed51532c4fbcfa50af788 match=PASS`；`ASKPASS_CLEANUP removed=PASS leftover_in_devshm=0` | `$O/push-mweb-evidence-20261209T120151.txt` |
+| 12:02 后 | infra 生产者分支 | 核对是否产生台账 diff：`projects/deepseek-flash.json` ↔ `site/portal-module/repo-fragment.json`；`index-page-versions.json`；工作树 status | `cmp → IDENTICAL`；`index-page-versions.json` 末条仍 `v13`（`bumped=0`）；`0 dirty; HEAD=6a6e9c73de` ⇒ **本路径在 infra 仓零 diff、零提交** | 本节 |
+
+**镜像字节口径说明（防误判）**：`sites/opensource/**` 镜像 = 现网原始字节 + 仓内注入（LOCALPATH 覆盖块 / 版本标记），所以镜像裸 sha256 ≠ `site/out/**` 裸 sha256（例如首页 40169 → 40321 B）是**设计内**结果；"线上 = 仓内"的判定口径是同步器三方归一化 sha（`registry_sha / mirror_sha / live_sha`）加公开匿名回读（module 页无注入时裸 sha 逐字节相等）。另外，同步工具的 `live_sha`（归一化，如首页 `d27efc3e4cc5`）与本机 curl 裸 sha（`81e9b2da…`）不同名同物，二者都记、不混比。mch/web 的 `origin/main` 远端跟踪 ref 未随经 URL 的推送刷新（本地仍显示 `8c62c8f0`），真实远端 main 以 `ls-remote` 回读 `7cc5e504…` 为准。
+
+**首页为什么字节变了却 `INDEX_PV bumped=0`**：卡片可见内容（名称 / 副标题 / summary / 标签 / 状态徽标「已上线 · 单组非 HA（性能未测）」/ 三条亮点 / 链接）逐字未变，`core` 仍 `efa0b7788237`；变的只有页脚「更新时间」时间戳（`2026-12-09 11:57:37`）与随之重算的页面 sha。因此首页原生版本仍为 v13；`mch/web` 首页镜像仍按"live 变了就跟随"登记为 `index v12`（`native_version=v13`）。
+
+表 9-3：发布链里观察到的他人事项（不属本路径写集；只记录、不处置）
+
+| 事项 | 现象（现读） | 归属 / 判定 |
+|---|---|---|
+| cron 维护腿 `OPENSOURCE_WATCH` 持续 FAIL | 最近 4 个 tick（11:30:17 / 11:40:16 / 11:50:16 / 12:00:09 +08）均 `OPENSOURCE_MAINT verdict=FAIL compose_rc=0 watch_rc=1`；WATCH 明细 `errors=6`，12:00:09 tick 原文为 `ascend-950pr-dsv41f-vers13-6.html:missing_version_analysis | ascend-950pr-dsv41f-vers13-6.html:missing_analysis_heading | ascend-950pr-dsv41f-vers13-7.html:missing_version_analysis | ascend-950pr-dsv41f-vers13-7.html:missing_analysis_heading | ascend-950pr-dsv41f-ver…`（工具输出截断），6 项全部指向昇腾版本页。时间上早于本次 `module_release`（11:57:36）；`compose_rc=0` 说明首页合成腿正常 | 昇腾版本页 / `files watch` 腿的 owner；与本模块三页无关；未处置（避免撞他人写面） |
+| `OPENSOURCE_PAGES … upstream_drift=7` | 7 个 upstream 镜像页现网与镜像不一致（判定仍 `problems=0`）；本路径四页刚同步完，不在其中（首页 `drift`/`upstream_drift` 计数口径以该门输出为准） | 其它席位的页面，由其各自同步；未处置 |
+| `mch/web` 并发推进 | 12-08 23:24 的 `31dc5a25` 之后、本次之前 `main` 被他人推进 2 笔（`1c8734d8 docs(coldlake)…`、`8c62c8f0 docs(zfs-coldlake)…`）；首页现网 active sha 早已是 `51806d80…`（不是 v13 记录时的 `4a692d32…`） | 正常并发；本次基于最新 `origin/main` 新建分支，未触碰他人提交 |
 
 ### 9.4 公开页更新（deepseek flash 页新增「对外服务入口」小节）
 
@@ -224,3 +254,22 @@
 - **合并注意（给后续的自己）**：v4 草稿的 `page-data.json.module_version = 2026-12-09.1` 与本次发布**撞号**——草稿日后合并时必须再递增（→ `2026-12-09.2`），且在任何性能数字解冻之前不得带入 `build_perf_data.py` / `perf-data.json` 相关内容；草稿对 `site/page-data.json`、`site/gen_pages.py`、PLAN（§8 尾部）的改动与本次提交同文件，需 rebase 式合并（`git stash` → `git pull --rebase` 不适用于 WIP 时，改在草稿分支上 `git rebase main` 后解冲突）。
 - 性能中间结果仍在 `/hf3fs-jd/data/tmp/deepseek-infer-20261209/perf/`，未进 Git、未上页（冻结不变）。
 - 供电提示：有真实流量时 24 卡持续高功耗；供电再紧张时按 SOP §7 步 1→2（摘 DNS → 摘 edge 块）让公网流量归零，上游服务本体是否停服另行请示（`k8s/RUNBOOK-restore.md` §7）。
+
+### 9.6 次笔推送与收口快照（2026-12-09 12:0x +08）
+
+- **本笔（次笔）提交**：只回填本文档（§9.3 两张表 + 本节）；推送同法：BEFORE `ls-remote`（SSH，infra）+ 祖先检查 → HTTPS + askpass(root) 非强制单 refspec `HEAD:refs/heads/main` → AFTER SSH 与 HTTPS 双通道回读 → 删 askpass。**原始输出**：`$O/push2-evidence.txt`（`PUSH_BEFORE` / `PUSH_ACTION` / `PUSH_AFTER` / `ASKPASS_CLEANUP` 四段；本笔不自抄自身 sha，回读等式为：`remote_after_ssh == remote_after_https == local_head`，且 `remote_main_before == d27fd4285487b7ccaa24a7fef55582a395835d47`（首笔））。
+
+表 9-4：收口快照（口径：各仓 git 现读 + 匿名公网回读 + 远端 systemd，采集时刻写在格内）
+
+| 面 | 现读（判定行） | 采集 / 命令 |
+|---|---|---|
+| `deepseek_infer` | 工作树 `/data/dev/wt-dsi-openrouter-20261209`：首笔 `d27fd42`、本笔为其直接后继，0 dirty；远端 `main`（SSH 回读，本笔前）= `d27fd4285487b7ccaa24a7fef55582a395835d47`；主工作树 `/data/dev/deepseek_infer` 仍 `38299ce [main]`、WIP 7 项原样（§9.5）；`git worktree list` 两条 | 12:02 现读；`rev-parse / status --porcelain / ls-remote / worktree list` |
+| `mch/web` | `main` = `7cc5e504fb6732a0ef4ed51532c4fbcfa50af788`（12:01:58 双通道回读）；新工作树 0 dirty；旧工作树 `31dc5a25` 0 dirty；他人 2 笔未动 | 同上 |
+| infra 仓 | 生产者工作树 `seat/opensource-merge-20261105` = `6a6e9c73de`、0 dirty（本路径零 diff、零提交） | 同上 |
+| 公开页（匿名） | `…/llm/deepseek/deepseek-flash/` 200、30194 B、`sha256=686102f226355d67…`；`…/llm/` 200 `e909d34fb3118bf2…`；`…/llm/deepseek/` 200 `fa249cc59cd99dac…`；`…/opensource/`（首页）200、40169 B、`sha256=81e9b2da0be6ade8…` | ≈11:58:52；`curl -sS -o file -w '%{http_code}'` + `sha256sum`（与 `site/out/MANIFEST.json` 逐字节比） |
+| 对外入口（只读，不经 GPU） | `GET https://api.ai4everyone.top/v1/models` → `http=200 t=0.911s`；公共解析 `api.ai4everyone.top → 43.135.70.136`（@114）；四节点 `llm-gateway` = `active` ×4 | 12:02:51；`curl -w`、`dig +short @114.114.114.114 … A`、`ssh infra@h3cN systemctl is-active llm-gateway` |
+| edge | `gitlab-edge` active ×2；Caddyfile 同为 4986 行 / sha 前 16 位 `f8abdf385d2eb85c`；站点块 203 | 11:5x 现读（§9.2 C） |
+| 模型请求计数 | A–E 全程到达上游 4 个（上线前本地 2 + 公网 2，均 8-token 上限；公网两枚 `completion_tokens=2`）；9.6 的收口探测与发布链**未触发任何模型请求** | 表 9-1、SOP §2 E |
+| 性能冻结 | 未跑任何性能/并发/长上下文测试；压测 / 采样进程自 10:54 起未再启动；公开页、SOP、本仓本次提交零性能数字 | 本 PLAN 与 SOP §1 |
+
+- 当日三仓提交：`deepseek_infer` 首笔 `d27fd42` + 本笔；`mch/web` `7cc5e504`；infra 仓零提交。解冻范围至此用尽：性能测试与性能数字发布继续冻结（§8 ①② 不变）。
