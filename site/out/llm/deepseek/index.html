@@ -45,7 +45,7 @@ ul,ol{padding-left:22px}
 <h1>DeepSeek 推理部署</h1>
 <p class="lead">本栏目收口 DeepSeek 模型的推理部署。当前收录一个模型：<b>DeepSeek-V4.1-Flash-1017</b>（deepseek flash）——两条已有平台线与一条规划中的 B300 线，外加 OpenRouter 售卖入口。</p>
 
-<table><caption>表 1：DeepSeek 推理部署线一览（口径：形态取部署清单 / 方案基线；状态为页面快照 2026-12-09T14:13+08:00 的现读，不是历史复用）</caption>
+<table><caption>表 1：DeepSeek 推理部署线一览（口径：形态取部署清单 / 方案基线；状态为页面快照 2026-12-09T14:35+08:00 的现读，不是历史复用）</caption>
 <thead><tr><th>部署线</th><th>平台与软件栈</th><th>状态</th><th>详情入口</th></tr></thead>
 <tbody>
 <tr><td><b>① K8s RTX PRO 4500 · 4 节点 × 6 卡（TP24 / EP24）</b></td><td>4 个节点各 6 张 RTX PRO 4500 32GB（共 24 卡在用）；SGLang；对外的 OpenAI 兼容入口为 <code>api.ai4everyone.top</code>（限电运行）</td><td><span class="pill live">已上线 · 单组非 HA（性能未测）</span><br><span class="small">4 节点 × 6 卡 TP24；接口与 681.74 秒稳定窗口双采通过；单组非 HA；性能/并发/长上下文未测；运行需共享池窗口</span></td><td>《deepseek flash》§1、§4</td></tr>

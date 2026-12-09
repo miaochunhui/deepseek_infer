@@ -2,7 +2,7 @@
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络）。
 - `gen_pages.py` 里的 `page_flash()` 自 module 2026-12-09.3 起生成的是**整体方案**页，四个部分：① K8s RTX PRO 4500 部署、② 昇腾 950PR 部署、③ B300 部署（带 NVLink；规划中、未实施——只放公开规格与算术，门序沿用本线“先过后量”方法论）、④ OpenRouter 卖 token（入口、限电参数、流程、回滚）；另有总览、口径与边界、复现入口。
-- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 线现状块（`k8s_status`）、历程（`milestones`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与检查计数、能力验证 `capabilities`（已验证项 / 尚未声明项 / 用例数 / 验证时刻 / 复跑脚本）、SOP 路径）、B300 规划块（`b300`：状态标签、规划基线、公开规格与派生算术、引擎支持依据、未决项）、`module_version`。静态叙述（形态、口径、边界）写在生成器里。
+- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 线现状块（`k8s_status`）、历程（`milestones`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与检查计数、能力验证 `capabilities`（已验证项 / 尚未声明项 / 用例数 / 验证时刻 / 复跑脚本）、SOP 路径）、B300 规划块（`b300`：状态标签、规划基线、公开规格与派生算术、引擎支持依据、**硬件需求 `hardware`**（GPU 数量与 NVLink 域、主机内存下限 / 建议值、CPU 核数、权重本地盘与系统盘容量、到网关带宽、共享存储方案所需 RoCE 带宽——均为规划值 / 估算值，页面表 5 逐行标注口径）、未决项）、`module_version`。静态叙述（形态、口径、边界）写在生成器里。
 - `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**，改 `page-data.json` / `gen_pages.py` 后重生成并跑脱敏门。
 - `check_page_sanitized.py`：**脱敏门**（2026-12-09 owner「页面内容必须脱敏，并且需要精简」起）。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`，禁止出现：任何 IPv4、集群/节点/站点名、内部绝对路径、隧道/边缘/证书设施术语、集群对象与调度器名、工单式判定码、镜像摘要与运行时开关名、16 位以上哈希/UID 片段。页面只给对外摘要（模型、硬件规模、并行形态、对外入口与限电参数、口径与边界）；逐条判定行与运行细节留在 `docs/`、`k8s/`、`openrouter/`。
 - `portal-module/module.json`：给 opensource 站点生产者 `module_release.py` 用的模块描述（页面清单 + 首页卡片 fragment）。
