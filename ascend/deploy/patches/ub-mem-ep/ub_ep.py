@@ -166,6 +166,20 @@ class UBMemEPBuffer:
         self.last_m_recv = 0
         self.last_m_pad_max = 0
 
+        self._overlap_enabled = os.environ.get('UB950_EP_OVERLAP', '1').lower() not in ('0', 'false', 'no', 'off')
+        if self._overlap_enabled:
+            self._side_stream = torch.npu.Stream()
+            # Event ring: each combine call inside one captured graph gets distinct fork/join events so graph
+            # edge resolution is unambiguous across layers/replays (256 > max layers per graph).
+            self._ev_routed_pool = [torch.npu.Event() for _ in range(256)]
+            self._ev_comb_pool = [torch.npu.Event() for _ in range(256)]
+            self._ev_pos = 0
+        else:
+            self._side_stream = None
+            self._ev_routed_pool = None
+            self._ev_comb_pool = None
+            self._ev_pos = 0
+
         if self.hidden > 0 and self.num_topk > 0 and self.num_max_tokens_per_rank > 0:
             self._alloc_sym(self.hidden, torch.device('npu'))
 
@@ -431,6 +445,65 @@ class UBMemEPBuffer:
                  seg_dst_rank=seg_dst_rank, disp_dst_row=disp_dst_row,
                  comb_src_row=comb_src_row, comb_dst_row=comb_dst_row, comb_rows=comb_rows,
                  splits=splits, ar_C=ar_C, meta_seg_dst_row=meta_seg_dst_row, ones_S=ones_S)
+        if T == 1 and E_r <= 128 and S <= 8 and m_recv <= 128 and m_recv % 4 == 0 and H <= 16384 and H % 16 == 0:
+            # n1opt fused static decode buffers (persistent so NPU graph captures stable addresses).
+            c["fast_t1"] = True
+            c["hand"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+            c["recv_hand"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+            c["own"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
+            c["rows_sorted"] = torch.empty((2 * n, M), dtype=torch.bfloat16, device=dev)
+            c["rows_order"] = torch.empty((2 * n,), dtype=torch.int32, device=dev)
+            c["cum_fast"] = torch.empty((S,), dtype=torch.int64, device=dev)
+            # Zero-padded 8-int64 store: dispatch_meta updates [0:S] each step; push copies all 64B per peer.
+            c["counts_dst_store"] = torch.zeros((8,), dtype=torch.int64, device=dev)
+            c["counts_dst"] = c["counts_dst_store"][:S]
+            c["meta_buf"] = torch.empty((S, 8), dtype=torch.int64, device=dev)
+            c["recv_pad"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+            e_pad = (E_r + 7) // 8 * 8
+            vb_pad = (m_recv + 31) // 32 * 32
+            al32 = lambda v: (int(v) + 31) // 32 * 32  # noqa: E731
+            m_perm = 0
+            m_pos = m_perm + al32(m_recv * 8)
+            m_order = m_pos + al32(m_recv * 8)
+            m_comb = m_order + al32(m_recv * 8)
+            m_rs = m_comb + al32(m_recv * 8)
+            m_valid = m_rs + al32(m_recv * 16)
+            m_psum = m_valid + al32(vb_pad)
+            m_counts = m_psum + al32(e_pad * 4)
+            m_total = m_counts + al32(e_pad * 4)
+            c["meta_pack"] = torch.empty((m_total,), dtype=torch.uint8, device=dev)
+            mp = c["meta_pack"]
+            c["perm"] = mp[m_perm:m_perm + m_recv * 8].view(torch.int64)
+            c["pos_pad"] = mp[m_pos:m_pos + m_recv * 8].view(torch.int64)
+            c["order_back"] = mp[m_order:m_order + m_recv * 8].view(torch.int64)
+            c["comb_idx"] = mp[m_comb:m_comb + m_recv * 8].view(torch.int64)
+            c["rs_back"] = mp[m_rs:m_rs + m_recv * 16].view(torch.int32).reshape(m_recv, 4)
+            c["valid_back_store"] = mp[m_valid:m_valid + vb_pad].view(torch.bool)
+            c["valid_back"] = c["valid_back_store"][:m_recv]
+            c["rem_valid"] = torch.empty((n,), dtype=torch.bool, device=dev)
+            c["rem_tok"] = torch.empty((n,), dtype=torch.int64, device=dev)
+            c["rw_pad"] = torch.zeros((m_pad_max + 1,), dtype=torch.float32, device=dev)
+            c["psum_store"] = mp[m_psum:m_psum + e_pad * 4].view(torch.int32)
+            c["psum"] = c["psum_store"][:E_r]
+            c["counts_store"] = mp[m_counts:m_counts + e_pad * 4].view(torch.int32)
+            c["counts"] = c["counts_store"][:E_r]
+            q_own = 32
+            q_twin = q_own + al32(m_recv * 4)
+            q_tj = q_twin + al32(m_recv * 4)
+            c["comb_pack"] = torch.empty((q_tj + al32(m_recv * 4),), dtype=torch.uint8, device=dev)
+            qp = c["comb_pack"]
+            c["comb_counts"] = qp[0:8].view(torch.int32)
+            c["comb_own_rows"] = qp[q_own:q_own + m_recv * 4].view(torch.int32)
+            c["comb_twin_rows"] = qp[q_twin:q_twin + m_recv * 4].view(torch.int32)
+            c["comb_twin_j"] = qp[q_tj:q_tj + m_recv * 4].view(torch.int32)
+            c["back_pad"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+            c["back_recv"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
+            c["tw_out"] = torch.empty((n, H), dtype=torch.bfloat16, device=dev)
+            c["twin_in"] = torch.empty((n, H), dtype=torch.bfloat16, device=dev)
+            c["y_out"] = torch.empty((1, H), dtype=torch.bfloat16, device=dev)
+            c["gathered"] = torch.empty((m_recv, H), dtype=torch.bfloat16, device=dev)
+        else:
+            c["fast_t1"] = False
         self._static_cache[key] = c
         return c
 
@@ -455,6 +528,16 @@ class UBMemEPBuffer:
         is_decode = (num_max_tokens_per_rank is not None
                      and int(num_max_tokens_per_rank) < self.num_max_tokens_per_rank)
         if is_decode:
+            fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
+            if (fast_env and T == 1 and x.is_contiguous() and topk_idx.is_contiguous()
+                    and topk_weights.is_contiguous() and topk_idx.dtype == torch.int64
+                    and topk_weights.dtype == torch.float32 and align % 32 == 0
+                    and T * K <= 64):
+                c_probe = self._get_static_cache(dev, T, K, E, align, H)
+                if c_probe.get("fast_t1"):
+                    return self._dispatch_static_t1(x, topk_idx, topk_weights,
+                                                    cumulative_local_expert_recv_stats,
+                                                    num_experts=E, align=align, layer_idx=layer_idx)
             return self._dispatch_static(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
                                          num_experts=E, align=align, layer_idx=layer_idx)
         return self._dispatch_dynamic(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
@@ -465,6 +548,14 @@ class UBMemEPBuffer:
                 allocate_on_comm_stream: bool = False, defer_epilogue: bool = False, **kwargs: Any) -> EventOverlap:
         meta = handle.meta
         if meta.get('static'):
+            fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
+            c = meta.get('cache', {})
+            if (meta.get('fast') and fast_env and x.is_contiguous()
+                    and int(x.shape[0]) == c.get('m_rows') and int(x.shape[1]) == c.get('H')
+                    and int(c.get('H', 0)) % 128 == 0
+                    and (bias is None or (bias.is_contiguous() and int(bias.shape[0]) == 1
+                                          and int(bias.shape[1]) == int(c.get('H'))))):
+                return self._combine_static_t1(x, meta, bias)
             return self._combine_static(x, meta, bias)
         return self._combine_dynamic(x, meta, bias)
 
@@ -572,13 +663,16 @@ class UBMemEPBuffer:
         counts.scatter_add_(0, le_sorted.to(torch.int32), valid_sorted.to(torch.int32))
         aligned = torch.div(counts + (align - 1), align, rounding_mode='floor') * align
         aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
-        psum = torch.cumsum(aligned.to(torch.int64), dim=0).to(torch.int32)
+        psum_aligned = torch.cumsum(aligned.to(torch.int64), dim=0)
         if self._watch_overflow:
-            torch.maximum(self._pad_over, psum[-1] - m_pad_max, out=self._pad_over)
+            torch.maximum(self._pad_over, (psum_aligned[-1] - m_pad_max).to(torch.int32), out=self._pad_over)
         counts64 = counts.to(torch.int64)
         starts = torch.cumsum(counts64, dim=0) - counts64
         vcum = torch.cumsum(valid_sorted.to(torch.int64), dim=0) - valid_sorted.to(torch.int64)
-        block_start = psum.to(torch.int64) - aligned.to(torch.int64)
+        block_start = psum_aligned - aligned.to(torch.int64)
+        # DeepGEMM/tile_kernels psum-layout contract: valid-token end row per expert (block_start + count);
+        # NOT the aligned block end (that made swiglu compute every padding row).
+        psum = (block_start + counts64).to(torch.int32)
         pos_raw = block_start.index_select(0, le_sorted) + (vcum - starts.index_select(0, le_sorted))
         pos_pad = torch.where(valid_sorted, pos_raw, torch.full_like(pos_raw, m_pad_max))
         rx_perm = rx.index_select(0, perm)
@@ -611,6 +705,163 @@ class UBMemEPBuffer:
                     rem_valid_pad=rem_sorted, rem_tok_pad=torch.where(rem_sorted, tok_sorted, 0),
                     T=T, K=K, n=n, H=H, M=M)
         return _SyncOverlap(recv_x, None, rw_pad, UBMemEPHandle(psum, meta))
+
+    def _dispatch_static_t1(self, x: torch.Tensor, topk_idx: torch.Tensor, topk_weights: torch.Tensor,
+                            cumulative_stats, num_experts: int, align: int, layer_idx: int) -> EventOverlap:
+        """n1opt: T=1 static decode path using fused device kernels (4 kernels replace ~150 tiny torch ops)."""
+        from deep_ep import _C
+        dev = x.device
+        T, H = int(x.shape[0]), int(x.shape[1])
+        K = int(topk_idx.shape[1])
+        E = int(num_experts)
+        M = self._require_sym(H, dev)
+        c = self._get_static_cache(dev, T, K, E, align, H)
+        assert c.get("fast_t1"), "fast_t1 cache missing"
+        n, S, E_r, E_half = c["n"], c["S"], c["E_r"], c["E_half"]
+        C, m_recv, m_pad_max, m_rows = c["C"], c["m_recv"], c["m_pad_max"], c["m_rows"]
+        M = c["M"]
+        row_bytes = M * 2
+
+        _C.ub_t1_dispatch_prep(x.data_ptr(), topk_idx.data_ptr(), topk_weights.data_ptr(),
+                               c["hand"].data_ptr(), c["own"].data_ptr(),
+                               c["rem_valid"].data_ptr(), c["rem_tok"].data_ptr(),
+                               n, H, M, E, E_r, E_half, self.board, S)
+
+        dist.all_to_all_single(c["recv_hand"], c["hand"], output_split_sizes=c["splits"],
+                               input_split_sizes=c["splits"], group=self.group)
+
+        _C.ub_t1_dispatch_meta(c["own"].data_ptr(), c["recv_hand"].data_ptr(), c["rows_order"].data_ptr(),
+                               c["cum_fast"].data_ptr(), c["counts_dst"].data_ptr(),
+                               self._cap_over.data_ptr(),
+                               2 * n, n, M, H, S, E_r, C)
+        nb = min(self._NBLOCKS, 2 * n)
+        _C.ub_t1_dispatch_copy(c["own"].data_ptr(), c["recv_hand"].data_ptr(), c["rows_order"].data_ptr(),
+                               c["rows_sorted"].data_ptr(), 2 * n, n, row_bytes, nb)
+
+        _C.ub_t1_dispatch_push(c["rows_sorted"].data_ptr(), c["cum_fast"].data_ptr(),
+                                c["counts_dst"].data_ptr(),
+                                self._peer_ptrs_dev.data_ptr(), S,
+                                self.brank * C, self._meta_off + self.brank * 64, row_bytes,
+                                self._NBLOCKS)
+        self._fence()
+
+        _C.ub_ep_d2d_copy_async(c["recv_pad"].data_ptr(), self._sym_ptr, m_recv * row_bytes)
+        _C.ub_ep_d2d_copy_async(c["meta_buf"].data_ptr(), self._sym_ptr + self._meta_off, S * 64)
+
+        _C.ub_t1_recv_meta(c["recv_pad"].data_ptr(), c["meta_buf"].data_ptr(),
+                           c["meta_pack"].data_ptr(),
+                           c["rw_pad"].data_ptr(), self._pad_over.data_ptr(),
+                           m_recv, S, C, E_r, self.brank, align, m_pad_max, H, M)
+
+        _C.ub_t1_gather_rows(c["recv_pad"].data_ptr(), c["perm"].data_ptr(),
+                             c["gathered"].data_ptr(), m_recv, H, M, min(self._NBLOCKS, m_recv))
+        rx_perm = c["gathered"]
+        if self.use_fp8_dispatch:
+            import tile_kernels
+            cast_kwargs = dict(fmt='e4m3', num_per_channels=32, round_sf=True,
+                               use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
+            fp8, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, H, dev)
+            cast_x, cast_sf = tile_kernels.quant.per_token_cast(rx_perm, **cast_kwargs)
+            _C.ub_t1_scatter_rows(cast_x.data_ptr(), c["pos_pad"].data_ptr(),
+                                  fp8_u8.data_ptr(), m_recv, H, m_pad_max, min(self._NBLOCKS, m_recv))
+            packed_sf.index_copy_(1, c["pos_pad"], cast_sf.T)
+            recv_x = (fp8.detach(), packed_sf.T.detach())
+        else:
+            rx_pad = torch.empty((m_rows, H), dtype=torch.bfloat16, device=dev)
+            _C.ub_t1_scatter_rows(rx_perm.data_ptr(), c["pos_pad"].data_ptr(),
+                                  rx_pad.data_ptr(), m_recv, H * 2, m_rows, min(self._NBLOCKS, m_recv))
+            recv_x = rx_pad
+        if cumulative_stats is not None:
+            try:
+                cumulative_stats.add_(c["counts"].to(cumulative_stats.dtype))
+            except Exception:  # noqa: BLE001
+                pass
+        self.last_n = n
+        self.last_capacity = C
+        self.last_m_recv = m_recv
+        self.last_m_pad_max = m_pad_max
+        meta = dict(static=True, fast=True, cache=c, pos_pad=c["pos_pad"], order_back=c["order_back"],
+                    comb_idx=c["comb_idx"], rs_back=c["rs_back"], valid_back=c["valid_back"],
+                    rem_valid_pad=c["rem_valid"], rem_tok_pad=c["rem_tok"],
+                    T=T, K=K, n=n, H=H, M=M)
+        return _SyncOverlap(recv_x, None, c["rw_pad"], UBMemEPHandle(c["psum"], meta))
+
+    def _combine_side_t1(self, x: torch.Tensor, meta: dict) -> None:
+        """Board write-back + fence + twin cross-board a2a (runs on the current stream)."""
+        from deep_ep import _C
+        c = meta["cache"]
+        H, M, n = meta["H"], meta["M"], meta["n"]
+        m_recv = c["m_recv"]
+        row_bytes = M * 2
+        _C.ub_t1_combine_pack(x.data_ptr(), c["comb_idx"].data_ptr(), c["rs_back"].data_ptr(),
+                              c["valid_back"].data_ptr(), c["back_pad"].data_ptr(),
+                              m_recv, H, M, min(self._NBLOCKS, m_recv))
+        self._seg_copy(c["back_pad"], c["comb_src_row"], c["seg_dst_rank"],
+                       c["comb_dst_row"], c["comb_rows"], M)
+        self._fence()
+        _C.ub_ep_d2d_copy_async(c["back_recv"].data_ptr(), self._sym_ptr + self._capA * row_bytes,
+                                m_recv * row_bytes)
+        _C.ub_t1_combine_prep(c["back_recv"].data_ptr(), c["comb_pack"].data_ptr(),
+                              m_recv, H, M)
+        _C.ub_t1_combine_twin(c["back_recv"].data_ptr(), c["comb_counts"].data_ptr(),
+                              c["comb_twin_rows"].data_ptr(), c["comb_twin_j"].data_ptr(),
+                              c["tw_out"].data_ptr(), H, M, min(self._NBLOCKS, n))
+        dist.all_to_all_single(c["twin_in"], c["tw_out"], output_split_sizes=c["splits"],
+                               input_split_sizes=c["splits"], group=self.group)
+
+    def _combine_final_t1(self, meta: dict, bias: Any) -> EventOverlap:
+        from deep_ep import _C
+        c = meta["cache"]
+        H, M, n = meta["H"], meta["M"], meta["n"]
+        if bias is not None:
+            assert bias.is_contiguous() and bias.ndim == 2 and int(bias.shape[0]) == 1 \
+                and int(bias.shape[1]) == H, "fast combine bias must be contiguous [1, H]"
+        has_bias = 1 if bias is not None else 0
+        bias_ptr = bias.data_ptr() if has_bias else 0
+        _C.ub_t1_combine_final(c["back_recv"].data_ptr(), c["comb_counts"].data_ptr(),
+                               c["comb_own_rows"].data_ptr(), c["twin_in"].data_ptr(),
+                               c["rem_valid"].data_ptr(), bias_ptr, c["y_out"].data_ptr(),
+                               H, M, n, has_bias, (H + 127) // 128)
+        return _SyncOverlap(c["y_out"], None)
+
+    def _combine_static_t1(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+        """n1opt: T=1 static combine using fused pack/prep/twin/final kernels."""
+        self._combine_side_t1(x, meta)
+        return self._combine_final_t1(meta, bias)
+
+    # ------------------------------------------------------------------ split combine (shared-expert overlap)
+    def combine_begin(self, x: torch.Tensor, handle: EPHandle) -> dict | None:
+        """Start the combine side work (pack/fence/prep/twin a2a) on a persistent side stream so the caller can
+        run the shared-expert GEMM on the main stream concurrently; returns None when the fast overlap path is
+        not applicable (caller must fall back to combine())."""
+        if not self._overlap_enabled:
+            return None
+        meta = handle.meta
+        if not meta.get("static"):
+            return None
+        fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
+        c = meta.get("cache", {})
+        if not (meta.get("fast") and fast_env and x.is_contiguous()
+                and int(x.shape[0]) == c.get("m_rows") and int(x.shape[1]) == c.get("H")
+                and int(c.get("H", 0)) % 128 == 0):
+            return None
+        idx = self._ev_pos
+        self._ev_pos = (idx + 1) % 256
+        ev_routed = self._ev_routed_pool[idx]
+        ev_comb = self._ev_comb_pool[idx]
+        state = {"meta": meta, "cache": c, "ev_comb": ev_comb}
+        main = torch.npu.current_stream()
+        ev_routed.record(main)
+        with torch.npu.stream(self._side_stream):
+            self._side_stream.wait_event(ev_routed)
+            self._combine_side_t1(x, meta)
+            ev_comb.record(self._side_stream)
+        return state
+
+    def combine_end(self, state: dict, bias: Any) -> EventOverlap:
+        """Join the side-stream combine work with the main stream (after shared-expert GEMM) and finish reduce."""
+        torch.npu.current_stream().wait_event(state["ev_comb"])
+        return self._combine_final_t1(state["meta"], bias)
 
     def _combine_static(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
         dev = x.device
@@ -789,10 +1040,12 @@ class UBMemEPBuffer:
             aligned = torch.where(counts_le > 0,
                                   torch.div(counts_le + (align - 1), align, rounding_mode='floor') * align,
                                   torch.zeros_like(counts_le))
-            psum = torch.cumsum(aligned, dim=0).to(torch.int32)
-            m_pad = int(psum[-1].item())
+            psum_aligned = torch.cumsum(aligned, dim=0)
+            m_pad = int(psum_aligned[-1].item())
             starts = torch.cumsum(counts_le, dim=0) - counts_le
-            block_start = psum.to(torch.int64) - aligned
+            block_start = psum_aligned - aligned
+            # DeepGEMM/tile_kernels psum-layout contract: valid-token end row per expert.
+            psum = (block_start + counts_le).to(torch.int32)
             ar = torch.arange(m_recv, dtype=torch.int64, device=dev)
             pos_pad = block_start.index_select(0, le_sorted) + (ar - starts.index_select(0, le_sorted))
             cast_rows = rx.index_select(0, perm)

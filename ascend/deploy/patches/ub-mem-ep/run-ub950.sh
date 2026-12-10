@@ -7,7 +7,10 @@
 #   - 形态 B（UB950_PROFILE=ubmem）：自研 UB_MEM 数据面 EP8（PLAN §4.7/§4.9）——板内 4 卡 token 行经 HCCL
 #     UB_MEM 通道由 MTE 段拷贝内核直写进目标卡对称缓冲（设备端 epoch 栅栏），跨板走 8 卡 EP 组显式零 split
 #     all_to_all_single 与孪生 rank（r<->r^4）交换；v2 起 decode 静态路径可被 NPU graph 捕获（默认开启），
-#     prefill 走精确计数动态路径；实现在修改版 DeepEP-Ascend v1.1 fork
+#     prefill 走精确计数动态路径；v2.2（2026-12-10）起 T=1 decode 走融合 fast 路径（11 个设备端元数据/拷贝
+#     kernel，`UB950_EP_FAST=0` 回退旧静态路径）并与 shared expert 多流重叠（`UB950_EP_OVERLAP=0` 回退）；
+#     同轮 DeepGEMM mk_alignment 256→64、m-grouped block_n 上限、DeepInfer mHC T=1 融合核
+#     （`DEEPINFER_N1_FUSE_MHC=0` 回退）；实现在修改版 DeepEP-Ascend v1.1 fork
 #     （/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950，PYTHONPATH 前置）。
 #   - 依赖三件套：/home/mch/dev/deepinfer-env-ub950.sh（GCC14 bisheng 包装器进 PATH + 去 PORT_RANGE 变量）、
 #     检出内两处 ub950 补丁（patches/ub950/：交错建组预热、去掉 HCCL_*_SOCKET_PORT_RANGE=auto）、

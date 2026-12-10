@@ -12,7 +12,7 @@
   · 三页作为一组连续打印（按 阅读顺序 LLM部署 → deepseek → deepseek flash）总页数 ≤2 页 A4；任一遍单独打印也 ≤2 页。
     可机器复跑的判据与渲染脚本 = site/check_a4_budget.py（无头 Chromium 按 A4、9mm 页边距出 PDF，再用页数计量）。
   · 版式按打印优先设计：表格 7.6pt、正文 8.6pt、行高约 1.4，屏幕端 max-width 960px；长段落与历史流水全部删除。
-  · 事实真源仍是 site/page-data.json；静态叙述在本文件。950PR 数字口径 = PLAN §4.9 表 H（v2.1 UB_MEM 图捕获）。
+  · 事实真源仍是 site/page-data.json；静态叙述在本文件。950PR 数字口径 = PLAN §4.11 表 K（v2.2 UB_MEM 图捕获，直接逐步计时）。
 
 PUBLISHING POLICY（2026-12-09 owner「页面内容必须脱敏，并且需要精简」不变）：
   页面只带对外摘要——模型、硬件规模、并行形态、公网入口与限电参数、B300 规划、口径与边界；不得出现 IP、节点 / 集群 /
@@ -177,18 +177,26 @@ def page_llm(data: dict) -> str:
 
 
 # --------------------------------------------------------------------------- 《deepseek》
+def _asc_single_user(asc: dict) -> tuple[str, str]:
+    """表 2 N=1 行的（每步 ms, 单路用户 tok/s）；表头与数值同源，避免在生成器里写死实测数字。"""
+    row = next(r for r in asc["perf_rows"] if str(r[0]) == "1")
+    return str(row[2]), str(row[4])
+
+
 def page_deepseek(data: dict) -> str:
     path = PAGES["deepseek"]
     k8s_card = data["card"]["deepseek_row"]
     asc_pill = data["card"]["ascend_pill"]
     asc = data["ascend"]
+    n1_step_ms, n1_tok_s = _asc_single_user(asc)
+    ep_ver = asc["ep_version"]
     orr = data["openrouter"]["ascend"]
     b3 = data["b300"]
     rows = [
         ["<b>① K8s RTX PRO 4500</b>", "4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，单组",
          pill(k8s_card["label"], k8s_card["level"]) + '<br><span class="small">12-08 两次验收通过；12-10 公网探针 503（未在服务）；不发布性能</span>', "flash §1、§4"],
-        ["<b>② 昇腾 950PR × 8</b>", "单机 8 卡（4P+4P），自研 UB_MEM 两级 EP v2.1，decode 图捕获",
-         pill(asc_pill["label"], asc_pill["level"]) + '<br><span class="small">M1 / M2 / M4 对拍全 8/8；整节点单路 12.99 ms/步 ≈ 77 tok/s/用户</span>', "flash §2、表 2"],
+        ["<b>② 昇腾 950PR × 8</b>", f"单机 8 卡（4P+4P），自研 UB_MEM 两级 EP {esc(ep_ver)}，decode 图捕获",
+         pill(asc_pill["label"], asc_pill["level"]) + f'<br><span class="small">M1 / M2 / M4 / M5 对拍全 8/8；整节点单路 {esc(n1_step_ms)} ms/步 ≈ {esc(n1_tok_s)} tok/s/用户</span>', "flash §2、表 2"],
         ["<b>③ B300（NVLink）</b>", "规划基线：单机 8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）",
          pill(b3["status_label"], "build") + '<br><span class="small">只有公开规格与规划值，不给任何实测数字</span>', "flash §3、表 3"],
         ["<b>④ OpenRouter 卖 token</b>", "950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（保留，当前 503）",
@@ -222,11 +230,13 @@ def page_flash(data: dict) -> str:
     snapshot = hm(data["captured_at"])
     verified = hm(oa["verified_at"])
     observed = hm(ks["observed_at"])
+    n1_step_ms, n1_tok_s = _asc_single_user(asc)
+    ep_ver = asc["ep_version"]
 
     kpi = f"""
 <div class="kpi">
 <div><b>① 已上线 · 12-08</b><span>K8s RTX PRO 4500：4×6 卡 TP24；单组非高可用；不发布性能</span></div>
-<div><b>② 已验收 · 售卖主上游</b><span>整节点 8×昇腾 950PR（一个 EP8 实例），自研 UB_MEM EP v2.1；单路 12.99 ms/步 ≈ 77 tok/s/用户</span></div>
+<div><b>② 已验收 · 售卖主上游</b><span>整节点 8×昇腾 950PR（一个 EP8 实例），自研 UB_MEM EP {esc(ep_ver)}；单路 {esc(n1_step_ms)} ms/步 ≈ {esc(n1_tok_s)} tok/s/用户</span></div>
 <div><b>④ 公网已验证 14/14 · 12-10</b><span>OpenRouter 入口 <code>/ascend-950pr/v1</code>；限电运行</span></div>
 <div><b>③ 规划中 · 未实施</b><span>B300 × 8 卡，NVLink 全互联；无实测数字</span></div>
 </div>"""
@@ -257,7 +267,7 @@ def page_flash(data: dict) -> str:
 
 <h2>2. 昇腾 950PR（已验收 · 现为售卖主上游）</h2>
 <p><b>形态</b>：{esc(asc["form"])}。<b>正确性</b>：{esc(asc["correctness"])}。<span class="small">{esc(asc["equivalence_note"])}。</span></p>
-{table("表 2：昇腾 950PR 整节点（8×950PR，一个 EP8 实例）五点推理性能（v2.1，UB_MEM 图捕获，N=1…32）", asc["perf_headers"], asc["perf_rows"])}
+{table(f"表 2：昇腾 950PR 整节点（8×950PR，一个 EP8 实例）五点推理性能（{esc(ep_ver)}，UB_MEM 图捕获，N=1…32）", asc["perf_headers"], asc["perf_rows"])}
 <p class="small"><b>表 2 口径</b>：{esc(asc["perf_note"])}。<b>售卖形态</b>：{esc(asc["api_note"])}。</p>
 
 <h2>3. B300（规划中，未实施）</h2>
@@ -281,10 +291,13 @@ def page_flash(data: dict) -> str:
 def build_registry(data: dict) -> dict:
     card = data["card"]["deepseek_row"]
     asc = data["card"]["ascend_pill"]
+    asc_info = data["ascend"]
+    ep_ver = asc_info["ep_version"]
+    _n1_step_ms, n1_tok_s = _asc_single_user(asc_info)
     return {
         "name": "DeepSeek Flash 推理部署",
-        "subtitle": "DeepSeek-V4.1-Flash-1017：昇腾 950PR × 8（自研 UB_MEM EP v2.1，已验收）与 K8s GPU 池 4×6 卡线上服务。",
-        "summary": "DeepSeek 推理部署统一收口：昇腾 950PR 八卡自研 UB_MEM 两级 EP v2.1（decode 图捕获，单路 77 tok/s/用户）；K8s RTX PRO 4500 4 节点 × 6 卡 TP24 线上服务；B300 规划中；OpenRouter 限电售卖入口 /ascend-950pr/v1 已公网验证 14/14。复现与 SOP 在 mch/deepseek_infer。",
+        "subtitle": f"DeepSeek-V4.1-Flash-1017：昇腾 950PR × 8（自研 UB_MEM EP {ep_ver}，已验收）与 K8s GPU 池 4×6 卡线上服务。",
+        "summary": f"DeepSeek 推理部署统一收口：昇腾 950PR 八卡自研 UB_MEM 两级 EP {ep_ver}（decode 图捕获，单路 {n1_tok_s} tok/s/用户）；K8s RTX PRO 4500 4 节点 × 6 卡 TP24 线上服务；B300 规划中；OpenRouter 限电售卖入口 /ascend-950pr/v1 已公网验证 14/14。复现与 SOP 在 mch/deepseek_infer。",
         "tags": ["DeepSeek", "DeepSeek-V4.1-Flash", "LLM 推理部署", "昇腾 950PR", "UB_MEM", "K8s", "SGLang", "OpenRouter"],
         "group": "llm-deepseek",
         "tagline": "昇腾 950PR × 8 自研 UB_MEM 已验收；OpenRouter 售卖入口已公网验证",

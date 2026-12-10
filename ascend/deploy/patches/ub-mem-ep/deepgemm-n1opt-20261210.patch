@@ -1,0 +1,78 @@
+--- a/csrc/jit/jit.hpp
++++ b/csrc/jit/jit.hpp
+@@ -56,7 +56,7 @@
+         return deterministic_algorithms;
+     }
+ 
+-    static constexpr int kMkAlignment = 256;
++    static constexpr int kMkAlignment = 64;
+ 
+     static int get_mk_alignment_for_contiguous_layout() {
+         return kMkAlignment;
+--- a/csrc/jit_kernels/heuristics.hpp
++++ b/csrc/jit_kernels/heuristics.hpp
+@@ -610,7 +610,9 @@
+     if (is_m_grouped(d.gemm_type)) {
+         const int block_m = Runtime::get_mk_alignment_for_contiguous_layout();
+         m_range = {block_m, block_m};
+-        int block_n = std::min<int>(L0CSizeBytes / (sizeof(float) * block_m), align(d.n, n_alignment));
++        // Keep block_n capped at block_cap (256 for dequant) so shrinking block_m does not reduce the
++        // N-grid parallelism below the 28 AI cores (decode has 1..3 active experts ~ 18-20 n-blocks/expert).
++        int block_n = std::min<int>({block_cap, L0CSizeBytes / (sizeof(float) * block_m), align(d.n, n_alignment)});
+         if (dtype.dequant_b && is_mn_major(d.major_b)) block_n = block_cap;
+         n_range = {block_n, block_n};
+     }
+--- a/deep_gemm/tilelang_ops/hc_prenorm.py
++++ b/deep_gemm/tilelang_ops/hc_prenorm.py
+@@ -40,6 +40,24 @@
+     num_k_splits_by_cores = num_aic_cores & -num_aic_cores
+     split_limit = min(num_k_splits_by_workload, num_k_splits_by_hidden, num_k_splits_by_cores)
+     num_k_splits = 1 << (split_limit.bit_length() - 1)
++    if deterministic:
++        # Production DeepInfer forces deterministic_algorithms(True) on NPU. Keep the split count independent
++        # of num_tokens (batch invariant) but calibrate it for both decode and prefill on 950PR: for the model
++        # shape K=20480 (80 hidden blocks) deterministic store phases cost ~O(num_k_splits), and 10 splits
++        # measured 6.56us(M=1)/12.62us(M=128) vs 8.91/17.49 at the old power-of-two cap (4).
++        det_best = min(num_aic_cores, num_hidden_blocks, 10)
++        while det_best > 1 and num_hidden_blocks % det_best != 0:
++            det_best -= 1
++        num_k_splits = det_best
++    elif num_token_blocks == 1 and num_aic_cores > num_k_splits:
++        # With a single token block cores_per_split is pinned to 1, so the old split cap (a power-of-two
++        # divisor of num_aic_cores) left most AIC cores idle. Use the largest hidden-block divisor that
++        # fits num_aic_cores: e.g. decode K=20480 -> 80 hidden blocks, 28 cores -> 20 splits (4.3us vs 8.9us).
++        int_best = min(num_aic_cores, num_hidden_blocks, num_k_splits_by_workload)
++        while int_best > 1 and num_hidden_blocks % int_best != 0:
++            int_best -= 1
++        if int_best >= num_k_splits:
++            num_k_splits = int_best
+ 
+     active_aic_cores = num_k_splits * min(num_aic_cores // num_k_splits, num_token_blocks)
+     cores_per_split = active_aic_cores // num_k_splits
+@@ -205,7 +223,7 @@
+                             sqr_sums = T.simd.alloc_var('float32')
+                             sqr_sums = T.simd.vdup(T.float32(0), 'float32', f32_mask)
+ 
+-                            for row in T.Serial(half_block_num_tokens):
++                            for row in T.Serial(actual_aiv_num_tokens):
+                                 row_acc = T.simd.alloc_var('float32')
+                                 row_acc = T.simd.vdup(T.float32(0), 'float32', f32_mask)
+                                 nz_ptr = T.simd.make_ubuf_ptr(
+--- a/tests/generators.py
++++ b/tests/generators.py
+@@ -581,6 +581,7 @@
+         b_dtype: torch.dtype,
+ ):
+     def create_test(num_groups, expected_m, n, k, major_b):
++        import deep_gemm
+         return GemmTestDesc(
+             GemmType.MGroupedContiguousWithPsumLayout,
+             a_dtype, b_dtype, torch.bfloat16,
+@@ -588,6 +589,7 @@
+             Major.K, major_b,
+             accumulate=False,
+             num_groups=num_groups,
++            alignment=deep_gemm.get_mk_alignment_for_contiguous_layout(),
+             recipe=(1, 1, 32),
+             tag=f'm-grouped, expected-m={expected_m:>4}'
+         )

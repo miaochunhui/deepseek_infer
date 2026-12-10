@@ -80,6 +80,15 @@ def worker(rank, world, q):
             else:
                 ref_deq.append(None)
 
+        exp_cnt = [0 if r is None else r.shape[0] for r in ref_deq]
+        pad_start = []
+        run = 0
+        for c in exp_cnt:
+            pad_start.append(run)
+            if c > 0:
+                run += (c + align - 1) // align * align
+        exp_psum = [pad_start[le] + exp_cnt[le] for le in range(E_r)]
+
         ok = True
         res = {}
         ps = {}
@@ -96,20 +105,20 @@ def worker(rank, world, q):
                 print("[r%d] %s recv_x not tuple: %r" % (rank, mode, type(recv_x)), flush=True)
                 continue
             deq = tile_kernels.quant.cast_back(pair, fmt="bf16", x_block_size=(1, 32)).float().cpu()
-            mode_ok = True
-            prev = 0
+            mode_ok = psum == exp_psum
+            if not mode_ok and rank in (0, 4):
+                print("[r%d] %s psum mismatch got[-4:]=%s exp[-4:]=%s" % (
+                    rank, mode, psum[-4:], exp_psum[-4:]), flush=True)
             total_match = 0
             total_exp = 0
             for le in range(E_r):
-                cur = psum[le]
-                block = cur - prev
-                prev = cur
                 rows = ref_deq[le]
                 if rows is None:
                     continue
                 cnt = rows.shape[0]
                 total_exp += cnt
-                got = deq[cur - block:cur - block + cnt]
+                start = pad_start[le]
+                got = deq[start:start + cnt]
                 # match each expected row to a got row exactly (maxabs < 1e-3 due to cast_back rounding)
                 used = [False] * cnt
                 m = True

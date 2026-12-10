@@ -28,11 +28,13 @@ def make_case(T, H, E, K, rank, seed, dev):
     tw = torch.where(drop, torch.zeros_like(tw), tw).to(torch.float32)
     shared = (torch.randn(T, H, dtype=torch.float32) * 0.1).to(torch.bfloat16)
     if rank == 0:
-        # force all-remote and all-local patterns when E > 8
-        ti[1, :] = torch.tensor(list(range(E - 1, max(E - 1 - K, -1), -1))[:K], dtype=torch.int64)
-        ti[1, drop[1]] = -1
-        ti[2, :] = torch.arange(K, dtype=torch.int64)
-        ti[2, drop[2]] = -1
+        # force all-remote and all-local patterns when E > 8 (guard T for small-batch edge cases)
+        if T > 1:
+            ti[1, :] = torch.tensor(list(range(E - 1, max(E - 1 - K, -1), -1))[:K], dtype=torch.int64)
+            ti[1, drop[1]] = -1
+        if T > 2:
+            ti[2, :] = torch.arange(K, dtype=torch.int64)
+            ti[2, drop[2]] = -1
     ref = torch.zeros(T, H, dtype=torch.float32)
     for t in range(T):
         for k in range(K):

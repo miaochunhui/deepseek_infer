@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ub950_openai_server.py -- 8x Ascend 950PR（UB_MEM EP v2.1）的 OpenAI 兼容售卖前端（供 OpenRouter 供应商接入）。
+"""ub950_openai_server.py -- 8x Ascend 950PR（UB_MEM EP v2.2）的 OpenAI 兼容售卖前端（供 OpenRouter 供应商接入）。
 
 跑在哪：950PR 一体机（root），由 `run-ub950-api.sh` 包装环境后启动；8 个 rank 进程（每进程 1 张 NPU，EP8 成组）
 各建一份离线 LLM 引擎（DeepInfer v13.8 + ub-ep 接入补丁 + 自研 UB_MEM 数据面），rank 0 额外起 HTTP 服务并广播
@@ -22,8 +22,9 @@
 
 执行形态（串行单路，2026-12-10 实测定稿）：
   · 引擎按 max_num_seqs=1 建（只捕获 batch=1 的 decode 图）；一次只把 1 个请求交给 8 卡 EP8 组执行，其余已接纳的
-    请求在 HTTP 层排队，前一个结束后立刻接着跑。N=1 实测 decode 12.99 ms/token（≈77 tok/s，见 PLAN §4.9 表 H），
-    单用户体验比 4 路同批（35.5 tok/s/user）更快，也更省电、无批间干扰。
+    请求在 HTTP 层排队，前一个结束后立刻接着跑。UB_MEM EP v2.2（fast T=1 + align64 + 多流重叠 + mHC 融合）逐步
+    直接计时实测 N=1 decode 18.72 ms/token（≈53.4 tok/s，引擎口径；见 PLAN §4.11 表 K）；旧发布值 12.99 ms/token
+    是 margin 差分受调度占位步污染的伪影（PLAN §4.11 首轮失败/反证清单）。
   · 不把多个请求放进同一批：full 验证首轮在"4 路并发同批 prefill"时两次触发设备侧 AIVEC 内核异常
     （ScatterElementsV2_high_performance，error code 334，分别落在两张不同的卡上，详见 README 首轮失败记录）；
     单路形态当天几十次请求零复现。后端若恢复要开批，须先在 950PR 上单独定位该内核问题并重跑 full 验证。
@@ -977,7 +978,7 @@ class ApiServer(ThreadingHTTPServer):
 # --------------------------------------------------------------------------- #
 
 def _prepare_rank_env(cfg: dict[str, Any]) -> None:
-    """与 run-ub950.sh 的 ubmem 形态（v2.1 graph_ubmem）一致，另把 prefill 尝试间隔设为 1、关掉逐步统计日志。"""
+    """与 run-ub950.sh 的 ubmem 形态（v2.2 graph_ubmem）一致，另把 prefill 尝试间隔设为 1、关掉逐步统计日志。"""
     env = {
         "HOME": "/home/mch",
         "PYTHONFAULTHANDLER": "1",

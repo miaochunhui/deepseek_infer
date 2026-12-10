@@ -1,5 +1,5 @@
 [Unit]
-Description=ub950 OpenAI-compatible serving API (8x Ascend 950PR, UB_MEM EP v2.1)
+Description=ub950 OpenAI-compatible serving API (8x Ascend 950PR, UB_MEM EP v2.2)
 After=network-online.target
 Wants=network-online.target
 

@@ -1,0 +1,85 @@
+--- a/deepinfer/pcie_engram.py
++++ b/deepinfer/pcie_engram.py
+@@ -19,6 +19,12 @@
+ 
+ Collective order is deterministic, so every rank performs the same sequence of
+ HCCL calls as long as callers invoke fetch on all ranks (the model does).
++Per-rank token counts may differ across DP ranks in the same prompt step (a rank
++with no scheduled request runs the engine's empty prompt placeholder, T=1), so
++`fetch` first agrees on the group-max token count and pads every rank's metadata
++block to that geometry before any data-shaped collective. `fetch_graph_safe`
++keeps per-shape static exchanges for graph capture and therefore relies on the
++decode graph size being uniform across the engram group (e.g. max_num_seqs=1).
+ 
+ Graph-safe mode (decode NPU graph capture): `fetch_graph_safe` is a device-only
+ implementation that never synchronizes with the host (.cpu()/.item()/nonzero/
+@@ -306,19 +312,43 @@
+         row[valid] = flat[valid] % entries_of[valid]
+         meta = torch.stack([layer_of, row, owner], dim=1).to(torch.int32)
+ 
+-        # Round 1: request counts per owner (so every rank knows the serve volume).
+-        if bool(valid.any()):
+-            my_counts = torch.bincount(owner[valid], minlength=world).to(torch.int32)
+-        else:
+-            my_counts = torch.zeros(world, dtype=torch.int32, device=host)
+-        counts_flat = torch.empty(world * world, dtype=torch.int32, device=device)
+-        dist.all_gather_into_tensor(counts_flat, my_counts.to(device), group=self.group)
+-        counts = counts_flat.view(world, world).cpu()
+-
+-        # Round 2: all request metadata (layer, local row, owner=-1 for padding).
+-        meta_flat = torch.empty(world * total * 3, dtype=torch.int32, device=device)
++        # Round 1: agree on the group-max token count. Under DP attention the NORMAL scheduler
++        # may run a real prompt on some ranks while other ranks execute the empty prompt
++        # placeholder (T=1) in the same step: the step type (is_prompt) is voted uniformly, T
++        # is not. Exchange token counts with a fixed 1-element shape so every rank can pad its
++        # metadata block to the same [num_layers, T_max, num_entries] geometry.
++        tokens_local = torch.tensor([num_tokens], dtype=torch.int32, device=device)
++        tokens_all = torch.empty(world, dtype=torch.int32, device=device)
++        dist.all_gather_into_tensor(tokens_all, tokens_local, group=self.group)
++        num_tokens_max = int(tokens_all.cpu().max().item())
++        assert num_tokens_max <= self._num_max_tokens, (num_tokens_max, self._num_max_tokens)
++
++        # Round 2: all request metadata (layer, local row, owner=-1 for padding), padded with
++        # owner=-1 rows up to T_max so every rank all_gathers an identical shape.
++        pad_rows = num_layers * num_entries * (num_tokens_max - num_tokens)
++        if pad_rows > 0:
++            pad = torch.zeros((pad_rows, 3), dtype=torch.int32, device=host)
++            pad[:, 2] = -1
++            meta = torch.cat([meta, pad], dim=0)
++        meta_total = meta.shape[0]
++        meta_flat = torch.empty(world * meta_total * 3, dtype=torch.int32, device=device)
+         dist.all_gather_into_tensor(meta_flat, meta.reshape(-1).to(device), group=self.group)
+-        meta_all = meta_flat.view(world, total, 3).cpu()
++        meta_all = meta_flat.view(world, meta_total, 3).cpu()
++        owners = meta_all[:, :, 2]
++        assert bool(((owners >= -1) & (owners < world)).all()), "engram fetch invalid owner in meta_all"
++        for layer_idx in range(num_layers):
++            layer_mask = (owners >= 0) & (meta_all[:, :, 0] == layer_idx)
++            if bool(layer_mask.any()):
++                layer_rows = meta_all[:, :, 1][layer_mask]
++                assert int(layer_rows.min()) >= 0 and int(layer_rows.max()) < entries[layer_idx], (
++                    "engram fetch row out of range layer=%d min=%d max=%d entries=%d"
++                    % (layer_idx, int(layer_rows.min()), int(layer_rows.max()), entries[layer_idx]))
++        # Derive counts from the single meta_all source of truth so every rank also agrees on
++        # served/max_served and the Rounds 3/4 response shapes without a separate counts gather.
++        valid_meta = owners >= 0
++        src_idx = torch.arange(world, dtype=torch.int64, device=host).view(world, 1).expand_as(owners)[valid_meta]
++        own_idx = owners[valid_meta].to(torch.int64)
++        counts = torch.bincount(src_idx * world + own_idx, minlength=world * world).to(torch.int32).view(world, world)
+ 
+         # Round 3: weight rows this rank must serve, padded to the global max.
+         served = counts.sum(dim=0)
+@@ -341,6 +371,13 @@
+             slots_cat = torch.cat([triple[2] for triple in triples])
+             layer_cat = torch.cat([meta_all[triple[0], triple[1], 0] for triple in triples])
+             row_cat = torch.cat([meta_all[triple[0], triple[1], 1] for triple in triples])
++            served_rank = int(counts[:, rank].sum())
++            assert int(slots_cat.numel()) == served_rank, (
++                "engram fetch slots length mismatch rank=%d n=%d served=%d max_served=%d"
++                % (rank, int(slots_cat.numel()), served_rank, max_served))
++            assert int(slots_cat.min()) >= 0 and int(slots_cat.max()) < max_served, (
++                "engram fetch slots out of range rank=%d min=%d max=%d max_served=%d served_rank=%d"
++                % (rank, int(slots_cat.min()), int(slots_cat.max()), max_served, served_rank))
+             for layer_idx in range(num_layers):
+                 selected = layer_cat == layer_idx
+                 if not bool(selected.any()):

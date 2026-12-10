@@ -307,7 +307,12 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 
 **表 H 口径更正（2026-12-10 10:2x，owner：「我关心的是整个节点的推理性能，不要按单卡计算」）**：本机 8 张 950PR 是**一个 EP8 实例**——8 rank 进程各占 1 卡、同一时刻只跑同一批 N 路请求（每个 rank 都冗余算同一批、仅 dp_rank 0 上报），不存在 8 个可各自接流的独立副本。因此：`prefill_tok_s_per_rank = (pt_long−pt_short)·N/Δt` 就是**整节点**对这 N 路的合计新 token 吞吐（例：N=4 时 4 路×95 个新 token ÷ 墙钟 = 3221.6 tok/s 整节点）；`decode_tok_s_per_gpu = N/decode_step` 就是**整节点** N 路合计吐字（N=1 时 77.0 tok/s 即整节点单路用户速度，N=4 时 141.9 tok/s 为 4 路合计/35.5 tok/s/用户）。脚本里的 `*_agg7 = EP ×` 字段（`ub950-ubmem-5pt-v2.json` 的 `prefill_tok_s_agg7`/`decode_tok_s_agg7`，以及旧页「7 rank 聚合」说法）是按"每 rank 独立 N 路 × 8 副本"外推的名义值，**不是本机实测、不可发布**；JSON 的 `config.npu_summary` 仍写「7x Ascend 950PR (PCIe, no UB)」也是旧脚本残留标签。对外一律用整节点口径（公开页表 2 于 module `2026-12-10.2` 改为「整节点 Prefill / 整节点 Decode / 单路用户」，不再出现"/卡"或"/GPU"）。下表列名沿用脚本原名，读数按上述整节点口径解读。
 
-对比 v1（eager）：N=1 decode step 130.75→12.99 ms（**10.1×**），N=4 234.56→28.18（8.3×），N=8 263.08→38.62（6.8×），N=16 308.74→53.78（5.7×），N=32 由容量溢出失败→77.92 ms 完成；Prefill（整节点，脚本列名 tok/s/rank）N=1/4/8/16 由 236/284/272/262 → 1396/3222/2071/1725 tok/s（4.4–11.3×）。v2.1 相对优化前 v2：Prefill +18.0%/+23.4%/+7.6%/+3.9%/+2.9%，decode N=16 −2.7%，其余在负载噪声内（v2: 12.64/28.24/38.00/55.27/77.26 ms）。N=1 Prefill 仅 1396（基线 −27%）主因动态 prefill 每层仍有 ~4 次主机同步 + 双跳（孪生/板内）行拷贝；N≥16 decode 落后 4–11% 主因静态路径每层 3 次 MTE 拷贝（板内 60–90 GB/s）+ 计数元数据小内核与接收固定 C_bd 桶（T=32 时 m_recv=528 行）；见 §5 后续 ROI 项。
+**表 H decode 列与 PCIe 对照列证伪（2026-12-10 14:xx +08，详见 §4.11）**：旧 `experiments_pcie_metrics.py` 用 margin 差分
+`(median_wall(out=1+K)−median_wall(out=1))/K` 抽 decode 步长，两次墙钟都含调度占位步与 harness 固定开销，差分结果（N=1
+12.99 ms≈77 tok/s、PCIe 13.61 ms 等）是**伪影**：同引擎日志 `engine_step:decode` 约 38–40 ms、公网 API 实测约 30–40 ms/token，
+与逐步直接计时基线 38.11 ms 一致。表 H 仅保留作历史；当前口径数字见 §4.11 表 L（逐步直接计时同表重跑，含 N=1 优化后与 PCIe 回退）。
+
+对比 v1（eager，旧 margin 口径，同样受伪影影响，仅作历史）：N=1 decode step 130.75→12.99 ms（**10.1×**），N=4 234.56→28.18（8.3×），N=8 263.08→38.62（6.8×），N=16 308.74→53.78（5.7×），N=32 由容量溢出失败→77.92 ms 完成；Prefill（整节点，脚本列名 tok/s/rank）N=1/4/8/16 由 236/284/272/262 → 1396/3222/2071/1725 tok/s（4.4–11.3×）。v2.1 相对优化前 v2：Prefill +18.0%/+23.4%/+7.6%/+3.9%/+2.9%，decode N=16 −2.7%，其余在负载噪声内（v2: 12.64/28.24/38.00/55.27/77.26 ms）。N=1 Prefill 仅 1396（基线 −27%）主因动态 prefill 每层仍有 ~4 次主机同步 + 双跳（孪生/板内）行拷贝；N≥16 decode 落后 4–11% 主因静态路径每层 3 次 MTE 拷贝（板内 60–90 GB/s）+ 计数元数据小内核与接收固定 C_bd 桶（T=32 时 m_recv=528 行）；见 §5 后续 ROI 项。
 
 ### 4.10 对外售卖 API（OpenRouter 供应商形态；2026-12-10 09:1x–09:5x +08，owner 指令「把950pr的demo做成可供OpenRouter售卖的模式，需要给出api」）
 
@@ -322,7 +327,7 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 | 09:27–09:30 | 本机 smoke #1 | FAIL：rank 0 拿到空 `peer_conns` 假死 180 s → 先建 8 根管道再起进程；加 `PR_SET_PDEATHSIG` | README §8-2；`verify-local-smoke-1.json` |
 | 09:33:59 | 本机 smoke #2（HTTP，3 个模型请求，144 token） | `UB950_PROVIDER_VERIFY verdict=PASS mode=smoke items=10 ok=10 failed=0 model_requests=3 max_tokens_sum=144 dur_s=5.4` | `verify-local-smoke-2.json` |
 | 09:34 / 09:41 | 本机 full #1 / #2（4 路同批并发闸） | 两次触发设备 AIVEC 内核异常（`ScatterElementsV2_high_performance`，error 334；rank 4 与 rank 2 各一次，PTA 507011），整组重启；#1 为 13/14、#2 为 12/14（后者另含测试脚本 thinking 上限 64 截断答案的用例问题，已改 160） | README §8-3；`verify-local-full-1.json`、`verify-local-full-2.json`；远端 `/root/ascend/log/debug/plog/plog-892020_*.log`、`plog-896567_*.log` |
-| 09:42–09:45 | 定稿执行形态 | 改**串行单路**：`max_num_seqs=1`（仅捕获 batch=1 decode 图，N=1 12.99 ms/step≈77 tok/s/用户）、`max_concurrent=4`（1 执行+3 排队）；launcher 退出路径改 `os._exit` 防停机挂死；服务加自签 TLS | README §3、§8-3/4/7；`UB950_API_READY 2026-12-10T09:45:43+0800 scheme=https … max_num_seqs=1 max_concurrent=4 … duty=0.5/300s` |
+| 09:42–09:45 | 定稿执行形态 | 改**串行单路**：`max_num_seqs=1`（仅捕获 batch=1 decode 图；当时引用的 N=1 12.99 ms/step≈77 tok/s 系旧 margin 伪影，14:xx 已证伪，v2.2 生产等价真值 18.70 ms/step≈53.5 tok/s，见 §4.11）、`max_concurrent=4`（1 执行+3 排队）；launcher 退出路径改 `os._exit` 防停机挂死；服务加自签 TLS | README §3、§8-3/4/7；`UB950_API_READY 2026-12-10T09:45:43+0800 scheme=https … max_num_seqs=1 max_concurrent=4 … duty=0.5/300s` |
 | 09:44–09:48 | 第二 frpc 隧道 + 两台 edge 子路由 | 中继端口 6095 被云防火墙过滤（frpc 显示 success 但外网不可达）→ 改 6028 可达；edge 首跑缩水闸因注释含 `reverse_proxy` 误报 → 改写后 `EDGE_UB950_APPLY verdict=PASS edges=2 action=apply stamp=20261210T094853`，r640-63/64 各 `UB950_EDGE_ROUTE verdict=PASS blocks=203->203 probes=docs=401,gitlab=200,dsh-alpha-mch=401,api=503 route_probes=api@950/healthz=200,api@950/v1/models=200` | `edge_apply_1.log`、`edge_apply_2.log`；README §8-5/6 |
 | 09:49:30–09:49:48 | **公网定稿验证**（真实证书 TLS + 两 edge + frps 6028 + 自签回源 + 950PR；`--mode full`） | `UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=17.5 ts=2026-12-10T09:49:48+0800`。含非流式/流式（TTFT 717 ms/20 token 1364 ms）、工具调用非流式+流式（`get_weather {"city":"杭州","days":2}`）、多轮工具回填、thinking 模式（reasoning 107 字符 + 「鸡 5 只，兔 3 只。」）、并发闸（6 并发送达→4×200 逐个跑完 + 2×429 `concurrency_cap`） | `verify-public-full-1.json`、`public-verify-server-tail.log` |
 | 09:49:49 | 验证后服务状态 | `/healthz` → `batches=10 completion_tokens=278 busy=0`；实例未重启、无 507011/aivec | `public-verify-server-tail.log` |
@@ -355,9 +360,89 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 | 10:25–10:27 | 同上 → `mch/web@4254e79ad` | 门：`LOCAL_PATH_ANNOTATION PASS pages=742 ok=742 applied=0`；`PAGE_VERSIONS PASS pages=103 ok=103`；`PAGE_VERSION_INJECT PASS ok=26 needs=0 bad=0`；`OPENSOURCE_PAGES PASS pages=103 drift=0 problems=0`。提交 `661a53eb2`（4 文件 +33/−15，`WEB_PRECOMMIT PASS checks=11 staged=4`）→ **首推被祖先检查拦下**（远端 main 在 fetch 后前进到 `455ffa485`，`ancestor_check=FAIL`，未 push）→ `git rebase 455ffa485` 无冲突得 `4254e79ad`，重跑三门仍 PASS → push `455ffa485..4254e79ad`，`PUSH_AFTER remote_main=4254e79ad7748e6047ea006099cfa367887df1b6 match=PASS` | `mweb-commit-2026-12-10.2.log`、`mweb-push-2026-12-10.2.log` |
 | 10:27–10:28 | 公网回读 + 生产读取面 | `publish_opensource --dry-run`：`OPENSOURCE_PUBLISH verdict=PASS pages=3 published=0 skipped=3 failed=0 mode=check`（三页 `managed_upstream`，live 三 sha 与仓内一致：llm `20147451f8b1fb57`、deepseek `26679e24c1d84dc1`、flash `68e4a1ee1aa54066`）；公网回读三页**逐字节 match=PASS**；flash 页断言：新表题 ×1、`整节点 Prefill（tok/s）` ×1、`整节点 Decode（tok/s）` ×1、`也不把整节点值乘以 8` ×1，`tok/s/卡` / `tok/s/GPU` / `Prefill tok/s/rank` 均 0 次；线上字节 `PAGE_SANITIZED verdict=PASS files=3 findings=[]`、`SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`（742,271 B）；首页镜像 sha `41c9687c4b78997c`；`/data/dev/web` HEAD=`4254e79ad`（=origin/main） | `publish-dryrun-2026-12-10.2.log`、`live-site-2/out/**`、`live-index-2.html`、`page-sanitized-live-2.json`、`a4-live-2.json` |
 
+### 4.11 v2.2：N=1 decode 单路吞吐专项优化（2026-12-10 11:1x–15:xx +08；owner：「优化并发 N=1 时的单路用户（tok/s）」）
+
+**结论**：8×950PR 整节点（一个 EP8 实例）N=1 decode 在同 harness 逐步直接计时下从基线 **38.1136 ms（26.24 tok/s）** 压到 **18.7214 ms（53.41 tok/s）**（实验口径），生产组件回灌后复测 **18.6951 ms（53.49 tok/s，run2 18.8193）**，步长 −50.9%、吞吐 **2.04×**；五点同表口径（逐步直接计时、max_num_seqs=32、短 prompt、K=16、ZOS=1）N=1 = **19.5839 ms（51.06 tok/s）**，同口径 PCIe 回退 33.3136 ms，快 **41.2%**。旧发布 12.99 ms/77 tok/s 已证伪为 margin 差分伪影，公开页/provider doc/serving README/API 服务说明/本 PLAN 全部纠正。证据根目录 `$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/`（过程与失败全账见 `$EV/WORKLOG.md`）。
+
+**第一性原理与链路上限（参考 `SiriusNEO/deep-kernel-agent` 的 SOL 规范与 Ascend 950 wiki）**：每 token 每卡必读复制权重约 8.22 GB（attention 40L 5.15 GB fp8 + shared 1.42 GB fp8 + router/HC/norm ~0.33 GB + lm_head bf16 1.324 GB；routed 专家按激活 top6 仅 ~14–56 MB/卡/步），HBM 规格 1.6 TB/s 下界 **5.14 ms**，按实测 stream copy 1.45 TB/s 为 **5.67 ms**；基线 38.11 ms = SOL 6.7–7.4×，v2.2 18.7–19.6 ms = SOL 2.7–3.4×（SOL%≈27–30%）——decode M=1 始终是延迟/小消息链受限，不是 HBM 带宽打满。链路微基准（11:20:30–11:22:48，nproc=256，loadavg 1.41→4.83，`links.json`/`links.log`）：HBM bf16 copy 1440.9–1448.4 GB/s、fill 1562–1602 GB/s；torch bf16 GEMV（lm_head 129280×5120）0.778 ms = 1.70 TB/s；PCIe pinned 1 MB–256 MB 50–58 GB/s（4 KB single 23 µs）；板内 4 卡 UB a2a 8 MB 72.1 µs（116 GB/s）/64 MB 475 µs（141 GB/s）、≤256 KB ~50 µs；跨板 twin P2P 64 KB 62 µs、64 MB 15–18 GB/s；8 卡 sparse a2a C=6/64/154 为 0.059/0.17–0.24/0.121 ms；MTE 段拷贝 60–90 GB/s、自动 epoch 栅栏 0.007 ms/epoch、graph node ~0.5 µs/node。基线 trace：EP 胶水 21.4 ms（53%，dispatch 152.5 kernel/层 + combine 47.2/层）、align256 routed 6.3 ms（16%）、mHC/attn/dense/lm_head 8–9 ms、shared 1.3 ms、rank wait/gaps 4.7 ms（`trace_n1.phase.txt`）。
+
+表 K：优化项 A/B（同 harness `run_profile_n1.sh` 直接 `engine.step()` 中位数，N=1，max_num_seqs=1、生产等价 env；逐行累计状态）
+
+| 累计状态 | 中位步长 ms（run2） | tok/s | 相对上一行 | 证据（`$EV/`） |
+|---|---|---|---|---|
+| 基线 v2.1（align256，torch 胶水 EP） | 38.1136（37.8084） | 26.24 | — | `profile_n1.json`、`trace_n1.kernel_details.csv` |
+| + fast T=1 EP 路径（dispatch+combine 设备端内核） | 26.4173（26.4113） | 37.85 | −11.70 ms | `profile_n1_fast2.json` |
+| + DeepGEMM align64（block_n cap） | 23.2506（23.0288） | 43.01 | −3.17 ms | `profile_n1_align64.json` |
+| + psum 有效行契约修正（aligned_start+valid_count） | 21.2702（21.2642） | 47.01 | −1.98 ms | `profile_n1_psumfix.json` |
+| + hc_prenorm 有效行循环修复 | 20.7205（20.7904） | 48.26 | −0.55 ms | `profile_n1_hcsplit.json` |
+| + combine 侧流与 shared expert 多流重叠 | 20.0101（19.8343） | 49.97 | −0.71 ms | `profile_n1_overlap.json` |
+| + deterministic hc split=10 与 dispatch gather/scatter/push 融合 | 19.2904（19.3912） | 51.84 | −0.72 ms | `profile_n1_dispopt.json` |
+| + 元数据 UB 打包单次 MTE3、scatter 跳过无效行 | 19.0160（18.9956） | 52.59 | −0.27 ms | `profile_n1_metapack.json` |
+| + mHC T=1 三合一 SimdVF 融合核 | 18.7214（18.8099） | 53.41 | −0.29 ms | `profile_n1_mhcfuse.json` |
+| **生产组件回灌后复测**（site-packages DeepGEMM + 生产 UB fork + DeepInfer） | **18.6951（18.8193）**；热机复跑 18.8557（18.9821） | **53.49** | 复现 | `prod_gates/prod_profile_n1.json`、`probe_profile_repeat/profile_repeat.json` |
+
+表 K2：最终生产 trace 瓶颈分解（`prod_gates/prod_trace_n1.phase.txt`，纯 decode 窗口 prepare idx=3 span 19.442 ms，profiler 偏高 ~0.75 ms）
+
+| 项（40 层合计，除非标注） | 耗时 | 口径/说明 |
+|---|---|---|
+| stream25 busy / gaps | 15.026 / 3.458 ms | 主流计算与暴露空泡 |
+| stream23 HCCL busy / 与主流重叠 | 10.767 ms / 80.1% | 暴露跨 rank 通信 ~2.1 ms |
+| dispatch / routed d1 / rsw / d2 | 2.71 / 1.70 / 0.27 / 1.03 ms | 67.8 / 42.5 / 6.7 / 25.8 µs/层（`ub_t1_recv_meta` 14.51 µs、`routed_d1` 含 dequant m-grouped） |
+| shared d1 / ssw / d2 | 0.76 / 0.17 / 0.43 ms | HBM 读受限（MTE2 0.90–0.95） |
+| combine_to_mhcpost | 2.61 ms | 侧流 pack/fence/twin a2a 与 shared 重叠后剩余等待；`ub_wait_auto` n=80 合计 1.637 ms |
+| mHC / HC prenorm | mhc_reduce_split_sinkhorn_t1 4.47 µs×80；mhc_post 3.06 µs×80；pre_apply 2.75 µs×80；tf32_hc_prenorm 7.39 µs×80 | mHC T=1 融合核把三算子链合成单核 |
+| 其他热点（每次调用均值） | sparse_attn 12.42 µs×38、per_token_cast 4.47 µs×120、swiglu 5.62 µs×80、ub_copy_segments 9.98 µs×40 | norm/rope/cast 与 28-AIC 未吃满的小 GEMM 为下一批 ROI |
+
+**反证 / 已证伪（不采纳，判据留档）**：
+- GEMM B 改 `NORMAL_FIRST_VICTIM` L2 hint（`DG_CFG_L2B=1`）：全模型 21.6430 ms（run2 21.9859），比不改的 20.7205 ms **慢 0.92 ms**；单形状 dense sweep 的 2.2× 提升是 20 次重复调用命中 128 MiB L2 的伪影（`$B/dg_dense_sweep.log`，`$B=/home/mch/dev/bench-noub/n1opt-20261210/`）。`block_k=512` 单改无效。
+- mHC prenorm 拆 20 splits 只在非 deterministic 路径生效；DeepInfer 在 NPU 恒开 `use_deterministic_algorithms(True)`，生产改固定 splits=10（与 M 无关、batch-invariant；`hc_prenorm_probe4.py`：M=1 8.91/6.86/6.56/7.41/8.08 µs @splits 4/8/10/16/20，M=1 vs M=7 row0 逐位相等）；非 deterministic 路径保留最大约数规则。
+- mHC 融合首版标量单线程版正确（d_comb=5.96e-8）但 ~10.2 µs/调用（AIV 标量访存 ~30 ns/次）→ SimdVF 寄存器版 2.60 µs（隔离探针 `mhc_fuse_timing_probe.py`）。
+- `swiglu_probe` 首版把 host 发射等待计入设备时间（65–85 µs）；改 graph 内 20 次调用后 aligned_end 45.6 µs vs DeepGEMM reference valid-end 5.9 µs，才定位 psum 契约缺陷。
+- mHC prenorm 首版探针误用 K=5120（真实 K=20480），结论「split-K 无收益」被推翻重测；贪心 token 逐位相等不能作判据（模型自身两次运行即不同）。
+- 首轮 trace/profile 事故留证：`profile_n1-run1-fail-507035.log` 崩溃于 `main_empty`（空 `multi_modal_data` dict）用例——DP rank 异步 schedulable 导致同一步 prompt T 混合触发 engram host fetch 形状错配（见 表 M 行与 WORKLOG §12.1；先前“传 None 触发”的记录已按 traceback 更正）；trace case 单 rank 执行致 rank0 卡集合通信死锁（`profile_n1-run2.log`，改全 rank 共跑、仅 rank0 开 profiler）；早前 SIGKILL 遗留 Alarm 8C4BA00C 经逐卡 reset 恢复（见 WORKLOG §2）。
+
+表 L：五点重测（v2.2 直接逐步计时，**同表同口径**；`METRICS_RESULT verdict=PASS mode=graph_ubmem_direct_zos1 rows=5` / `mode=graph_pcie_direct_zos1 rows=5`）
+
+口径：直接驱动 `engine.step()`；prefill = `max_tokens=1` 运行中到最后一个产出步为止的全部 step 墙钟之和（覆盖长 prompt 分块预填；含 ~1.5 ms 调度起始占位步，短/长差分抵消；不含收尾/ flush）；decode = `max_tokens=1+K` 运行中全部 N 路输出 `num_output_tokens>=2` 的 step 墙钟中位数；显式 `ZOS=1`（与 NORMAL 引擎默认/售卖服务一致）、`PREFILL_ATTEMPT_INTERVAL=1`、`ANY=1`、nextn=0、eplb=0；batch 2048、len 32768、K=16、repeats=3、`max_num_seqs=32`（N=1…32 同引擎，捕获 7 个批图）；nproc=256；loadavg ubmem 起 `3.42/7.07/6.33` 止 `6.32/6.53/7.03`，pcie 起 `~6.32` 止 `6.02/7.77/7.54`；NPU 利用率未采。**首轮失败留证**：脚本首版误把 ZOS 默认设 0，得 N=1 20.3945 ms（pcie 34.4504），`--max-seqs 1` 复现 20.3891 ms、同 harness profile 18.70–18.86 ms（热机复跑 18.86）→ 定位 `EngineArgs.__post_init__` 对 NORMAL 默认 ZOS=1；同脚本 ZOS=0 vs 1 差 0.81–0.87 ms/步；`--max-seqs 1` ZOS=1 探针 19.515 ms 与五点 19.584 ms 一致；五点短 prompt K=16 与 profile（较长 prompt、K=33）剩余 ~0.7–0.85 ms 归因 harness/prompt/K（两口径原始逐步均保留，不篡改首轮 JSON）。旧 margin 表与旧 5pt JSON 保留为历史证据但**不可混比**。
+
+| N | 整节点 Prefill tok/s | decode 每步 ms | 整节点 Decode tok/s | 单路用户 tok/s | PCIe 回退 decode ms（同口径） | decode 相对 PCIe | engine TTFT ms（长 prompt N 路） |
+|---|---|---|---|---|---|---|---|
+| 1 | 1218.1 | **19.5839** | 51.1 | 51.1 | 33.3136 | **快 41.2%** | 279.9 |
+| 4 | 2850.8 | 45.1902 | 88.5 | 22.1 | 47.5379 | 快 4.9% | 413.1 |
+| 8 | 1875.2 | 55.2494 | 144.8 | 18.1 | 57.7783 | 快 4.4% | 690.8 |
+| 16 | 1575.2 | 66.9340 | 239.0 | 14.9 | 68.5132 | 快 2.3% | 1251.6 |
+| 32 | 1379.6 | 87.6536 | 365.1 | 11.4 | 86.2678 | 慢 1.6% | 2493.6 |
+
+证据：`$EV/final_5pt/metrics_ubmem_5pt.json`（sha256 前缀 c11cfaec1c6abf70）、`$EV/final_5pt/metrics_pcie_5pt.json`（28648f5491405797）、`$EV/final_5pt/{ubmem,pcie}.log`、`$EV/final_5pt/npusmi_{start,end}.txt`、首轮（ZOS=0）`$EV/metrics_ubmem_direct_5pt.json`、`$EV/final_5pt/…`；探针 `$EV/probe_n1_ms1.json`、`$EV/probe_n1_zos1_ms1.json`。
+
+表 L2：售卖 API 流式端到端（生产组件回灌 + `ub950-api.service` 恢复后；2026-12-10 16:01 +08；公共 URL `https://api.ai4everyone.top/ascend-950pr/v1`，TLS+edge+frp）
+
+| 项 | 判定行 / 实测 | 证据（`$EV/`） |
+|---|---|---|
+| 服务就绪（混-T 修复版启动） | 15:59:34 start → 16:01:06 `/healthz` `{"ok":true,"engine":"ready",...}`（~92 s）；`MainPID=1320466 NRestarts=0`，探针后 `busy=0 batches=22 completion_tokens=388`，journal 无 Traceback/507035 | `logs/boot_afterfix.log`、`logs/api_tail_afterfix.log`、`logs/api_journal_afterfix.log` |
+| 公网 full（10 个模型请求，max_tokens 合计上限 496） | `UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=14.8 ts=2026-12-10T16:01:24+0800`；chat_nonstream 1389 ms（12+22 tok）、chat_stream 914 ms / TTFT 598 ms / 19 chunks、tool_call 1519 ms / stream 2002 ms（TTFT 1352 ms，316+55 tok）、tool_multiturn 1701 ms（425+64）、reasoning 2246 ms（60+70）、`concurrency_cap` 4×200+2×429 1516 ms（prompt 形状 12/316/425/60 均已命中缓存，非冷编译口径） | `verify-public-full-n1opt.json`、`logs/provider-verify-full-afterengramfix.log`、`logs/api_journal_afterfix.log` |
+| 公网 limits（8/8；修复后两次） | run2 `PASS items=8 ok=8 failed=0 model_requests=4 max_tokens_sum=32 dur_s=4.6 ts=2026-12-10T16:01:29+0800`、`concurrency_cap` 4×200+2×429 1320 ms；**run1 首轮 FAIL 留证**（7/8，`concurrency_cap codes=[200,200,200,200,200,429]`）：`EngineState.admit` 在 `cond` 锁内计数无超发，日志 `dur_ms` 反推前 4 请求 10.042–10.220 s 到达、10.266 s 第 5 路 429、首请求 11.193 s 完成后第 5 条公网连接 11.353 s 才到达（晚 ~1.3 s，疑并发建连/边缘转发抖动）→ 探针“6 路同时打满”假设未成立的假阴性，FAIL JSON 原样保留 | `verify-limits-n1opt-afterengramfix-run2.json`、`logs/verify-limits-n1opt-afterengramfix-run2.log`；首轮 `-run1.json`、`logs/verify-limits-n1opt-afterengramfix-run1.log`、`logs/limits-run1-timeline.log` |
+| 公网流式延迟/吞吐（3×max_tokens=64，SSE，已热形状） | `API_LATENCY verdict=PASS runs=3 ok=3 ttft_median_ms=647.36 decode_ms_tok_median=19.203 decode_tok_s_median=52.08 e2e_tok_s_median=53.09 max_tokens=64 ts=2026-12-10T16:01:32+0800`；样本 TTFT 647.36/972.43/631.97 ms、decode 19.203/12.898/23.55 ms/tok、total 1099.44/1282.31/1173.96 ms；completion_tokens 24/25/24 但 content delta 仅 16/17/16 个，公网 SSE 分片突发导致单样本间隔抖动（中位 19.203 ms/tok 与引擎逐步直接计时 18.70–19.58 ms 一致；旧 12.99 ms/77 tok/s 为差分伪影，不得用单样本突发值替代） | `api-latency-n1opt.json`、`logs/api-latency-n1opt.log` |
+| 修复专项门（同主机停服窗口执行） | `ENGRAM_MIXED_T verdict=PASS ranks=8 cases=6 calls=9 maxdiff=0`（含 9/1 混-T split、T=1..8、TMA/非 TMA SF、bf16、全 -1 rank、uniform T=1 graph-safe、T=16）；`ENGRAM_PARITY verdict=PASS ranks=8 failures=0 maxdiff=0`（7/7 用例） | `prod_gates/engram_mixed_t.json`、`logs/engram_mixed_t_afterfix_run6.log`、`prod_gates/engram_parity_afterfix_summary.json`、`logs/engram_parity_afterfix.log` |
+
+表 M：v2.2 正确性门（全部 8 卡实测，明细与失败日志见 `ascend/deploy/patches/ub-mem-ep/README.md` 表 N2）
+
+| 门 | 判定行 / 结果 | 证据（`$EV/`） |
+|---|---|---|
+| DeepGEMM 官方 m-grouped dequant/fp8/bf16 | 3/3 `OK (m=33664, n=4096, k=2048, layout=NN, bf16, acc=0, m-grouped, expected-m=4096)` rc=0（首轮 FAIL 因测试 alignment 硬编码 256，改运行时取值后 PASS，原日志/备份保留） | `final_dgtest_test_{fp8_dequant_gemm,fp8_gemm,bf16_gemm}_mgrouped.log`、`dgtest_test_fp8_dequant_gemm_mgrouped.log` |
+| DeepGEMM hyperconnection（deterministic + batch-invariance） | rc=0，M=1/13/128/4096…32768 全 `OK`（10 次逐位重复 + 单行 vs 全批逐位断言） | `final_dgtest_hyperconnection.log` |
+| UB M1/M2/M4/M5（生产 fork 回灌后） | M1 8/8 worst 0.00783；M2 T=4/T=2 align64 8/8（0.03809/0.04150）；M4 8/8 psum 精确；M5 align64/256 split overlap 8/8，psum_eq/stats_eq True，overflow 0/0，fp8 逐行全中 | `prod_gates/ub_m{1,2_t4,2_t2,4,5_a64,5_a256}.log`；首轮 M5 环境缺 MASTER/测试切片 bug 日志在 `$EV/ub_m5_*` |
+| mHC T=1 融合核隔离对拍 | d_comb=5.96e-8；链 19.12→15.42 µs，融合核 2.60 µs | `mhc_fuse_probe2.log`、`mhc_fuse_timing_probe.py` |
+| 生产冒烟 / 生产等价 profile / PCIe 回退 | `SMOKE_RESULT verdict=PASS ranks=8 wall_s=6.216`；`PROFILE_RESULT verdict=PASS n1_median_ms=18.6951 n1_tok_s=53.49`；PCIe `SMOKE_RESULT PASS wall_s=7.025` + `METRICS_RESULT PASS mode=graph_pcie_direct_zos1 rows=5` | `prod_gates/{smoke.log,prod_profile.log}`、`pcie_smoke.log`、`final_5pt/pcie.log` |
+| Engram prefill host-fetch 既有混-T 缺陷修复（服务恢复时发现） | 根因：纯文本请求沿用上游注入空 `multi_modal_data` dict → `csrc/engine/pybind_sequence.cpp:35` `schedulable=False`，须等异步 multimodal worker 经 `step()` 的 `multi_modal_fetch()`（在 `schedule()` 之后）`set_schedulable()`；8 DP rank 独立调度 + NORMAL 引擎 ANY 投票（interval=1）使同一步部分 rank 做 T=9 真实 prefill、其余陪跑 T=1 空 prompt 占位（15:47 同毫秒 rank trace 实测 3×T=9 / 5×T=1），`fetch` 的 metadata all_gather 按局部 T 发起（432 vs 48 int32）形状错配污染 meta/counts，`max_served` 偏小 → weight/SF slot 越界（11:30 基线 `main_empty` 与 15:17 v2.2 同签名 `ScatterUpdate` aivec 341→507035）。初版 15:31 同步补丁误归因 HCCL 流同步、15:33 仍失败（HCCL 微基准 640/640 全对）。正修 `deepinfer-engram-fetch-mixedt-20261210.patch`（clean a0254a98 → 58524c99：组内 `T_max` 握手 + metadata `owner=-1` 补齐 + meta_all 单一 counts + owner/row/slots 断言）：混-T 门 `ENGRAM_MIXED_T verdict=PASS ranks=8 cases=6 calls=9 maxdiff=0`、host-vs-graph parity `ENGRAM_PARITY verdict=PASS ranks=8 failures=0 maxdiff=0`；服务复验见 表 L2 | `logs/engram_diag_full.log`、`logs/diag-trace2-limits.log`、`logs/diag_start.log`、`logs/engram_mixed_t_afterfix_run6.log`、`prod_gates/engram_mixed_t.json`、`logs/engram_parity_afterfix.log`、`prod_gates/engram_parity_afterfix_summary.json`、`pcie_engram.py.pre-engramfix`（sha a0254a98…）、`deepinfer-engram-fetch-mixedt-20261210.patch` |
+
+**回灌、备份与回滚**：备份 `/home/mch/dev/backup/n1opt-20261210/`（`site-packages_deep_gemm_pre_n1opt.tar.gz`、`ub950_fork_pre_n1opt.tar.gz`、`deepinfer_pre_n1opt{,_extra}.tar.gz`、`ub_m{1,4,5}*.pre-n1opt`、旧 `experiments_pcie_metrics.py`/`ub950_openai_server.py`/`ub950-api.service`）；首轮回灌复制 DeepGEMM 时变量误指 DeepEP fork 且 `| grep` 掩盖退出码导致步骤未停（已留证，`set -o pipefail` 后补拷并逐文件 `cmp`/sha256 校验）。单项开关：`UB950_EP_FAST=0`、`UB950_EP_OVERLAP=0`、`DEEPINFER_N1_FUSE_MHC=0`；整体还原按备份 tarball 覆盖后重建 UB fork 并重启服务；补丁归档 dry-run 均 PASS（`deepep-v11-ub950-fork-n1opt-20261210.patch`、`deepgemm-n1opt-20261210.patch`、`deepinfer-n1opt-20261210.patch`、`deepinfer-engram-fetch-mixedt-20261210.patch`）。
+
+**发布记录（表 J3；module `2026-12-10.3`，网页只走 main 分支血统 + 官方 module release/compose/web sync 流程）**：PENDING_RELEASE_J3
+
 ### 4.3 一键资产与复现
 
-- 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics|greedy|parity …`（本仓 `ascend/deploy/scripts/run-ub950.sh` 同步；`UB950_PROFILE=pcie|ubmem`，ubmem 默认 `DEEPINFER_ENFORCE_EAGER=0` 图捕获，`UB950_UBMEM_EAGER=1` 回退 eager）；自研 UB_MEM EP 交付归档 `ascend/deploy/patches/ub-mem-ep/`（DeepEP-Ascend v1.1 fork 补丁 + DeepInfer 集成补丁 + 探针/脚本/README）；其余补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
+- 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics|greedy|parity …`（本仓 `ascend/deploy/patches/ub-mem-ep/run-ub950.sh` 同步；`UB950_PROFILE=pcie|ubmem`，ubmem 默认 `DEEPINFER_ENFORCE_EAGER=0` 图捕获，`UB950_UBMEM_EAGER=1` 回退 eager；`metrics` 调本仓 `ascend/deploy/scripts/experiments_pcie_metrics.py`——v2.2 起为逐步直接计时，显式 ZOS=1/interval=1/整节点口径）；自研 UB_MEM EP 交付归档 `ascend/deploy/patches/ub-mem-ep/`（DeepEP-Ascend v1.1 fork 补丁 `deepep-v11-ub950-fork.patch` + v2.2 增量 `deepep-v11-ub950-fork-n1opt-20261210.patch` + `deepgemm-n1opt-20261210.patch` + `deepinfer-n1opt-20261210.patch` + 生产恢复修复 `deepinfer-engram-fetch-mixedt-20261210.patch` + 探针/测试 `ub_m1..m5`/`ub_engram_fetch_mixed_t_test.py`/脚本/README）；售卖服务与 `api_latency_probe.py` 见 `ascend/deploy/serving/`；其余补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
 - 复现顺序：旧卷挂载与 bind（§3 P1）→ 应用两补丁（或从 `.pre-ub950` + patch 重放）→ 放好 env 包装 → `bash run-ub950.sh smoke`（期望 `SMOKE_RESULT verdict=PASS ranks=8`）。
 
 ## 5. ROI 排序的下一步与耗时

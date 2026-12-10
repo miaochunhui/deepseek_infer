@@ -2,15 +2,15 @@
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
   `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
-  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
-  **8 卡自研 UB_MEM 两级 EP v2.1（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。N=1 decode 12.99 ms/步 ≈ 77 tok/s/用户，现为售卖主上游），
+  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
+  **8 卡自研 UB_MEM 两级 EP v2.2（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 为 v2.2 逐步直接计时同表重测：N=1 decode 19.58 ms/步 ≈ 51.1 tok/s/用户，旧 N=1「12.99 ms/步 ≈ 77 tok/s」是差额差分伪影已证伪；公网流式中位 19.20 ms/token ≈ 52.1 tok/s，现为售卖主上游），
   ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
   旧 K8s 线 `/v1` 保留、12-10 现读探针 503）。入口清单、限电口径与能力事实的权威来源是 `docs/openrouter-950pr-provider.md` 与
   `ascend/deploy/serving/README.md`。版式打印优先：表格 7.5pt、正文 8.6pt、A4 9mm 页边距。
 - `page-data.json`：唯一易变事实源（schema `deepseek-flash-site/1`）。键：`captured_at` / `edited_at` / `module_version`；
   `card`（`ascend_pill`、`deepseek_row`、`index_highlights`）；`k8s`（线上形态、验收、边界、`observed_at`/`observed` 现读、`api` 旧售卖入口）；
   `ascend`（形态、正确性、等价口径说明、`perf_unit`/`perf_headers`/`perf_rows`/`perf_note`、`api_note`；表 2 表头固定为整节点口径：`整节点 Prefill（tok/s）` / `decode 每步（ms）` / `整节点 Decode（tok/s）` / `单路用户（tok/s）` / `decode 相对 PCIe 基线`）；`openrouter.ascend`（Base/Models URL、验证时刻、
-  `checks_total=14`、`model_requests=10`、`max_tokens_sum=496`、`verify_seconds=17.5`、能力/不支持/未声明、限电 `limits`）；`b300`（`status_label` + 5 行 `rows`）。
+  `checks_total=14`、`model_requests=10`、`max_tokens_sum=496`、`verify_seconds=14.8`、能力/不支持/未声明、限电 `limits`）；`b300`（`status_label` + 5 行 `rows`）。
 - `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**；改 `page-data.json` / `gen_pages.py` 后重生成并跑两道门。
 - `check_page_sanitized.py`：**脱敏门**。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`；禁止 IPv4、集群/节点/站点名、内部绝对路径、
   设施术语（含 frp、Caddy、SNI、证书 等）、集群对象名、工单式判定码（含 `verdict=`）、镜像摘要与运行时开关名（含 `sha256`、`engram`、`eplb`、`rdma` 等）、
@@ -55,3 +55,15 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 - 发布：`MODULE_RELEASE PASS pages=3 registry_sha256=147a2d9b59cdf499` → `OPENSOURCE_INDEX_COMPOSE PASS index_sha=41c9687c4b78997c` →
   `OPENSOURCE_SYNC PASS checked=4 unchanged=1 changed=3 recorded=3`（deepseek v9→v10、flash v9→v10、首页镜像 v17→v18（上游原生 v16）、llm/index 保持 v6）→
   `mch/web@4254e79ad`（先因远端前进被祖先检查拦下一次，rebase 到 `455ffa485` 后推送）。
+
+## 2026-12-10 三次修订（module `2026-12-10.3`：v2.2 五点逐步直接计时 + 售卖 API 实测）
+
+- 触发：v2.2（N=1 decode 专项优化 + 生产回灌）完成后，公网 API 服务 2026-12-10 16:01 复验 14/14，流式 3×64 token 实测 TTFT 中位 647.36 ms、
+  decode 中位 19.203 ms/token（52.08 tok/s）；同时 v2.2 同表同口径五点重测完成（N=1 19.58 ms/step ≈ 51.1 tok/s/用户，旧 N=1 12.99 ms/77 tok/s
+  经证实为 margin 差分伪影）。
+- `page-data.json` 更新：`captured_at=2026-12-10T16:01+08:00`、`module_version=2026-12-10.3`；表 2 五点换 v2.2 逐步直接计时同表重测（N=1…32，
+  含 PCIe 回退同口径列与更正说明）；卡片/首页 highlights/`api_note`/`openrouter.ascend` 更新为 API 流式中位（TTFT 647 ms、decode 19.20 ms/token）
+  与公网复验（2026-12-10T16:01:24+08:00、14 项全过、10 请求/上限 496 token、14.8 s）；`latency_note` 增加冷 prompt 形状首次一次性编译时延
+  （17–21 s，缓存后消失）与非 SLA 说明。脱敏：不使用任何内部组件/路径/设施词与判定码，发布前跑 `check_page_sanitized.py --selftest` 与正式扫描。
+- `gen_pages.py`：表 2 数值从 `page-data.json` 同源读取（N=1 步长/tok/s 不再散落硬编码），版本串统一取 `ascend.ep_version`（v2.2）。
+- 待发布收口（module release → compose-index → mch/web 三页同步与公网逐字节回读）：PENDING_PUBLISH_20261210.3

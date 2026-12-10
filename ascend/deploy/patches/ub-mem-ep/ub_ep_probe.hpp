@@ -251,6 +251,17 @@ static void ub_ep_d2d_copy(const int64_t& dst, const int64_t& src, const int64_t
     TORCH_CHECK(rc == 0, "aclrtMemcpy(D2D, ", num_bytes, ") failed rc=", rc);
 }
 
+// Stream-ordered D2D copy (no host synchronisation; captured by NPU graphs as a normal device memcpy node).
+static void ub_ep_d2d_copy_async(const int64_t& dst, const int64_t& src, const int64_t& num_bytes) {
+    if (num_bytes <= 0)
+        return;
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto rc = aclrtMemcpyAsync(reinterpret_cast<void*>(dst), static_cast<size_t>(num_bytes),
+                                     reinterpret_cast<void*>(src), static_cast<size_t>(num_bytes),
+                                     ACL_MEMCPY_DEVICE_TO_DEVICE, stream.stream());
+    TORCH_CHECK(rc == 0, "aclrtMemcpyAsync(D2D, ", num_bytes, ") failed rc=", rc);
+}
+
 static void launch_ub_scatter_probe(const int64_t& src_rows, const int64_t& dst_rank, const int64_t& dst_off,
                                     const int64_t& peer_ptrs, const int64_t& num_rows, const int64_t& row_bytes,
                                     const int64_t& num_blocks) {
@@ -295,11 +306,382 @@ static void __instantiate_kernel() {{
                 reinterpret_cast<void*>(local_flags), num_ranks, epoch, max_spins);
 }
 
+inline auto compile_ub_signal_auto() {
+    return jit->compile("ub_signal_auto", std::format(R"(
+#define UB_IMPL_SIGNAL_AUTO
+#include <deep_ep/impls/comm/ub_scatter.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_signal_auto_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_wait_auto() {
+    return jit->compile("ub_wait_auto", std::format(R"(
+#define UB_IMPL_WAIT_AUTO
+#include <deep_ep/impls/comm/ub_scatter.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_wait_auto_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_copy_segments() {
+    return jit->compile("ub_copy_segments", std::format(R"(
+#define UB_IMPL_COPY_MTE
+#include <deep_ep/impls/comm/ub_copy.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_copy_segments_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_copy_simt() {
+    return jit->compile("ub_copy_simt", std::format(R"(
+#define UB_IMPL_COPY_SIMT
+#include <deep_ep/impls/comm/ub_copy.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_copy_simt_kernel);
+}}
+)"));
+}
+
+// ---- n1opt (2026-12-10): fused static decode (T == 1) metadata kernels (ub_ep_t1.hpp) ----
+inline auto compile_ub_t1_dispatch_prep() {
+    return jit->compile("ub_t1_dispatch_prep", std::format(R"(
+#define UB_IMPL_T1_DISP_PREP
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_prep_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_dispatch_meta() {
+    return jit->compile("ub_t1_dispatch_meta", std::format(R"(
+#define UB_IMPL_T1_DISP_META
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_meta_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_dispatch_copy() {
+    return jit->compile("ub_t1_dispatch_copy", std::format(R"(
+#define UB_IMPL_T1_DISP_COPY
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_copy_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_recv_meta() {
+    return jit->compile("ub_t1_recv_meta", std::format(R"(
+#define UB_IMPL_T1_RECV_META
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_recv_meta_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_combine_pack() {
+    return jit->compile("ub_t1_combine_pack", std::format(R"(
+#define UB_IMPL_T1_COMB_PACK
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_pack_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_combine_prep() {
+    return jit->compile("ub_t1_combine_prep", std::format(R"(
+#define UB_IMPL_T1_COMB_PREP
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_prep_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_combine_twin() {
+    return jit->compile("ub_t1_combine_twin", std::format(R"(
+#define UB_IMPL_T1_COMB_TWIN
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_twin_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_combine_final() {
+    return jit->compile("ub_t1_combine_final", std::format(R"(
+#define UB_IMPL_T1_COMB_FINAL
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_final_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_gather_rows() {
+    return jit->compile("ub_t1_gather_rows", std::format(R"(
+#define UB_IMPL_T1_GATHER_ROWS
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_gather_rows_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_scatter_rows() {
+    return jit->compile("ub_t1_scatter_rows", std::format(R"(
+#define UB_IMPL_T1_SCATTER_ROWS
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_scatter_rows_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_t1_dispatch_push() {
+    return jit->compile("ub_t1_dispatch_push", std::format(R"(
+#define UB_IMPL_T1_DISP_PUSH
+#include <deep_ep/impls/comm/ub_ep_t1.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_push_kernel);
+}}
+)"));
+}
+
+// Compile all kernels used by the UB_MEM EP data plane ahead of any NPU graph capture so that no JIT loading
+// happens inside a capture context.
+static void ub_ep_prewarm() {
+    (void)compile_ub_signal_auto();
+    (void)compile_ub_wait_auto();
+    (void)compile_ub_copy_segments();
+    (void)compile_ub_copy_simt();
+    (void)compile_ub_t1_dispatch_prep();
+    (void)compile_ub_t1_dispatch_meta();
+    (void)compile_ub_t1_dispatch_copy();
+    (void)compile_ub_t1_recv_meta();
+    (void)compile_ub_t1_combine_pack();
+    (void)compile_ub_t1_combine_prep();
+    (void)compile_ub_t1_combine_twin();
+    (void)compile_ub_t1_combine_final();
+    (void)compile_ub_t1_gather_rows();
+    (void)compile_ub_t1_scatter_rows();
+    (void)compile_ub_t1_dispatch_push();
+}
+
+static void launch_ub_signal_auto(const int64_t& peer_ptrs, const int64_t& flags_base_bytes, const int64_t& my_rank,
+                                  const int64_t& num_ranks, const int64_t& epoch_ptr) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_signal_auto();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(peer_ptrs), flags_base_bytes, my_rank, num_ranks,
+                reinterpret_cast<void*>(epoch_ptr));
+}
+
+static void launch_ub_wait_auto(const int64_t& local_flags, const int64_t& num_ranks, const int64_t& epoch_ptr,
+                                const int64_t& max_spins) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_wait_auto();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(local_flags), num_ranks, reinterpret_cast<void*>(epoch_ptr), max_spins);
+}
+
+static void launch_ub_copy_segments(const int64_t& src_rows, const int64_t& seg_src_row,
+                                    const int64_t& seg_dst_rank, const int64_t& seg_dst_row,
+                                    const int64_t& seg_rows, const int64_t& peer_ptrs,
+                                    const int64_t& num_segs, const int64_t& row_bytes,
+                                    const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_copy_segments();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(src_rows), reinterpret_cast<void*>(seg_src_row),
+                reinterpret_cast<void*>(seg_dst_rank), reinterpret_cast<void*>(seg_dst_row),
+                reinterpret_cast<void*>(seg_rows), reinterpret_cast<void*>(peer_ptrs),
+                num_segs, row_bytes);
+}
+
+static void launch_ub_copy_simt(const int64_t& src_rows, const int64_t& seg_src_row,
+                                const int64_t& seg_dst_rank, const int64_t& seg_dst_row,
+                                const int64_t& seg_rows, const int64_t& peer_ptrs,
+                                const int64_t& num_segs, const int64_t& row_bytes,
+                                const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_copy_simt();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(src_rows), reinterpret_cast<void*>(seg_src_row),
+                reinterpret_cast<void*>(seg_dst_rank), reinterpret_cast<void*>(seg_dst_row),
+                reinterpret_cast<void*>(seg_rows), reinterpret_cast<void*>(peer_ptrs),
+                num_segs, row_bytes);
+}
+
+static void launch_ub_t1_dispatch_prep(
+        const int64_t& x, const int64_t& topk_idx, const int64_t& topk_w,
+        const int64_t& hand, const int64_t& own,
+        const int64_t& rem_valid, const int64_t& rem_tok,
+        const int64_t& n, const int64_t& H, const int64_t& M,
+        const int64_t& E, const int64_t& E_r, const int64_t& E_half,
+        const int64_t& board, const int64_t& S) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_t1_dispatch_prep();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(x), reinterpret_cast<void*>(topk_idx), reinterpret_cast<void*>(topk_w),
+                reinterpret_cast<void*>(hand), reinterpret_cast<void*>(own),
+                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(rem_tok),
+                n, H, M, E, E_r, E_half, board, S);
+}
+
+static void launch_ub_t1_dispatch_meta(
+        const int64_t& own, const int64_t& recv_hand,
+        const int64_t& rows_order, const int64_t& cum, const int64_t& counts_dst,
+        const int64_t& cap_over,
+        const int64_t& two_n, const int64_t& n, const int64_t& M, const int64_t& H,
+        const int64_t& S, const int64_t& E_r, const int64_t& C) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_t1_dispatch_meta();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(own), reinterpret_cast<void*>(recv_hand),
+                reinterpret_cast<void*>(rows_order), reinterpret_cast<void*>(cum),
+                reinterpret_cast<void*>(counts_dst),
+                reinterpret_cast<void*>(cap_over),
+                two_n, n, M, H, S, E_r, C);
+}
+
+static void launch_ub_t1_dispatch_copy(
+        const int64_t& own, const int64_t& recv_hand, const int64_t& rows_order,
+        const int64_t& rows_sorted, const int64_t& two_n, const int64_t& n,
+        const int64_t& row_bytes, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_dispatch_copy();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(own), reinterpret_cast<void*>(recv_hand),
+                reinterpret_cast<void*>(rows_order), reinterpret_cast<void*>(rows_sorted),
+                two_n, n, row_bytes);
+}
+
+static void launch_ub_t1_dispatch_push(
+        const int64_t& rows_sorted, const int64_t& cum, const int64_t& counts_dst,
+        const int64_t& peer_ptrs,
+        const int64_t& S, const int64_t& disp_row, const int64_t& meta_byte_off,
+        const int64_t& row_bytes, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_dispatch_push();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(rows_sorted), reinterpret_cast<void*>(cum),
+                reinterpret_cast<void*>(counts_dst),
+                reinterpret_cast<void*>(peer_ptrs), S, disp_row, meta_byte_off, row_bytes);
+}
+
+static void launch_ub_t1_gather_rows(
+        const int64_t& recv_pad, const int64_t& perm, const int64_t& out,
+        const int64_t& m_recv, const int64_t& H, const int64_t& M, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_gather_rows();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(perm),
+                reinterpret_cast<void*>(out), m_recv, H, M);
+}
+
+static void launch_ub_t1_scatter_rows(
+        const int64_t& src, const int64_t& pos_pad, const int64_t& dst,
+        const int64_t& m_recv, const int64_t& payload_bytes, const int64_t& row_limit,
+        const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_scatter_rows();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(src), reinterpret_cast<void*>(pos_pad),
+                reinterpret_cast<void*>(dst), m_recv, payload_bytes, row_limit);
+}
+
+static void launch_ub_t1_recv_meta(
+        const int64_t& recv_pad, const int64_t& meta_buf, const int64_t& meta_out,
+        const int64_t& rw_pad_out, const int64_t& pad_over,
+        const int64_t& m_recv, const int64_t& S, const int64_t& C, const int64_t& E_r,
+        const int64_t& brank, const int64_t& align, const int64_t& m_pad_max,
+        const int64_t& H, const int64_t& M) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_t1_recv_meta();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(meta_buf),
+                reinterpret_cast<void*>(meta_out),
+                reinterpret_cast<void*>(rw_pad_out), reinterpret_cast<void*>(pad_over),
+                m_recv, S, C, E_r, brank, align, m_pad_max, H, M);
+}
+
+static void launch_ub_t1_combine_pack(
+        const int64_t& x, const int64_t& comb_idx, const int64_t& rs_back,
+        const int64_t& valid_back, const int64_t& back_pad,
+        const int64_t& m_recv, const int64_t& H, const int64_t& M,
+        const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_combine_pack();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(x), reinterpret_cast<void*>(comb_idx),
+                reinterpret_cast<void*>(rs_back), reinterpret_cast<void*>(valid_back),
+                reinterpret_cast<void*>(back_pad), m_recv, H, M);
+}
+
+static void launch_ub_t1_combine_prep(
+        const int64_t& back_recv, const int64_t& out_pack,
+        const int64_t& m_recv, const int64_t& H, const int64_t& M) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_t1_combine_prep();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(out_pack),
+                m_recv, H, M);
+}
+
+static void launch_ub_t1_combine_twin(
+        const int64_t& back_recv, const int64_t& counts, const int64_t& twin_rows,
+        const int64_t& twin_j, const int64_t& tw_out,
+        const int64_t& H, const int64_t& M, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_combine_twin();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(counts),
+                reinterpret_cast<void*>(twin_rows), reinterpret_cast<void*>(twin_j),
+                reinterpret_cast<void*>(tw_out), H, M);
+}
+
+static void launch_ub_t1_combine_final(
+        const int64_t& back_recv, const int64_t& counts, const int64_t& own_rows,
+        const int64_t& twin_in, const int64_t& rem_valid, const int64_t& bias,
+        const int64_t& y_out, const int64_t& H, const int64_t& M, const int64_t& n,
+        const int64_t& has_bias, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_t1_combine_final();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(counts),
+                reinterpret_cast<void*>(own_rows), reinterpret_cast<void*>(twin_in),
+                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(bias),
+                reinterpret_cast<void*>(y_out), H, M, n, has_bias);
+}
+
 static void register_ub_ep_host_apis(pybind11::module_& m) {
     m.def("ub_signal", &launch_ub_signal, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
           pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch"));
     m.def("ub_wait", &launch_ub_wait, pybind11::arg("local_flags"), pybind11::arg("num_ranks"), pybind11::arg("epoch"),
           pybind11::arg("max_spins") = 2000000000LL);
+    m.def("ub_signal_auto", &launch_ub_signal_auto, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
+          pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch_ptr"));
+    m.def("ub_wait_auto", &launch_ub_wait_auto, pybind11::arg("local_flags"), pybind11::arg("num_ranks"),
+          pybind11::arg("epoch_ptr"), pybind11::arg("max_spins") = 2000000000LL);
     m.def("ub_ep_acquire", &ub_ep_acquire, pybind11::arg("comm_name"), pybind11::arg("local_ptr"),
           pybind11::arg("num_bytes"), pybind11::arg("rank_idx"), pybind11::arg("num_ranks"),
           pybind11::arg("tag"), pybind11::arg("rebuild") = false);
@@ -307,9 +689,73 @@ static void register_ub_ep_host_apis(pybind11::module_& m) {
     m.def("ub_ep_alloc", &ub_ep_alloc, pybind11::arg("num_bytes"), pybind11::arg("zero") = true);
     m.def("ub_ep_free", &ub_ep_free, pybind11::arg("ptr"));
     m.def("ub_ep_d2d_copy", &ub_ep_d2d_copy, pybind11::arg("dst"), pybind11::arg("src"), pybind11::arg("num_bytes"));
+    m.def("ub_ep_d2d_copy_async", &ub_ep_d2d_copy_async, pybind11::arg("dst"), pybind11::arg("src"),
+          pybind11::arg("num_bytes"));
     m.def("ub_scatter_probe", &launch_ub_scatter_probe,
           pybind11::arg("src_rows"), pybind11::arg("dst_rank"), pybind11::arg("dst_off"), pybind11::arg("peer_ptrs"),
           pybind11::arg("num_rows"), pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 8);
+    m.def("ub_copy_segments", &launch_ub_copy_segments,
+          pybind11::arg("src_rows"), pybind11::arg("seg_src_row"), pybind11::arg("seg_dst_rank"),
+          pybind11::arg("seg_dst_row"), pybind11::arg("seg_rows"), pybind11::arg("peer_ptrs"),
+          pybind11::arg("num_segs"), pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_copy_simt", &launch_ub_copy_simt,
+          pybind11::arg("src_rows"), pybind11::arg("seg_src_row"), pybind11::arg("seg_dst_rank"),
+          pybind11::arg("seg_dst_row"), pybind11::arg("seg_rows"), pybind11::arg("peer_ptrs"),
+          pybind11::arg("num_segs"), pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_dispatch_prep", &launch_ub_t1_dispatch_prep,
+          pybind11::arg("x"), pybind11::arg("topk_idx"), pybind11::arg("topk_w"),
+          pybind11::arg("hand"), pybind11::arg("own"),
+          pybind11::arg("rem_valid"), pybind11::arg("rem_tok"),
+          pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"),
+          pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("E_half"),
+          pybind11::arg("board"), pybind11::arg("S"));
+    m.def("ub_t1_dispatch_meta", &launch_ub_t1_dispatch_meta,
+          pybind11::arg("own"), pybind11::arg("recv_hand"),
+          pybind11::arg("rows_order"), pybind11::arg("cum"), pybind11::arg("counts_dst"),
+          pybind11::arg("cap_over"),
+          pybind11::arg("two_n"), pybind11::arg("n"), pybind11::arg("M"), pybind11::arg("H"),
+          pybind11::arg("S"), pybind11::arg("E_r"), pybind11::arg("C"));
+    m.def("ub_t1_dispatch_copy", &launch_ub_t1_dispatch_copy,
+          pybind11::arg("own"), pybind11::arg("recv_hand"), pybind11::arg("rows_order"),
+          pybind11::arg("rows_sorted"), pybind11::arg("two_n"), pybind11::arg("n"),
+          pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_recv_meta", &launch_ub_t1_recv_meta,
+          pybind11::arg("recv_pad"), pybind11::arg("meta_buf"), pybind11::arg("meta_out"),
+          pybind11::arg("rw_pad_out"), pybind11::arg("pad_over"),
+          pybind11::arg("m_recv"), pybind11::arg("S"), pybind11::arg("C"), pybind11::arg("E_r"),
+          pybind11::arg("brank"), pybind11::arg("align"), pybind11::arg("m_pad_max"),
+          pybind11::arg("H"), pybind11::arg("M"));
+    m.def("ub_t1_combine_pack", &launch_ub_t1_combine_pack,
+          pybind11::arg("x"), pybind11::arg("comb_idx"), pybind11::arg("rs_back"),
+          pybind11::arg("valid_back"), pybind11::arg("back_pad"),
+          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"),
+          pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_combine_prep", &launch_ub_t1_combine_prep,
+          pybind11::arg("back_recv"), pybind11::arg("out_pack"),
+          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"));
+    m.def("ub_t1_combine_twin", &launch_ub_t1_combine_twin,
+          pybind11::arg("back_recv"), pybind11::arg("counts"), pybind11::arg("twin_rows"),
+          pybind11::arg("twin_j"), pybind11::arg("tw_out"),
+          pybind11::arg("H"), pybind11::arg("M"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_combine_final", &launch_ub_t1_combine_final,
+          pybind11::arg("back_recv"), pybind11::arg("counts"), pybind11::arg("own_rows"),
+          pybind11::arg("twin_in"), pybind11::arg("rem_valid"), pybind11::arg("bias"),
+          pybind11::arg("y_out"), pybind11::arg("H"), pybind11::arg("M"), pybind11::arg("n"),
+          pybind11::arg("has_bias"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_dispatch_push", &launch_ub_t1_dispatch_push,
+          pybind11::arg("rows_sorted"), pybind11::arg("cum"), pybind11::arg("counts_dst"),
+          pybind11::arg("peer_ptrs"),
+          pybind11::arg("S"), pybind11::arg("disp_row"), pybind11::arg("meta_byte_off"),
+          pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_gather_rows", &launch_ub_t1_gather_rows,
+          pybind11::arg("recv_pad"), pybind11::arg("perm"), pybind11::arg("out"),
+          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"),
+          pybind11::arg("num_blocks") = 56);
+    m.def("ub_t1_scatter_rows", &launch_ub_t1_scatter_rows,
+          pybind11::arg("src"), pybind11::arg("pos_pad"), pybind11::arg("dst"),
+          pybind11::arg("m_recv"), pybind11::arg("payload_bytes"), pybind11::arg("row_limit"),
+          pybind11::arg("num_blocks") = 56);
+    m.def("ub_ep_prewarm", &ub_ep_prewarm);
 }
 
 }  // namespace deep_ep::ub_ep_host

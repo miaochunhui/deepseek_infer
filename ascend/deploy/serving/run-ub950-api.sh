@@ -1,5 +1,5 @@
 #!/bin/bash
-# run-ub950-api.sh -- 950PR OpenAI 兼容售卖服务启动器（8x950PR，UB_MEM EP v2.1 graph decode）。
+# run-ub950-api.sh -- 950PR OpenAI 兼容售卖服务启动器（8x950PR，UB_MEM EP v2.2 graph decode）。
 #
 # 与 run-ub950.sh 的 ubmem 形态同环境（deepinfer-env-ub950.sh + ub-mem-ep 接入补丁 + 自研 DeepEP fork 前置）；
 # 服务端自己负责 DP=EP=8 的 8 个 rank 进程、HTTP 前端与 prefill 尝试间隔=1（见 ub950_openai_server.py 头注释）。

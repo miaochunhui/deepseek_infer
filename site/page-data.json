@@ -1,13 +1,13 @@
 {
  "schema": "deepseek-flash-site/1",
- "captured_at": "2026-12-10T10:25+08:00",
+ "captured_at": "2026-12-10T16:01+08:00",
  "edited_at": "2026-12-10",
- "module_version": "2026-12-10.2",
- "note": "Volatile facts only; static narrative lives in gen_pages.py. 三页（LLM部署 / deepseek / deepseek flash）2026-12-10 起重写为「≤2 页 A4」精简版，并按 v2.1 graph_ubmem 实测与 8 卡自研 UB_MEM EP 更新昇腾 950PR 现状、新增 950PR 售卖 API 入口。脱敏政策不变：本文件、module.json 与 out/ 不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、内部组件术语与长哈希串；门 = site/check_page_sanitized.py + site/check_a4_budget.py。b300 只放公开规格与规划值，不放任何实测数字。",
+ "module_version": "2026-12-10.3",
+ "note": "Volatile facts only; static narrative lives in gen_pages.py. 三页（LLM部署 / deepseek / deepseek flash）2026-12-10 起为「≤2 页 A4」精简版；module 2026-12-10.3 按 v2.2 逐步直接计时五点重测替换旧差额口径（旧 N=1 12.99 ms 已证伪）并更新售卖 API 流式实测（2026-12-10 16:01 复验 14/14，TTFT 中位 647 ms、decode 中位 19.20 ms/token；新提示词长度首次一次性编译时延另记边界）。脱敏政策不变：本文件、module.json 与 out/ 不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、内部组件术语与长哈希串；门 = site/check_page_sanitized.py + site/check_a4_budget.py。b300 只放公开规格与规划值，不放任何实测数字。",
  "card": {
-  "ascend_pill": {"label": "已验收 · 现为售卖 API 主上游", "level": "ok", "note": "8×950PR（4P+4P）自研 UB_MEM 两级 EP v2.1，decode 图捕获；整节点单路 decode 12.99 ms/token ≈ 77 tok/s/用户"},
+  "ascend_pill": {"label": "已验收 · 现为售卖 API 主上游", "level": "ok", "note": "8×950PR（4P+4P）自研 UB_MEM 两级 EP v2.2，decode 图捕获；整节点 N=1 逐步直接计时 19.58 ms/token ≈ 51.1 tok/s/用户；公网流式中位 19.20 ms/token ≈ 52.1 tok/s"},
   "deepseek_row": {"label": "已上线 · 单组非 HA", "level": "live", "note": "4 节点 × 6 卡 TP24；两次验收已过；12-10 公网探针 503（未在服务）；不发布性能"},
-  "index_highlights": ["昇腾 950PR × 8：UB_MEM 图捕获，单路 77 tok/s/用户", "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14", "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"]
+  "index_highlights": ["昇腾 950PR × 8：UB_MEM v2.2 图捕获，单路 51.1 tok/s/用户（引擎逐步；公网流式中位 52.1 tok/s）", "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14", "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"]
  },
  "k8s": {
   "online_at": "2026-12-08",
@@ -25,34 +25,35 @@
   }
  },
  "ascend": {
-  "form": "单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.1：板内 4 卡经 UB 内存通道由段拷贝内核直写对端对称缓冲，跨板孪生卡经 8 卡显式拆分集合通信交换；decode 走 NPU 图捕获，prefill 走动态精确计数路径",
-  "correctness": "真实维度（专家数 416 / 隐层 5120 / 路由 6 / 对齐 256）独立参考对拍：M1 动态、M2 静态（eager + 图重放，T=2/4）、M4 fp8 分发逐行反量化全部 8/8 通过；真模型图捕获冒烟 8 卡通过（墙钟 7.291 s）",
-  "equivalence_note": "不作模型级等价声明：教师强制对数概率对照跨形态 mean|Δ|≈1.52、top1 68%，而 PCIe 基线自身两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 数值抖动影响无效",
+  "ep_version": "v2.2",
+  "form": "单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.2：板内 4 卡经 UB 内存通道由段拷贝内核直写对端对称缓冲，跨板孪生卡经 8 卡显式拆分集合通信交换；decode 走 NPU 图捕获，v2.2 将单路路由元数据与行拷贝融合为设备端内核、专家对齐块改为 64、通信与共享专家多流重叠、归一化小算子融合；prefill 走动态精确计数路径",
+  "correctness": "真实维度（专家数 416 / 隐层 5120 / 路由 6 / 对齐 64）独立参考对拍：M1 动态、M2 静态（eager + 图重放，T=2/4）、M4 fp8 分发逐行反量化、M5 T=1 融合路径（eager + 图重放换路由、bf16/fp8、多流重叠）全部 8/8 通过，容量溢出 0；算子对齐与确定性测试、真模型图捕获冒烟 8 卡通过",
+  "equivalence_note": "不作模型级等价声明：教师强制对数概率对照跨形态 mean|Δ|≈1.52、top1 68%，而同一回退形态自身两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 数值抖动影响无效",
   "perf_unit": "8×Ascend 950PR 整节点（一个 EP8 实例）",
   "perf_headers": ["并发 N", "整节点 Prefill（tok/s）", "decode 每步（ms）", "整节点 Decode（tok/s）", "单路用户（tok/s）", "decode 相对 PCIe 基线"],
   "perf_rows": [
-   ["1", "1396.2", "12.99", "77.0", "77.0", "快 4.6%"],
-   ["4", "3221.6", "28.18", "141.9", "35.5", "快 5.6%"],
-   ["8", "2071.4", "38.62", "207.1", "25.9", "快 2.0%"],
-   ["16", "1725.1", "53.78", "297.5", "18.6", "慢 3.8%"],
-   ["32", "1495.9", "77.92", "410.7", "12.8", "慢 11.5%"]
+   ["1", "1218.1", "19.58", "51.1", "51.1", "快 41.2%"],
+   ["4", "2850.8", "45.19", "88.5", "22.1", "快 4.9%"],
+   ["8", "1875.2", "55.25", "144.8", "18.1", "快 4.4%"],
+   ["16", "1575.2", "66.93", "239.0", "14.9", "快 2.3%"],
+   ["32", "1379.6", "87.65", "365.1", "11.4", "慢 1.6%"]
   ],
-  "perf_note": "整节点口径：8×950PR（一个 EP8 实例）同时服务 N 路请求的实测值。Prefill = 批内 N 路合计新 token 吞吐；Decode = N 路合计吐字（N ÷ 每步）；单路用户 = 1 ÷ 每步；对照为同一节点的 PCIe 回退基线。8 卡协同同一批请求、不是 8 个独立副本——不提供按单卡折算的值，也不把整节点值乘以 8。配置：batch 2048、len 32768、专家重排关闭、out 16、repeats 3（中位数）；NPU 利用率未采集；N=32 基线 prefill 溢出不列。对比 v1（eager）：N=1 每步 130.75→12.99 ms（10.1×），N=4/8/16 为 8.3×/6.8×/5.7×，N=32 由溢出失败转为可完成",
-  "api_note": "对外售卖按并发 1 的单路形态运行（表 2 N=1 行：整节点 12.99 ms/步，单路用户 77.0 tok/s）；其余已接纳请求排队逐个执行"
+  "perf_note": "整节点口径：8×950PR（一个 EP8 实例，同引擎并发配置至 N=32）同时服务 N 路请求，直接驱动引擎逐步计时中位数。Prefill = 批内 N 路合计新 token 吞吐；Decode = N 路合计吐字（N ÷ 每步）；单路用户 = 1 ÷ 每步；对照为同一节点 PCIe 回退同口径重测。8 卡协同同一批请求，不是 8 个独立副本——不按单卡折算也不乘以 8。配置：batch 2048、len 32768、专家重排关闭、out 16、repeats 3；NPU 利用率未采集。旧表 decode 值（N=1 12.99 ms 等）系差额差分受调度占位步污染，已证伪，不可混比",
+  "api_note": "对外售卖按并发 1 的单路串行形态运行（1 路执行 + 3 路排队，其余已接纳请求逐个执行）；公网流式实测与非 SLA 说明见表 4 时延注"
  },
  "openrouter": {
   "primary": "ascend",
   "ascend": {
    "base_url": "https://api.ai4everyone.top/ascend-950pr/v1",
    "models_url": "https://api.ai4everyone.top/ascend-950pr/v1/models",
-   "verified_at": "2026-12-10T09:49:48+08:00",
+   "verified_at": "2026-12-10T16:01:24+08:00",
    "checks_total": 14,
    "checks_failed": 0,
    "model_requests": 10,
    "max_tokens_sum": 496,
-   "verify_seconds": 17.5,
+   "verify_seconds": 14.8,
    "capabilities": "流式（SSE 逐 token）、工具调用（非流式 / 流式 / 多轮结果回填）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）",
-   "latency_note": "公网首 token 约 0.4–1.4 s，decode 约 12–40 ms/token（量级值，非 SLA）",
+   "latency_note": "公网 2026-12-10 复验（已热形状）3×64 token 流式：首 token 中位 647 ms，decode 中位 19.20 ms/token ≈ 52.1 tok/s/用户（单样本 12.90–23.55 ms 受分片到达抖动；非 SLA）；新提示词长度首次请求另付一次性编译时延（约 17–21 s，缓存后消失）；引擎侧整节点逐步直接计时 19.58 ms/步 ≈ 51.1 tok/s/用户",
    "not_supported": "n>1、自定义 stop、logprobs、两项 penalty 非 0、json_object / json_schema、tool_choice=required 或指定函数、图片 / 音频（均返回 400）",
    "not_claimed": "并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延",
    "limits": {"max_concurrent": 4, "serial": true, "max_output_tokens": 1024, "default_max_output_tokens": 512, "max_body_kib": 256, "duty_cycle_max": 0.5, "duty_window_seconds": 300, "retry_after_seconds": 30, "max_model_len": 32768}

@@ -1,0 +1,1565 @@
+--- a/deep_ep/buffers/ub_ep.py
++++ b/deep_ep/buffers/ub_ep.py
+@@ -166,6 +166,20 @@
+         self.last_m_recv = 0
+         self.last_m_pad_max = 0
+ 
++        self._overlap_enabled = os.environ.get('UB950_EP_OVERLAP', '1').lower() not in ('0', 'false', 'no', 'off')
++        if self._overlap_enabled:
++            self._side_stream = torch.npu.Stream()
++            # Event ring: each combine call inside one captured graph gets distinct fork/join events so graph
++            # edge resolution is unambiguous across layers/replays (256 > max layers per graph).
++            self._ev_routed_pool = [torch.npu.Event() for _ in range(256)]
++            self._ev_comb_pool = [torch.npu.Event() for _ in range(256)]
++            self._ev_pos = 0
++        else:
++            self._side_stream = None
++            self._ev_routed_pool = None
++            self._ev_comb_pool = None
++            self._ev_pos = 0
++
+         if self.hidden > 0 and self.num_topk > 0 and self.num_max_tokens_per_rank > 0:
+             self._alloc_sym(self.hidden, torch.device('npu'))
+ 
+@@ -431,6 +445,65 @@
+                  seg_dst_rank=seg_dst_rank, disp_dst_row=disp_dst_row,
+                  comb_src_row=comb_src_row, comb_dst_row=comb_dst_row, comb_rows=comb_rows,
+                  splits=splits, ar_C=ar_C, meta_seg_dst_row=meta_seg_dst_row, ones_S=ones_S)
++        if T == 1 and E_r <= 128 and S <= 8 and m_recv <= 128 and m_recv % 4 == 0 and H <= 16384 and H % 16 == 0:
++            # n1opt fused static decode buffers (persistent so NPU graph captures stable addresses).
++            c["fast_t1"] = True
++            c["hand"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
++            c["recv_hand"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
++            c["own"] = torch.empty((n, M), dtype=torch.bfloat16, device=dev)
++            c["rows_sorted"] = torch.empty((2 * n, M), dtype=torch.bfloat16, device=dev)
++            c["rows_order"] = torch.empty((2 * n,), dtype=torch.int32, device=dev)
++            c["cum_fast"] = torch.empty((S,), dtype=torch.int64, device=dev)
++            # Zero-padded 8-int64 store: dispatch_meta updates [0:S] each step; push copies all 64B per peer.
++            c["counts_dst_store"] = torch.zeros((8,), dtype=torch.int64, device=dev)
++            c["counts_dst"] = c["counts_dst_store"][:S]
++            c["meta_buf"] = torch.empty((S, 8), dtype=torch.int64, device=dev)
++            c["recv_pad"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
++            e_pad = (E_r + 7) // 8 * 8
++            vb_pad = (m_recv + 31) // 32 * 32
++            al32 = lambda v: (int(v) + 31) // 32 * 32  # noqa: E731
++            m_perm = 0
++            m_pos = m_perm + al32(m_recv * 8)
++            m_order = m_pos + al32(m_recv * 8)
++            m_comb = m_order + al32(m_recv * 8)
++            m_rs = m_comb + al32(m_recv * 8)
++            m_valid = m_rs + al32(m_recv * 16)
++            m_psum = m_valid + al32(vb_pad)
++            m_counts = m_psum + al32(e_pad * 4)
++            m_total = m_counts + al32(e_pad * 4)
++            c["meta_pack"] = torch.empty((m_total,), dtype=torch.uint8, device=dev)
++            mp = c["meta_pack"]
++            c["perm"] = mp[m_perm:m_perm + m_recv * 8].view(torch.int64)
++            c["pos_pad"] = mp[m_pos:m_pos + m_recv * 8].view(torch.int64)
++            c["order_back"] = mp[m_order:m_order + m_recv * 8].view(torch.int64)
++            c["comb_idx"] = mp[m_comb:m_comb + m_recv * 8].view(torch.int64)
++            c["rs_back"] = mp[m_rs:m_rs + m_recv * 16].view(torch.int32).reshape(m_recv, 4)
++            c["valid_back_store"] = mp[m_valid:m_valid + vb_pad].view(torch.bool)
++            c["valid_back"] = c["valid_back_store"][:m_recv]
++            c["rem_valid"] = torch.empty((n,), dtype=torch.bool, device=dev)
++            c["rem_tok"] = torch.empty((n,), dtype=torch.int64, device=dev)
++            c["rw_pad"] = torch.zeros((m_pad_max + 1,), dtype=torch.float32, device=dev)
++            c["psum_store"] = mp[m_psum:m_psum + e_pad * 4].view(torch.int32)
++            c["psum"] = c["psum_store"][:E_r]
++            c["counts_store"] = mp[m_counts:m_counts + e_pad * 4].view(torch.int32)
++            c["counts"] = c["counts_store"][:E_r]
++            q_own = 32
++            q_twin = q_own + al32(m_recv * 4)
++            q_tj = q_twin + al32(m_recv * 4)
++            c["comb_pack"] = torch.empty((q_tj + al32(m_recv * 4),), dtype=torch.uint8, device=dev)
++            qp = c["comb_pack"]
++            c["comb_counts"] = qp[0:8].view(torch.int32)
++            c["comb_own_rows"] = qp[q_own:q_own + m_recv * 4].view(torch.int32)
++            c["comb_twin_rows"] = qp[q_twin:q_twin + m_recv * 4].view(torch.int32)
++            c["comb_twin_j"] = qp[q_tj:q_tj + m_recv * 4].view(torch.int32)
++            c["back_pad"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
++            c["back_recv"] = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
++            c["tw_out"] = torch.empty((n, H), dtype=torch.bfloat16, device=dev)
++            c["twin_in"] = torch.empty((n, H), dtype=torch.bfloat16, device=dev)
++            c["y_out"] = torch.empty((1, H), dtype=torch.bfloat16, device=dev)
++            c["gathered"] = torch.empty((m_recv, H), dtype=torch.bfloat16, device=dev)
++        else:
++            c["fast_t1"] = False
+         self._static_cache[key] = c
+         return c
+ 
+@@ -455,6 +528,16 @@
+         is_decode = (num_max_tokens_per_rank is not None
+                      and int(num_max_tokens_per_rank) < self.num_max_tokens_per_rank)
+         if is_decode:
++            fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
++            if (fast_env and T == 1 and x.is_contiguous() and topk_idx.is_contiguous()
++                    and topk_weights.is_contiguous() and topk_idx.dtype == torch.int64
++                    and topk_weights.dtype == torch.float32 and align % 32 == 0
++                    and T * K <= 64):
++                c_probe = self._get_static_cache(dev, T, K, E, align, H)
++                if c_probe.get("fast_t1"):
++                    return self._dispatch_static_t1(x, topk_idx, topk_weights,
++                                                    cumulative_local_expert_recv_stats,
++                                                    num_experts=E, align=align, layer_idx=layer_idx)
+             return self._dispatch_static(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
+                                          num_experts=E, align=align, layer_idx=layer_idx)
+         return self._dispatch_dynamic(x, topk_idx, topk_weights, cumulative_local_expert_recv_stats,
+@@ -465,6 +548,14 @@
+                 allocate_on_comm_stream: bool = False, defer_epilogue: bool = False, **kwargs: Any) -> EventOverlap:
+         meta = handle.meta
+         if meta.get('static'):
++            fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
++            c = meta.get('cache', {})
++            if (meta.get('fast') and fast_env and x.is_contiguous()
++                    and int(x.shape[0]) == c.get('m_rows') and int(x.shape[1]) == c.get('H')
++                    and int(c.get('H', 0)) % 128 == 0
++                    and (bias is None or (bias.is_contiguous() and int(bias.shape[0]) == 1
++                                          and int(bias.shape[1]) == int(c.get('H'))))):
++                return self._combine_static_t1(x, meta, bias)
+             return self._combine_static(x, meta, bias)
+         return self._combine_dynamic(x, meta, bias)
+ 
+@@ -572,13 +663,16 @@
+         counts.scatter_add_(0, le_sorted.to(torch.int32), valid_sorted.to(torch.int32))
+         aligned = torch.div(counts + (align - 1), align, rounding_mode='floor') * align
+         aligned = torch.where(counts > 0, aligned, torch.zeros_like(aligned))
+-        psum = torch.cumsum(aligned.to(torch.int64), dim=0).to(torch.int32)
++        psum_aligned = torch.cumsum(aligned.to(torch.int64), dim=0)
+         if self._watch_overflow:
+-            torch.maximum(self._pad_over, psum[-1] - m_pad_max, out=self._pad_over)
++            torch.maximum(self._pad_over, (psum_aligned[-1] - m_pad_max).to(torch.int32), out=self._pad_over)
+         counts64 = counts.to(torch.int64)
+         starts = torch.cumsum(counts64, dim=0) - counts64
+         vcum = torch.cumsum(valid_sorted.to(torch.int64), dim=0) - valid_sorted.to(torch.int64)
+-        block_start = psum.to(torch.int64) - aligned.to(torch.int64)
++        block_start = psum_aligned - aligned.to(torch.int64)
++        # DeepGEMM/tile_kernels psum-layout contract: valid-token end row per expert (block_start + count);
++        # NOT the aligned block end (that made swiglu compute every padding row).
++        psum = (block_start + counts64).to(torch.int32)
+         pos_raw = block_start.index_select(0, le_sorted) + (vcum - starts.index_select(0, le_sorted))
+         pos_pad = torch.where(valid_sorted, pos_raw, torch.full_like(pos_raw, m_pad_max))
+         rx_perm = rx.index_select(0, perm)
+@@ -612,6 +706,163 @@
+                     T=T, K=K, n=n, H=H, M=M)
+         return _SyncOverlap(recv_x, None, rw_pad, UBMemEPHandle(psum, meta))
+ 
++    def _dispatch_static_t1(self, x: torch.Tensor, topk_idx: torch.Tensor, topk_weights: torch.Tensor,
++                            cumulative_stats, num_experts: int, align: int, layer_idx: int) -> EventOverlap:
++        """n1opt: T=1 static decode path using fused device kernels (4 kernels replace ~150 tiny torch ops)."""
++        from deep_ep import _C
++        dev = x.device
++        T, H = int(x.shape[0]), int(x.shape[1])
++        K = int(topk_idx.shape[1])
++        E = int(num_experts)
++        M = self._require_sym(H, dev)
++        c = self._get_static_cache(dev, T, K, E, align, H)
++        assert c.get("fast_t1"), "fast_t1 cache missing"
++        n, S, E_r, E_half = c["n"], c["S"], c["E_r"], c["E_half"]
++        C, m_recv, m_pad_max, m_rows = c["C"], c["m_recv"], c["m_pad_max"], c["m_rows"]
++        M = c["M"]
++        row_bytes = M * 2
++
++        _C.ub_t1_dispatch_prep(x.data_ptr(), topk_idx.data_ptr(), topk_weights.data_ptr(),
++                               c["hand"].data_ptr(), c["own"].data_ptr(),
++                               c["rem_valid"].data_ptr(), c["rem_tok"].data_ptr(),
++                               n, H, M, E, E_r, E_half, self.board, S)
++
++        dist.all_to_all_single(c["recv_hand"], c["hand"], output_split_sizes=c["splits"],
++                               input_split_sizes=c["splits"], group=self.group)
++
++        _C.ub_t1_dispatch_meta(c["own"].data_ptr(), c["recv_hand"].data_ptr(), c["rows_order"].data_ptr(),
++                               c["cum_fast"].data_ptr(), c["counts_dst"].data_ptr(),
++                               self._cap_over.data_ptr(),
++                               2 * n, n, M, H, S, E_r, C)
++        nb = min(self._NBLOCKS, 2 * n)
++        _C.ub_t1_dispatch_copy(c["own"].data_ptr(), c["recv_hand"].data_ptr(), c["rows_order"].data_ptr(),
++                               c["rows_sorted"].data_ptr(), 2 * n, n, row_bytes, nb)
++
++        _C.ub_t1_dispatch_push(c["rows_sorted"].data_ptr(), c["cum_fast"].data_ptr(),
++                                c["counts_dst"].data_ptr(),
++                                self._peer_ptrs_dev.data_ptr(), S,
++                                self.brank * C, self._meta_off + self.brank * 64, row_bytes,
++                                self._NBLOCKS)
++        self._fence()
++
++        _C.ub_ep_d2d_copy_async(c["recv_pad"].data_ptr(), self._sym_ptr, m_recv * row_bytes)
++        _C.ub_ep_d2d_copy_async(c["meta_buf"].data_ptr(), self._sym_ptr + self._meta_off, S * 64)
++
++        _C.ub_t1_recv_meta(c["recv_pad"].data_ptr(), c["meta_buf"].data_ptr(),
++                           c["meta_pack"].data_ptr(),
++                           c["rw_pad"].data_ptr(), self._pad_over.data_ptr(),
++                           m_recv, S, C, E_r, self.brank, align, m_pad_max, H, M)
++
++        _C.ub_t1_gather_rows(c["recv_pad"].data_ptr(), c["perm"].data_ptr(),
++                             c["gathered"].data_ptr(), m_recv, H, M, min(self._NBLOCKS, m_recv))
++        rx_perm = c["gathered"]
++        if self.use_fp8_dispatch:
++            import tile_kernels
++            cast_kwargs = dict(fmt='e4m3', num_per_channels=32, round_sf=True,
++                               use_packed_ue8m0=True, use_tma_aligned_col_major_sf=True)
++            fp8, fp8_u8, _raw, packed_sf = self._get_lean_cast_buffers(m_rows, H, dev)
++            cast_x, cast_sf = tile_kernels.quant.per_token_cast(rx_perm, **cast_kwargs)
++            _C.ub_t1_scatter_rows(cast_x.data_ptr(), c["pos_pad"].data_ptr(),
++                                  fp8_u8.data_ptr(), m_recv, H, m_pad_max, min(self._NBLOCKS, m_recv))
++            packed_sf.index_copy_(1, c["pos_pad"], cast_sf.T)
++            recv_x = (fp8.detach(), packed_sf.T.detach())
++        else:
++            rx_pad = torch.empty((m_rows, H), dtype=torch.bfloat16, device=dev)
++            _C.ub_t1_scatter_rows(rx_perm.data_ptr(), c["pos_pad"].data_ptr(),
++                                  rx_pad.data_ptr(), m_recv, H * 2, m_rows, min(self._NBLOCKS, m_recv))
++            recv_x = rx_pad
++        if cumulative_stats is not None:
++            try:
++                cumulative_stats.add_(c["counts"].to(cumulative_stats.dtype))
++            except Exception:  # noqa: BLE001
++                pass
++        self.last_n = n
++        self.last_capacity = C
++        self.last_m_recv = m_recv
++        self.last_m_pad_max = m_pad_max
++        meta = dict(static=True, fast=True, cache=c, pos_pad=c["pos_pad"], order_back=c["order_back"],
++                    comb_idx=c["comb_idx"], rs_back=c["rs_back"], valid_back=c["valid_back"],
++                    rem_valid_pad=c["rem_valid"], rem_tok_pad=c["rem_tok"],
++                    T=T, K=K, n=n, H=H, M=M)
++        return _SyncOverlap(recv_x, None, c["rw_pad"], UBMemEPHandle(c["psum"], meta))
++
++    def _combine_side_t1(self, x: torch.Tensor, meta: dict) -> None:
++        """Board write-back + fence + twin cross-board a2a (runs on the current stream)."""
++        from deep_ep import _C
++        c = meta["cache"]
++        H, M, n = meta["H"], meta["M"], meta["n"]
++        m_recv = c["m_recv"]
++        row_bytes = M * 2
++        _C.ub_t1_combine_pack(x.data_ptr(), c["comb_idx"].data_ptr(), c["rs_back"].data_ptr(),
++                              c["valid_back"].data_ptr(), c["back_pad"].data_ptr(),
++                              m_recv, H, M, min(self._NBLOCKS, m_recv))
++        self._seg_copy(c["back_pad"], c["comb_src_row"], c["seg_dst_rank"],
++                       c["comb_dst_row"], c["comb_rows"], M)
++        self._fence()
++        _C.ub_ep_d2d_copy_async(c["back_recv"].data_ptr(), self._sym_ptr + self._capA * row_bytes,
++                                m_recv * row_bytes)
++        _C.ub_t1_combine_prep(c["back_recv"].data_ptr(), c["comb_pack"].data_ptr(),
++                              m_recv, H, M)
++        _C.ub_t1_combine_twin(c["back_recv"].data_ptr(), c["comb_counts"].data_ptr(),
++                              c["comb_twin_rows"].data_ptr(), c["comb_twin_j"].data_ptr(),
++                              c["tw_out"].data_ptr(), H, M, min(self._NBLOCKS, n))
++        dist.all_to_all_single(c["twin_in"], c["tw_out"], output_split_sizes=c["splits"],
++                               input_split_sizes=c["splits"], group=self.group)
++
++    def _combine_final_t1(self, meta: dict, bias: Any) -> EventOverlap:
++        from deep_ep import _C
++        c = meta["cache"]
++        H, M, n = meta["H"], meta["M"], meta["n"]
++        if bias is not None:
++            assert bias.is_contiguous() and bias.ndim == 2 and int(bias.shape[0]) == 1 \
++                and int(bias.shape[1]) == H, "fast combine bias must be contiguous [1, H]"
++        has_bias = 1 if bias is not None else 0
++        bias_ptr = bias.data_ptr() if has_bias else 0
++        _C.ub_t1_combine_final(c["back_recv"].data_ptr(), c["comb_counts"].data_ptr(),
++                               c["comb_own_rows"].data_ptr(), c["twin_in"].data_ptr(),
++                               c["rem_valid"].data_ptr(), bias_ptr, c["y_out"].data_ptr(),
++                               H, M, n, has_bias, (H + 127) // 128)
++        return _SyncOverlap(c["y_out"], None)
++
++    def _combine_static_t1(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
++        """n1opt: T=1 static combine using fused pack/prep/twin/final kernels."""
++        self._combine_side_t1(x, meta)
++        return self._combine_final_t1(meta, bias)
++
++    # ------------------------------------------------------------------ split combine (shared-expert overlap)
++    def combine_begin(self, x: torch.Tensor, handle: EPHandle) -> dict | None:
++        """Start the combine side work (pack/fence/prep/twin a2a) on a persistent side stream so the caller can
++        run the shared-expert GEMM on the main stream concurrently; returns None when the fast overlap path is
++        not applicable (caller must fall back to combine())."""
++        if not self._overlap_enabled:
++            return None
++        meta = handle.meta
++        if not meta.get("static"):
++            return None
++        fast_env = os.environ.get('UB950_EP_FAST', '1').lower() not in ('0', 'false', 'no', 'off')
++        c = meta.get("cache", {})
++        if not (meta.get("fast") and fast_env and x.is_contiguous()
++                and int(x.shape[0]) == c.get("m_rows") and int(x.shape[1]) == c.get("H")
++                and int(c.get("H", 0)) % 128 == 0):
++            return None
++        idx = self._ev_pos
++        self._ev_pos = (idx + 1) % 256
++        ev_routed = self._ev_routed_pool[idx]
++        ev_comb = self._ev_comb_pool[idx]
++        state = {"meta": meta, "cache": c, "ev_comb": ev_comb}
++        main = torch.npu.current_stream()
++        ev_routed.record(main)
++        with torch.npu.stream(self._side_stream):
++            self._side_stream.wait_event(ev_routed)
++            self._combine_side_t1(x, meta)
++            ev_comb.record(self._side_stream)
++        return state
++
++    def combine_end(self, state: dict, bias: Any) -> EventOverlap:
++        """Join the side-stream combine work with the main stream (after shared-expert GEMM) and finish reduce."""
++        torch.npu.current_stream().wait_event(state["ev_comb"])
++        return self._combine_final_t1(state["meta"], bias)
++
+     def _combine_static(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+         dev = x.device
+         c = meta['cache']
+@@ -789,10 +1040,12 @@
+             aligned = torch.where(counts_le > 0,
+                                   torch.div(counts_le + (align - 1), align, rounding_mode='floor') * align,
+                                   torch.zeros_like(counts_le))
+-            psum = torch.cumsum(aligned, dim=0).to(torch.int32)
+-            m_pad = int(psum[-1].item())
++            psum_aligned = torch.cumsum(aligned, dim=0)
++            m_pad = int(psum_aligned[-1].item())
+             starts = torch.cumsum(counts_le, dim=0) - counts_le
+-            block_start = psum.to(torch.int64) - aligned
++            block_start = psum_aligned - aligned
++            # DeepGEMM/tile_kernels psum-layout contract: valid-token end row per expert.
++            psum = (block_start + counts_le).to(torch.int32)
+             ar = torch.arange(m_recv, dtype=torch.int64, device=dev)
+             pos_pad = block_start.index_select(0, le_sorted) + (ar - starts.index_select(0, le_sorted))
+             cast_rows = rx.index_select(0, perm)
+--- a/csrc/ub_ep_probe.hpp
++++ b/csrc/ub_ep_probe.hpp
+@@ -346,6 +346,117 @@
+ )"));
+ }
+ 
++// ---- n1opt (2026-12-10): fused static decode (T == 1) metadata kernels (ub_ep_t1.hpp) ----
++inline auto compile_ub_t1_dispatch_prep() {
++    return jit->compile("ub_t1_dispatch_prep", std::format(R"(
++#define UB_IMPL_T1_DISP_PREP
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_prep_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_dispatch_meta() {
++    return jit->compile("ub_t1_dispatch_meta", std::format(R"(
++#define UB_IMPL_T1_DISP_META
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_meta_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_dispatch_copy() {
++    return jit->compile("ub_t1_dispatch_copy", std::format(R"(
++#define UB_IMPL_T1_DISP_COPY
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_copy_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_recv_meta() {
++    return jit->compile("ub_t1_recv_meta", std::format(R"(
++#define UB_IMPL_T1_RECV_META
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_recv_meta_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_combine_pack() {
++    return jit->compile("ub_t1_combine_pack", std::format(R"(
++#define UB_IMPL_T1_COMB_PACK
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_pack_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_combine_prep() {
++    return jit->compile("ub_t1_combine_prep", std::format(R"(
++#define UB_IMPL_T1_COMB_PREP
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_prep_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_combine_twin() {
++    return jit->compile("ub_t1_combine_twin", std::format(R"(
++#define UB_IMPL_T1_COMB_TWIN
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_twin_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_combine_final() {
++    return jit->compile("ub_t1_combine_final", std::format(R"(
++#define UB_IMPL_T1_COMB_FINAL
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_combine_final_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_gather_rows() {
++    return jit->compile("ub_t1_gather_rows", std::format(R"(
++#define UB_IMPL_T1_GATHER_ROWS
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_gather_rows_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_scatter_rows() {
++    return jit->compile("ub_t1_scatter_rows", std::format(R"(
++#define UB_IMPL_T1_SCATTER_ROWS
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_scatter_rows_kernel);
++}}
++)"));
++}
++
++inline auto compile_ub_t1_dispatch_push() {
++    return jit->compile("ub_t1_dispatch_push", std::format(R"(
++#define UB_IMPL_T1_DISP_PUSH
++#include <deep_ep/impls/comm/ub_ep_t1.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&ub_t1_dispatch_push_kernel);
++}}
++)"));
++}
++
+ // Compile all kernels used by the UB_MEM EP data plane ahead of any NPU graph capture so that no JIT loading
+ // happens inside a capture context.
+ static void ub_ep_prewarm() {
+@@ -353,6 +464,17 @@
+     (void)compile_ub_wait_auto();
+     (void)compile_ub_copy_segments();
+     (void)compile_ub_copy_simt();
++    (void)compile_ub_t1_dispatch_prep();
++    (void)compile_ub_t1_dispatch_meta();
++    (void)compile_ub_t1_dispatch_copy();
++    (void)compile_ub_t1_recv_meta();
++    (void)compile_ub_t1_combine_pack();
++    (void)compile_ub_t1_combine_prep();
++    (void)compile_ub_t1_combine_twin();
++    (void)compile_ub_t1_combine_final();
++    (void)compile_ub_t1_gather_rows();
++    (void)compile_ub_t1_scatter_rows();
++    (void)compile_ub_t1_dispatch_push();
+ }
+ 
+ static void launch_ub_signal_auto(const int64_t& peer_ptrs, const int64_t& flags_base_bytes, const int64_t& my_rank,
+@@ -402,6 +524,155 @@
+                 num_segs, row_bytes);
+ }
+ 
++static void launch_ub_t1_dispatch_prep(
++        const int64_t& x, const int64_t& topk_idx, const int64_t& topk_w,
++        const int64_t& hand, const int64_t& own,
++        const int64_t& rem_valid, const int64_t& rem_tok,
++        const int64_t& n, const int64_t& H, const int64_t& M,
++        const int64_t& E, const int64_t& E_r, const int64_t& E_half,
++        const int64_t& board, const int64_t& S) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_dispatch_prep();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(x), reinterpret_cast<void*>(topk_idx), reinterpret_cast<void*>(topk_w),
++                reinterpret_cast<void*>(hand), reinterpret_cast<void*>(own),
++                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(rem_tok),
++                n, H, M, E, E_r, E_half, board, S);
++}
++
++static void launch_ub_t1_dispatch_meta(
++        const int64_t& own, const int64_t& recv_hand,
++        const int64_t& rows_order, const int64_t& cum, const int64_t& counts_dst,
++        const int64_t& cap_over,
++        const int64_t& two_n, const int64_t& n, const int64_t& M, const int64_t& H,
++        const int64_t& S, const int64_t& E_r, const int64_t& C) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_dispatch_meta();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(own), reinterpret_cast<void*>(recv_hand),
++                reinterpret_cast<void*>(rows_order), reinterpret_cast<void*>(cum),
++                reinterpret_cast<void*>(counts_dst),
++                reinterpret_cast<void*>(cap_over),
++                two_n, n, M, H, S, E_r, C);
++}
++
++static void launch_ub_t1_dispatch_copy(
++        const int64_t& own, const int64_t& recv_hand, const int64_t& rows_order,
++        const int64_t& rows_sorted, const int64_t& two_n, const int64_t& n,
++        const int64_t& row_bytes, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_dispatch_copy();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(own), reinterpret_cast<void*>(recv_hand),
++                reinterpret_cast<void*>(rows_order), reinterpret_cast<void*>(rows_sorted),
++                two_n, n, row_bytes);
++}
++
++static void launch_ub_t1_dispatch_push(
++        const int64_t& rows_sorted, const int64_t& cum, const int64_t& counts_dst,
++        const int64_t& peer_ptrs,
++        const int64_t& S, const int64_t& disp_row, const int64_t& meta_byte_off,
++        const int64_t& row_bytes, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_dispatch_push();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(rows_sorted), reinterpret_cast<void*>(cum),
++                reinterpret_cast<void*>(counts_dst),
++                reinterpret_cast<void*>(peer_ptrs), S, disp_row, meta_byte_off, row_bytes);
++}
++
++static void launch_ub_t1_gather_rows(
++        const int64_t& recv_pad, const int64_t& perm, const int64_t& out,
++        const int64_t& m_recv, const int64_t& H, const int64_t& M, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_gather_rows();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(perm),
++                reinterpret_cast<void*>(out), m_recv, H, M);
++}
++
++static void launch_ub_t1_scatter_rows(
++        const int64_t& src, const int64_t& pos_pad, const int64_t& dst,
++        const int64_t& m_recv, const int64_t& payload_bytes, const int64_t& row_limit,
++        const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_scatter_rows();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(src), reinterpret_cast<void*>(pos_pad),
++                reinterpret_cast<void*>(dst), m_recv, payload_bytes, row_limit);
++}
++
++static void launch_ub_t1_recv_meta(
++        const int64_t& recv_pad, const int64_t& meta_buf, const int64_t& meta_out,
++        const int64_t& rw_pad_out, const int64_t& pad_over,
++        const int64_t& m_recv, const int64_t& S, const int64_t& C, const int64_t& E_r,
++        const int64_t& brank, const int64_t& align, const int64_t& m_pad_max,
++        const int64_t& H, const int64_t& M) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_recv_meta();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(meta_buf),
++                reinterpret_cast<void*>(meta_out),
++                reinterpret_cast<void*>(rw_pad_out), reinterpret_cast<void*>(pad_over),
++                m_recv, S, C, E_r, brank, align, m_pad_max, H, M);
++}
++
++static void launch_ub_t1_combine_pack(
++        const int64_t& x, const int64_t& comb_idx, const int64_t& rs_back,
++        const int64_t& valid_back, const int64_t& back_pad,
++        const int64_t& m_recv, const int64_t& H, const int64_t& M,
++        const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_combine_pack();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(x), reinterpret_cast<void*>(comb_idx),
++                reinterpret_cast<void*>(rs_back), reinterpret_cast<void*>(valid_back),
++                reinterpret_cast<void*>(back_pad), m_recv, H, M);
++}
++
++static void launch_ub_t1_combine_prep(
++        const int64_t& back_recv, const int64_t& out_pack,
++        const int64_t& m_recv, const int64_t& H, const int64_t& M) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_combine_prep();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(out_pack),
++                m_recv, H, M);
++}
++
++static void launch_ub_t1_combine_twin(
++        const int64_t& back_recv, const int64_t& counts, const int64_t& twin_rows,
++        const int64_t& twin_j, const int64_t& tw_out,
++        const int64_t& H, const int64_t& M, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_combine_twin();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(counts),
++                reinterpret_cast<void*>(twin_rows), reinterpret_cast<void*>(twin_j),
++                reinterpret_cast<void*>(tw_out), H, M);
++}
++
++static void launch_ub_t1_combine_final(
++        const int64_t& back_recv, const int64_t& counts, const int64_t& own_rows,
++        const int64_t& twin_in, const int64_t& rem_valid, const int64_t& bias,
++        const int64_t& y_out, const int64_t& H, const int64_t& M, const int64_t& n,
++        const int64_t& has_bias, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_t1_combine_final();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(counts),
++                reinterpret_cast<void*>(own_rows), reinterpret_cast<void*>(twin_in),
++                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(bias),
++                reinterpret_cast<void*>(y_out), H, M, n, has_bias);
++}
++
+ static void register_ub_ep_host_apis(pybind11::module_& m) {
+     m.def("ub_signal", &launch_ub_signal, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
+           pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch"));
+@@ -431,6 +702,59 @@
+           pybind11::arg("src_rows"), pybind11::arg("seg_src_row"), pybind11::arg("seg_dst_rank"),
+           pybind11::arg("seg_dst_row"), pybind11::arg("seg_rows"), pybind11::arg("peer_ptrs"),
+           pybind11::arg("num_segs"), pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_dispatch_prep", &launch_ub_t1_dispatch_prep,
++          pybind11::arg("x"), pybind11::arg("topk_idx"), pybind11::arg("topk_w"),
++          pybind11::arg("hand"), pybind11::arg("own"),
++          pybind11::arg("rem_valid"), pybind11::arg("rem_tok"),
++          pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"),
++          pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("E_half"),
++          pybind11::arg("board"), pybind11::arg("S"));
++    m.def("ub_t1_dispatch_meta", &launch_ub_t1_dispatch_meta,
++          pybind11::arg("own"), pybind11::arg("recv_hand"),
++          pybind11::arg("rows_order"), pybind11::arg("cum"), pybind11::arg("counts_dst"),
++          pybind11::arg("cap_over"),
++          pybind11::arg("two_n"), pybind11::arg("n"), pybind11::arg("M"), pybind11::arg("H"),
++          pybind11::arg("S"), pybind11::arg("E_r"), pybind11::arg("C"));
++    m.def("ub_t1_dispatch_copy", &launch_ub_t1_dispatch_copy,
++          pybind11::arg("own"), pybind11::arg("recv_hand"), pybind11::arg("rows_order"),
++          pybind11::arg("rows_sorted"), pybind11::arg("two_n"), pybind11::arg("n"),
++          pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_recv_meta", &launch_ub_t1_recv_meta,
++          pybind11::arg("recv_pad"), pybind11::arg("meta_buf"), pybind11::arg("meta_out"),
++          pybind11::arg("rw_pad_out"), pybind11::arg("pad_over"),
++          pybind11::arg("m_recv"), pybind11::arg("S"), pybind11::arg("C"), pybind11::arg("E_r"),
++          pybind11::arg("brank"), pybind11::arg("align"), pybind11::arg("m_pad_max"),
++          pybind11::arg("H"), pybind11::arg("M"));
++    m.def("ub_t1_combine_pack", &launch_ub_t1_combine_pack,
++          pybind11::arg("x"), pybind11::arg("comb_idx"), pybind11::arg("rs_back"),
++          pybind11::arg("valid_back"), pybind11::arg("back_pad"),
++          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"),
++          pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_combine_prep", &launch_ub_t1_combine_prep,
++          pybind11::arg("back_recv"), pybind11::arg("out_pack"),
++          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"));
++    m.def("ub_t1_combine_twin", &launch_ub_t1_combine_twin,
++          pybind11::arg("back_recv"), pybind11::arg("counts"), pybind11::arg("twin_rows"),
++          pybind11::arg("twin_j"), pybind11::arg("tw_out"),
++          pybind11::arg("H"), pybind11::arg("M"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_combine_final", &launch_ub_t1_combine_final,
++          pybind11::arg("back_recv"), pybind11::arg("counts"), pybind11::arg("own_rows"),
++          pybind11::arg("twin_in"), pybind11::arg("rem_valid"), pybind11::arg("bias"),
++          pybind11::arg("y_out"), pybind11::arg("H"), pybind11::arg("M"), pybind11::arg("n"),
++          pybind11::arg("has_bias"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_dispatch_push", &launch_ub_t1_dispatch_push,
++          pybind11::arg("rows_sorted"), pybind11::arg("cum"), pybind11::arg("counts_dst"),
++          pybind11::arg("peer_ptrs"),
++          pybind11::arg("S"), pybind11::arg("disp_row"), pybind11::arg("meta_byte_off"),
++          pybind11::arg("row_bytes"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_gather_rows", &launch_ub_t1_gather_rows,
++          pybind11::arg("recv_pad"), pybind11::arg("perm"), pybind11::arg("out"),
++          pybind11::arg("m_recv"), pybind11::arg("H"), pybind11::arg("M"),
++          pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_scatter_rows", &launch_ub_t1_scatter_rows,
++          pybind11::arg("src"), pybind11::arg("pos_pad"), pybind11::arg("dst"),
++          pybind11::arg("m_recv"), pybind11::arg("payload_bytes"), pybind11::arg("row_limit"),
++          pybind11::arg("num_blocks") = 56);
+     m.def("ub_ep_prewarm", &ub_ep_prewarm);
+ }
+ 
+--- /dev/null
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_t1.hpp
+@@ -0,0 +1,887 @@
++#pragma once
++
++// ub950 n1opt (2026-12-10): fused device-side kernels for the static decode path (T == 1) of UBMemEPBuffer.
++//
++// Background: the original static path expressed its per-layer metadata (routing split/sort/histogram/cumsum,
++// expert grouping, combine ordering) with ~150 tiny PyTorch ops, each becoming a 1-4 us device kernel
++// (T=1 trace: 152.5 dispatch + 47.2 combine kernels/layer, ~21 ms of a 38 ms decode step). These kernels do
++// the same fixed-shape tiny-array bookkeeping in scalar AIV code and use MTE for the row payload copies.
++//
++// DeepJIT requires exactly one __global__ kernel per compiled unit; each launcher defines one UB_IMPL_* macro.
++// All kernels are graph-capture safe (no host sync, static shapes, parameters only) and write GM metadata via
++// WriteGmBypassDCache + DataSyncBarrier<DDR> so following kernels / remote UB_MEM copies observe it.
++
++#include <kernel_operator.h>
++#include <c_api/sync/sync.h>
++#include <c_api/vector_datamove/vector_datamove.h>
++
++namespace deep_ep_t1 {
++
++constexpr int64_t kMaxN = 64;        // n = T*K
++constexpr int64_t kMax2N = 128;      // 2*n
++constexpr int64_t kMaxRecv = 128;    // m_recv = S*C_bd (T=1: <= 48)
++constexpr int64_t kMaxE = 128;       // E_r
++constexpr int64_t kMaxS = 8;         // board size
++constexpr int64_t kCopyChunk = 32768;
++
++__aicore__ __forceinline__ int32_t rd32(__gm__ uint8_t* p) {
++    return AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ int32_t*>(p));
++}
++
++__aicore__ __forceinline__ void wr32(__gm__ uint8_t* p, int32_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ int32_t*>(p), v);
++}
++
++__aicore__ __forceinline__ void wr_u32(__gm__ uint8_t* p, uint32_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ uint32_t*>(p), v);
++}
++
++__aicore__ __forceinline__ void wr64(__gm__ uint8_t* p, int64_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ int64_t*>(p), v);
++}
++
++__aicore__ __forceinline__ int64_t rd64(__gm__ uint8_t* p) {
++    return AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ int64_t*>(p));
++}
++
++__aicore__ __forceinline__ void wr8(__gm__ uint8_t* p, uint8_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ uint8_t*>(p), v);
++}
++
++// Slot tail is 4 x int32 at bf16 element offset H inside a row of M bf16 elements.
++__aicore__ __forceinline__ __gm__ uint8_t* slot_ptr(__gm__ uint8_t* row, int64_t H) {
++    return row + H * 2;
++}
++
++__aicore__ __forceinline__ int64_t align32_i64(int64_t v) {
++    return (v + 31) & ~static_cast<int64_t>(31);
++}
++
++}  // namespace deep_ep_t1
++
++#if defined(UB_IMPL_T1_DISP_PREP)
++// Build hand[n, M] (remote routes sorted to the front, padding lex=-1) and own[n, M] rows from x[1, H] bf16,
++// topk_idx[n] int64, topk_weights[n] f32 (raw bits), plus rem_valid[n]/rem_tok[n] for the combine twin return.
++// Single AIV block: tiny metadata in scalar registers + one MTE payload replication to 2n destination rows.
++extern "C" __global__ __vector__ void ub_t1_dispatch_prep_kernel(
++        __gm__ uint8_t* x, __gm__ int64_t* topk_idx, __gm__ uint32_t* topk_w,
++        __gm__ uint8_t* hand, __gm__ uint8_t* own,
++        __gm__ uint8_t* rem_valid, __gm__ uint8_t* rem_tok,
++        int64_t n, int64_t H, int64_t M, int64_t E, int64_t E_r, int64_t E_half,
++        int64_t board, int64_t S) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++
++    __ubuf__ __align__(32) uint8_t ubx[32768];
++    int32_t own_lex[kMaxN];
++    uint32_t own_w[kMaxN];
++    int32_t hand_lex[kMaxN];
++    uint32_t hand_w[kMaxN];
++
++    int64_t cnt_rem = 0;
++    for (int64_t r = 0; r < n; ++ r) {
++        const int64_t v = AscendC::ReadGmBypassDCache(topk_idx + r);
++        const uint32_t wv = AscendC::ReadGmBypassDCache(topk_w + r);
++        const bool valid = (v >= 0) && (v < E);
++        const int64_t safe = valid ? v : 0;
++        const int64_t dest_rank = safe / E_r;
++        const int64_t dest_board = dest_rank / S;
++        const bool is_own = valid && (dest_board == board);
++        const bool is_rem = valid && (dest_board != board);
++        own_lex[r] = is_own ? static_cast<int32_t>(safe % E_half) : -1;
++        own_w[r] = is_own ? wv : 0U;
++        if (is_rem) {
++            const int64_t b = cnt_rem ++;
++            hand_lex[b] = static_cast<int32_t>(safe % E_half);
++            hand_w[b] = wv;
++        }
++    }
++    for (int64_t b = cnt_rem; b < n; ++ b) {
++        hand_lex[b] = -1;
++        hand_w[b] = 0U;
++    }
++
++    // Scalar slot/metadata stores (bypass scalar DCache for cross-core / MTE visibility).
++    for (int64_t b = 0; b < n; ++ b) {
++        __gm__ uint8_t* hrow = slot_ptr(hand + b * M * 2, H);
++        wr32(hrow + 0, (b < cnt_rem) ? static_cast<int32_t>(b) : -1);
++        wr32(hrow + 4, hand_lex[b]);
++        wr_u32(hrow + 8, hand_w[b]);
++        wr32(hrow + 12, 1);
++        wr8(rem_valid + b, (b < cnt_rem) ? 1U : 0U);
++        wr64(rem_tok + b * 8, 0);
++    }
++    for (int64_t r = 0; r < n; ++ r) {
++        __gm__ uint8_t* orow = slot_ptr(own + r * M * 2, H);
++        wr32(orow + 0, 0);
++        wr32(orow + 4, own_lex[r]);
++        wr_u32(orow + 8, own_w[r]);
++        wr32(orow + 12, 0);
++    }
++
++    // Payload x[0] (T == 1) replicated into all 2n rows by MTE (payload bytes only; slots stay in the tail).
++    const uint32_t payload_bytes = static_cast<uint32_t>(H * 2);
++    asc_copy_gm2ub_align(ubx, x, 1, payload_bytes, 0, 0, true, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++    for (int64_t b = 0; b < n; ++ b)
++        asc_copy_ub2gm_align(hand + b * M * 2, ubx, 1, payload_bytes, 0, 0, 0);
++    for (int64_t r = 0; r < n; ++ r)
++        asc_copy_ub2gm_align(own + r * M * 2, ubx, 1, payload_bytes, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_T1_DISP_META)
++// Board-local dispatch metadata from own[n, M] and recv_hand[n, M]:
++// rows_order[2n] (stable bucket sort by board destination rank; -1 beyond valid), cum[S], counts_dst[S],
++// counts_src[S, 8] (row s = counts_dst padded), cap_over = max(cap_over, max_d(counts_dst[d] - C)).
++extern "C" __global__ __vector__ void ub_t1_dispatch_meta_kernel(
++        __gm__ uint8_t* own, __gm__ uint8_t* recv_hand,
++        __gm__ uint8_t* rows_order, __gm__ uint8_t* cum, __gm__ uint8_t* counts_dst,
++        __gm__ uint8_t* cap_over,
++        int64_t two_n, int64_t n, int64_t M, int64_t H, int64_t S, int64_t E_r, int64_t C) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++
++    __ubuf__ __align__(32) int32_t w_dst[kMax2N];
++    __ubuf__ __align__(32) int32_t w_valid[kMax2N];
++    __ubuf__ __align__(32) int32_t w_counts[kMaxS];
++    for (int64_t d = 0; d < kMaxS; ++ d)
++        w_counts[d] = 0;
++
++    for (int64_t r = 0; r < two_n; ++ r) {
++        const bool is_own = r < n;
++        const int64_t rr = is_own ? r : (r - n);
++        __gm__ uint8_t* row = (is_own ? own : recv_hand) + rr * M * 2;
++        const int32_t lex = rd32(slot_ptr(row, H) + 4);
++        const bool ok = lex >= 0;
++        int64_t d = ok ? (static_cast<int64_t>(lex) / E_r) : -1;
++        if (ok && (d < 0 || d >= S))
++            d = -1;
++        w_valid[r] = (d >= 0) ? 1 : 0;
++        w_dst[r] = static_cast<int32_t>(d);
++        if (d >= 0)
++            w_counts[d] += 1;
++    }
++
++    for (int64_t d = 0; d < S; ++ d)
++        wr64(counts_dst + d * 8, static_cast<int64_t>(w_counts[d]));
++    int64_t excess = 0;
++    for (int64_t d = 0; d < S; ++ d) {
++        const int64_t e = static_cast<int64_t>(w_counts[d]) - C;
++        if (e > excess)
++            excess = e;
++    }
++    const int64_t old_cap = rd64(cap_over);
++    if (excess > old_cap)
++        wr64(cap_over, excess);
++
++    int64_t out_idx = 0;
++    int64_t off = 0;
++    for (int64_t d = 0; d < S; ++ d) {
++        wr64(cum + d * 8, off);
++        for (int64_t r = 0; r < two_n; ++ r) {
++            if (w_valid[r] && w_dst[r] == d) {
++                wr32(rows_order + out_idx * 4, static_cast<int32_t>(r));
++                ++ out_idx;
++            }
++        }
++        off += static_cast<int64_t>(w_counts[d]);
++    }
++    for (; out_idx < two_n; ++ out_idx)
++        wr32(rows_order + out_idx * 4, -1);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_T1_DISP_COPY)
++// Copy 2n rows (own/recv_hand) into rows_sorted according to rows_order, spread over num_blocks AIVs.
++extern "C" __global__ __vector__ void ub_t1_dispatch_copy_kernel(
++        __gm__ uint8_t* own, __gm__ uint8_t* recv_hand, __gm__ uint8_t* rows_order,
++        __gm__ uint8_t* rows_sorted, int64_t two_n, int64_t n, int64_t row_bytes) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
++    const int64_t num_blocks = AscendC::GetBlockNum();
++    const int64_t block_idx = AscendC::GetBlockIdx();
++
++    for (int64_t i = block_idx; i < two_n; i += num_blocks) {
++        const int32_t r = rd32(rows_order + i * 4);
++        if (r < 0)
++            continue;
++        const bool is_own = static_cast<int64_t>(r) < n;
++        const int64_t rr = is_own ? static_cast<int64_t>(r) : (static_cast<int64_t>(r) - n);
++        __gm__ uint8_t* src = (is_own ? own : recv_hand) + rr * row_bytes;
++        __gm__ uint8_t* dst = rows_sorted + i * row_bytes;
++        for (int64_t off = 0; off < row_bytes; off += kCopyChunk) {
++            int64_t len = row_bytes - off;
++            if (len > kCopyChunk)
++                len = kCopyChunk;
++            asc_copy_gm2ub_align(ub, src + off, 1, static_cast<uint32_t>(len), 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(dst + off, ub, 1, static_cast<uint32_t>(len), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        }
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_RECV_META)
++// Receiver grouping metadata after the board-local pull into recv_pad[m_recv, M].
++// SIMT single-block implementation: the previous scalar version serialised ~4500 on-chip/GM scalar accesses
++// (~150 us/lane); 128 SIMT threads operate on UB-resident tiny arrays and MTE stages inputs/outputs.
++// Outputs: perm (int64, stable sort by local expert; invalid -> last bucket), pos_pad (int64),
++// order_back/comb_idx (int64), rs_back (int32 [m_recv,4]), valid_back (bool, padded storage),
++// counts/psum (int32 [E_r], padded storage), rw_pad (active padded rows zeroed, valid rows weighted),
++// pad_over (int32 monotonic max). Requires m_recv % 4 == 0 (all int64 outputs 32B-multiple length).
++#include <simt_api/asc_simt.h>
++#include <simt_api/device_atomic_functions.h>
++#include <simt_api/device_sync_functions.h>
++
++namespace deep_ep_t1 {
++
++struct alignas(32) T1RecvWorkUB {
++    int32_t slots[kMaxRecv * 8];       // 32B slot prefix per row
++    int32_t meta32[kMaxS * 16];        // S x 64B meta_buf (int64 as low/high int32 pairs)
++    int32_t counts_src[kMaxS];
++    int32_t s0[kMaxRecv];
++    int32_t lex[kMaxRecv];
++    int32_t w[kMaxRecv];
++    int32_t org[kMaxRecv];
++    int32_t le[kMaxRecv];
++    int32_t src[kMaxRecv];
++    int32_t rowpos[kMaxRecv];
++    int32_t pospad[kMaxRecv];
++    int32_t hist[kMaxE + 8];           // rounded to 32B so subsequent MTE-source fields stay aligned
++    int32_t hist_src[kMaxS];
++    int32_t ss[kMaxS];
++    int32_t cnt[kMaxE];
++    int32_t psum[kMaxE];
++    int32_t bstart[kMaxE];
++    int32_t scnt[kMaxE];
++    int32_t perm64[2 * kMaxRecv];      // int64 as [low32, 0]
++    int32_t pospad64[2 * kMaxRecv];
++    int32_t order64[2 * kMaxRecv];
++    int32_t comb64[2 * kMaxRecv];
++    int32_t rs4[4 * kMaxRecv];
++    uint8_t validb[((kMaxRecv + 31) / 32) * 32];
++    int32_t v_total[2];                // [0]=V valid rows, [1]=total padded rows
++};
++
++constexpr int kRecvThreads = 160;
++
++__simt_vf__ __aicore__ __launch_bounds__(kRecvThreads) void t1_recv_meta_simt(
++        __ubuf__ T1RecvWorkUB* ub, __ubuf__ uint8_t* out_pack,
++        __gm__ int32_t* rw_pad, __gm__ int32_t* pad_over,
++        int32_t m_recv, int32_t S, int32_t C, int32_t E_r, int32_t brank,
++        int32_t align, int32_t m_pad_max) {
++    const int tid = static_cast<int>(threadIdx.x);
++    if (tid <= E_r)
++        ub->hist[tid] = 0;
++    if (tid < S)
++        ub->counts_src[tid] = ub->meta32[(tid * 8 + brank) * 2];
++    asc_syncthreads();
++
++    if (tid < m_recv) {
++        const int r = tid;
++        const int s0 = ub->slots[r * 8 + 0];
++        const int lex = ub->slots[r * 8 + 1];
++        const int w = ub->slots[r * 8 + 2];
++        const int org = ub->slots[r * 8 + 3];
++        const int src = r / C;
++        const int inb = r - src * C;
++        const bool ok = (inb < ub->counts_src[src]) && (lex >= 0);
++        const int e = ok ? static_cast<int>(static_cast<int64_t>(lex) % E_r) : E_r;
++        ub->s0[r] = s0;
++        ub->lex[r] = lex;
++        ub->w[r] = w;
++        ub->org[r] = org;
++        ub->src[r] = src;
++        ub->le[r] = e;
++        if (ok)
++            asc_atomic_add(&ub->hist[e], 1);
++    }
++    asc_syncthreads();
++
++    if (tid < E_r) {
++        const int e = tid;
++        int scnt = 0;    // valid rows in earlier experts
++        int padded = 0;  // aligned rows in earlier experts
++        for (int j = 0; j < e; ++ j) {
++            const int cj = ub->hist[j];
++            scnt += cj;
++            padded += cj > 0 ? ((cj + align - 1) / align) * align : 0;
++        }
++        ub->cnt[e] = ub->hist[e];
++        ub->scnt[e] = scnt;
++        ub->bstart[e] = padded;
++        // DeepGEMM/tile_kernels psum-layout contract: psum[e] is the *valid-token end row* in the
++        // aligned padded layout (group_start + valid_count), not the aligned block end. swiglu bounds
++        // its work by psum[e], so emitting block_end made it compute every padding row.
++        ub->psum[e] = padded + ub->hist[e];
++    }
++    if (tid == 0) {
++        int v = 0;
++        int total = 0;
++        for (int j = 0; j < E_r; ++ j) {
++            const int cj = ub->hist[j];
++            v += cj;
++            total += cj > 0 ? ((cj + align - 1) / align) * align : 0;
++        }
++        ub->v_total[0] = v;
++        ub->v_total[1] = total;
++        const int excess = total - m_pad_max;
++        const int old = asc_ldcg(pad_over);
++        if (excess > old)
++            asc_stcg(pad_over, excess);
++    }
++    asc_syncthreads();
++
++    const int total_psum = ub->v_total[1];
++    for (int i = tid; i < total_psum; i += kRecvThreads)
++        asc_stcg(rw_pad + i, 0);
++    asc_threadfence_block();
++    asc_syncthreads();
++
++    if (tid < m_recv) {
++        const int r = tid;
++        const int e = ub->le[r];
++        if (e < E_r) {
++            int rank = 0;
++            for (int rp = 0; rp < r; ++ rp)
++                if (ub->le[rp] == e)
++                    rank += 1;
++            const int pos = ub->scnt[e] + rank;
++            const int row_pad = ub->bstart[e] + rank;
++            ub->rowpos[pos] = r;
++            ub->pospad[pos] = row_pad;
++            ub->perm64[2 * pos] = r;
++            ub->perm64[2 * pos + 1] = 0;
++            ub->pospad64[2 * pos] = row_pad;
++            ub->pospad64[2 * pos + 1] = 0;
++            asc_stcg(rw_pad + row_pad, ub->w[r]);
++        } else {
++            int irank = 0;
++            for (int rp = 0; rp < r; ++ rp)
++                if (ub->le[rp] == E_r)
++                    irank += 1;
++            const int pos = ub->v_total[0] + irank;
++            ub->rowpos[pos] = r;
++            ub->pospad[pos] = m_pad_max;
++            ub->perm64[2 * pos] = r;
++            ub->perm64[2 * pos + 1] = 0;
++            ub->pospad64[2 * pos] = m_pad_max;
++            ub->pospad64[2 * pos + 1] = 0;
++        }
++    }
++    asc_syncthreads();
++
++    if (tid < m_recv) {
++        const int pos = tid;
++        const int r = ub->rowpos[pos];
++        const int src = ub->src[r];
++        int rank_src = 0;
++        for (int pp = 0; pp < pos; ++ pp)
++            if (ub->src[ub->rowpos[pp]] == src)
++                rank_src += 1;
++        const int j = src * C + rank_src;
++        ub->order64[2 * j] = pos;
++        ub->order64[2 * j + 1] = 0;
++        ub->comb64[2 * j] = ub->pospad[pos];
++        ub->comb64[2 * j + 1] = 0;
++        ub->rs4[4 * j + 0] = ub->s0[r];
++        ub->rs4[4 * j + 1] = ub->lex[r];
++        ub->rs4[4 * j + 2] = ub->w[r];
++        ub->rs4[4 * j + 3] = ub->org[r];
++        ub->validb[j] = (ub->le[r] < E_r) ? 1U : 0U;
++    }
++    asc_syncthreads();
++    // Stage all metadata outputs into one packed UB image for a single MTE3 copy.
++    const int64_t vb_pad = ((static_cast<int64_t>(m_recv) + 31) / 32) * 32;
++    const int64_t e_pad = ((static_cast<int64_t>(E_r) + 7) / 8) * 8;
++    const int64_t off_perm = 0;
++    const int64_t off_pos = (static_cast<int64_t>(m_recv) * 8 + 31) & ~static_cast<int64_t>(31);
++    const int64_t off_order = off_pos + ((static_cast<int64_t>(m_recv) * 8 + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_comb = off_order + ((static_cast<int64_t>(m_recv) * 8 + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_rs = off_comb + ((static_cast<int64_t>(m_recv) * 8 + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_valid = off_rs + ((static_cast<int64_t>(m_recv) * 16 + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_psum = off_valid + ((vb_pad + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_counts = off_psum + ((e_pad * 4 + 31) & ~static_cast<int64_t>(31));
++    __ubuf__ int32_t* out32 = reinterpret_cast<__ubuf__ int32_t*>(out_pack);
++    for (int i = tid; i < m_recv * 2; i += kRecvThreads) {
++        out32[off_perm / 4 + i] = ub->perm64[i];
++        out32[off_pos / 4 + i] = ub->pospad64[i];
++        out32[off_order / 4 + i] = ub->order64[i];
++        out32[off_comb / 4 + i] = ub->comb64[i];
++    }
++    for (int i = tid; i < m_recv * 4; i += kRecvThreads)
++        out32[off_rs / 4 + i] = ub->rs4[i];
++    for (int i = tid; i < static_cast<int>(vb_pad); i += kRecvThreads)
++        out_pack[off_valid + i] = ub->validb[i];
++    for (int i = tid; i < static_cast<int>(e_pad); i += kRecvThreads) {
++        out32[off_psum / 4 + i] = ub->psum[i];
++        out32[off_counts / 4 + i] = ub->cnt[i];
++    }
++    asc_threadfence();
++}
++
++}  // namespace deep_ep_t1
++
++extern "C" __global__ __vector__ void ub_t1_recv_meta_kernel(
++        __gm__ uint8_t* recv_pad, __gm__ uint8_t* meta_buf, __gm__ uint8_t* meta_out,
++        __gm__ uint8_t* rw_pad_out, __gm__ uint8_t* pad_over,
++        int64_t m_recv, int64_t S, int64_t C, int64_t E_r, int64_t brank,
++        int64_t align, int64_t m_pad_max, int64_t H, int64_t M) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    __ubuf__ __align__(32) uint8_t work_bytes[sizeof(T1RecvWorkUB)];
++    auto* ub = reinterpret_cast<__ubuf__ T1RecvWorkUB*>(work_bytes);
++    __ubuf__ __align__(32) uint8_t out_pack[8 * 1024];
++
++    const int64_t row_bytes = M * 2;
++    // burst_src_stride / burst_dst_stride are row start-to-start strides in bytes (not gaps).
++    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->slots), recv_pad + H * 2,
++                         static_cast<uint32_t>(m_recv), 32,
++                         0, 0, true, 0, static_cast<uint64_t>(row_bytes), 32);
++    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->meta32), meta_buf,
++                         1, static_cast<uint32_t>(S * 64),
++                         0, 0, true, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++
++    asc_vf_call<t1_recv_meta_simt>(dim3(kRecvThreads, 1, 1), ub, out_pack,
++                                   reinterpret_cast<__gm__ int32_t*>(rw_pad_out),
++                                   reinterpret_cast<__gm__ int32_t*>(pad_over),
++                                   static_cast<int32_t>(m_recv), static_cast<int32_t>(S),
++                                   static_cast<int32_t>(C), static_cast<int32_t>(E_r),
++                                   static_cast<int32_t>(brank), static_cast<int32_t>(align),
++                                   static_cast<int32_t>(m_pad_max));
++
++    asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
++
++    const int64_t vb_pad = ((m_recv + 31) / 32) * 32;
++    const int64_t e_pad = ((E_r + 7) / 8) * 8;
++    const int64_t off_pos = align32_i64(m_recv * 8);
++    const int64_t off_order = off_pos + align32_i64(m_recv * 8);
++    const int64_t off_comb = off_order + align32_i64(m_recv * 8);
++    const int64_t off_rs = off_comb + align32_i64(m_recv * 8);
++    const int64_t off_valid = off_rs + align32_i64(m_recv * 16);
++    const int64_t off_psum = off_valid + align32_i64(vb_pad);
++    const int64_t off_counts = off_psum + align32_i64(e_pad * 4);
++    const uint32_t total_bytes = static_cast<uint32_t>(off_counts + align32_i64(e_pad * 4));
++    asc_copy_ub2gm_align(meta_out, reinterpret_cast<__ubuf__ uint8_t*>(out_pack), 1, total_bytes, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_COMB_PACK)
++// Combine board write-back packing: gather x[comb_idx[r], :H] into back_pad row r and write the
++// [out_slot, origin, valid, 0] slot tail from rs_back/valid_back.
++extern "C" __global__ __vector__ void ub_t1_combine_pack_kernel(
++        __gm__ uint8_t* x, __gm__ uint8_t* comb_idx, __gm__ uint8_t* rs_back,
++        __gm__ uint8_t* valid_back, __gm__ uint8_t* back_pad,
++        int64_t m_recv, int64_t H, int64_t M) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
++    const int64_t num_blocks = AscendC::GetBlockNum();
++    const int64_t block_idx = AscendC::GetBlockIdx();
++    const int64_t row_bytes = M * 2;
++    const int64_t payload_bytes = H * 2;
++    for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
++        const int64_t src_row = rd64(comb_idx + r * 8);
++        __gm__ uint8_t* src = x + src_row * payload_bytes;
++        __gm__ uint8_t* dst = back_pad + r * row_bytes;
++        for (int64_t off = 0; off < payload_bytes; off += kCopyChunk) {
++            int64_t len = payload_bytes - off;
++            if (len > kCopyChunk)
++                len = kCopyChunk;
++            asc_copy_gm2ub_align(ub, src + off, 1, static_cast<uint32_t>(len), 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(dst + off, ub, 1, static_cast<uint32_t>(len), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        }
++        __gm__ uint8_t* sp = dst + payload_bytes;
++        wr32(sp + 0, rd32(rs_back + r * 16 + 0));
++        wr32(sp + 4, rd32(rs_back + r * 16 + 12));
++        const uint8_t vb = AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ uint8_t*>(valid_back + r));
++        wr32(sp + 8, vb ? 1 : 0);
++        wr32(sp + 12, 0);
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_T1_COMB_PREP)
++// After the combine pull: scan back_recv slots (MTE2-staged) and emit deterministic compact row lists
++// (row order preserved): counts[2] = {own_cnt, twin_cnt}, own_rows[], twin_rows[], twin_j[].
++#include <simt_api/asc_simt.h>
++#include <simt_api/device_sync_functions.h>
++
++namespace deep_ep_t1 {
++
++struct alignas(32) T1CombPrepUB {
++    int32_t slots[kMaxRecv * 8];
++    int32_t valid[kMaxRecv];
++    int32_t origin[kMaxRecv];
++    int32_t outslot[kMaxRecv];
++};
++
++__simt_vf__ __aicore__ __launch_bounds__(128) void t1_comb_prep_simt(
++        __ubuf__ T1CombPrepUB* ub, __ubuf__ uint8_t* out_pack,
++        int32_t m_recv) {
++    const int tid = static_cast<int>(threadIdx.x);
++    if (tid < m_recv) {
++        ub->outslot[tid] = ub->slots[tid * 8 + 0];
++        ub->origin[tid] = ub->slots[tid * 8 + 1];
++        ub->valid[tid] = ub->slots[tid * 8 + 2];
++    }
++    asc_syncthreads();
++    const int64_t off_own = 32;
++    const int64_t off_twin = off_own + ((static_cast<int64_t>(m_recv) * 4 + 31) & ~static_cast<int64_t>(31));
++    const int64_t off_tj = off_twin + ((static_cast<int64_t>(m_recv) * 4 + 31) & ~static_cast<int64_t>(31));
++    __ubuf__ int32_t* out32 = reinterpret_cast<__ubuf__ int32_t*>(out_pack);
++    if (tid < m_recv) {
++        if (ub->valid[tid] != 0) {
++            const int org = ub->origin[tid];
++            if (org == 0) {
++                int rank = 0;
++                for (int r = 0; r < tid; ++ r)
++                    if (ub->valid[r] != 0 && ub->origin[r] == 0)
++                        rank += 1;
++                out32[off_own / 4 + rank] = tid;
++            } else if (org == 1) {
++                int rank = 0;
++                for (int r = 0; r < tid; ++ r)
++                    if (ub->valid[r] != 0 && ub->origin[r] == 1)
++                        rank += 1;
++                out32[off_twin / 4 + rank] = tid;
++                out32[off_tj / 4 + rank] = ub->outslot[tid];
++            }
++        }
++    }
++    if (tid == 0) {
++        int co = 0, ct = 0;
++        for (int r = 0; r < m_recv; ++ r) {
++            if (ub->valid[r] != 0) {
++                if (ub->origin[r] == 0)
++                    co += 1;
++                else if (ub->origin[r] == 1)
++                    ct += 1;
++            }
++        }
++        out32[0] = co;
++        out32[1] = ct;
++    }
++    asc_threadfence();
++}
++
++}  // namespace deep_ep_t1
++
++extern "C" __global__ __vector__ void ub_t1_combine_prep_kernel(
++        __gm__ uint8_t* back_recv, __gm__ uint8_t* out_pack,
++        int64_t m_recv, int64_t H, int64_t M) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    __ubuf__ __align__(32) uint8_t work[sizeof(T1CombPrepUB)];
++    auto* ub = reinterpret_cast<__ubuf__ T1CombPrepUB*>(work);
++    __ubuf__ __align__(32) uint8_t pack_ub[2 * 1024];
++    const uint64_t row_bytes = static_cast<uint64_t>(M * 2);
++    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->slots), back_recv + H * 2,
++                         static_cast<uint32_t>(m_recv), 32, 0, 0, true, 0, row_bytes, 32);
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_vf_call<t1_comb_prep_simt>(dim3(128, 1, 1), ub, pack_ub,
++                                   static_cast<int32_t>(m_recv));
++    asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    const int64_t off_twin = 32 + align32_i64(m_recv * 4);
++    const int64_t off_tj = off_twin + align32_i64(m_recv * 4);
++    const uint32_t total_bytes = static_cast<uint32_t>(off_tj + align32_i64(m_recv * 4));
++    asc_copy_ub2gm_align(out_pack, pack_ub, 1, total_bytes, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_COMB_TWIN)
++// Copy valid origin==1 rows (compact list) from back_recv payloads into tw_out[out_slot].
++extern "C" __global__ __vector__ void ub_t1_combine_twin_kernel(
++        __gm__ uint8_t* back_recv, __gm__ uint8_t* counts,
++        __gm__ uint8_t* twin_rows, __gm__ uint8_t* twin_j,
++        __gm__ uint8_t* tw_out, int64_t H, int64_t M) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
++    const int32_t cnt = rd32(counts + 4);
++    const int64_t num_blocks = AscendC::GetBlockNum();
++    const int64_t block_idx = AscendC::GetBlockIdx();
++    const int64_t payload_bytes = H * 2;
++    for (int64_t b = block_idx; b < static_cast<int64_t>(cnt); b += num_blocks) {
++        const int32_t r = rd32(twin_rows + b * 4);
++        const int32_t j = rd32(twin_j + b * 4);
++        __gm__ uint8_t* src = back_recv + static_cast<int64_t>(r) * (M * 2);
++        __gm__ uint8_t* dst = tw_out + static_cast<int64_t>(j) * payload_bytes;
++        for (int64_t off = 0; off < payload_bytes; off += kCopyChunk) {
++            int64_t len = payload_bytes - off;
++            if (len > kCopyChunk)
++                len = kCopyChunk;
++            asc_copy_gm2ub_align(ub, src + off, 1, static_cast<uint32_t>(len), 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(dst + off, ub, 1, static_cast<uint32_t>(len), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        }
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_COMB_FINAL)
++// Final combine reduce (T == 1): y[0, col] = sum(own rows from back_recv) + sum(valid twin_in rows) + bias.
++// Grid covers H in 128-bf16 (256 B) tiles; SIMD widens bf16 -> fp32, accumulates, rounds once (RNE).
++#include <c_api/asc_simd.h>
++
++namespace deep_ep_t1 {
++
++constexpr int kCombTile = 128;
++
++__simd_vf__ __forceinline__ void t1_comb_final_vf(
++        __ubuf__ bfloat16_t* rows, __ubuf__ bfloat16_t* bias, __ubuf__ bfloat16_t* out,
++        int cnt, int has_bias) {
++    vector_bool m16 = asc_create_mask_b16(PAT_ALL);
++    vector_bool m32 = asc_create_mask_b32(PAT_ALL);
++    vector_bfloat16_t bfz;
++    asc_duplicate_scalar(bfz, 0);
++    vector_float a0, a1;
++    asc_intlv(reinterpret_cast<vector_bfloat16_t&>(a0), reinterpret_cast<vector_bfloat16_t&>(a1), bfz, bfz);
++    for (int i = 0; i < cnt; ++ i) {
++        vector_bfloat16_t v;
++        asc_loadalign(v, rows + i * kCombTile);
++        vector_float f0, f1;
++        asc_intlv(reinterpret_cast<vector_bfloat16_t&>(f0), reinterpret_cast<vector_bfloat16_t&>(f1), bfz, v);
++        asc_add(a0, a0, f0, m32);
++        asc_add(a1, a1, f1, m32);
++    }
++    if (has_bias) {
++        vector_bfloat16_t vb;
++        asc_loadalign(vb, bias);
++        vector_float f0, f1;
++        asc_intlv(reinterpret_cast<vector_bfloat16_t&>(f0), reinterpret_cast<vector_bfloat16_t&>(f1), bfz, vb);
++        asc_add(a0, a0, f0, m32);
++        asc_add(a1, a1, f1, m32);
++    }
++    vector_bfloat16_t b0, b1;
++    asc_float2bfloat16_rn(b0, a0, m32);
++    asc_float2bfloat16_rn(b1, a1, m32);
++    asc_deintlv(b0, b1, b0, b1);
++    asc_storealign(out, b0, m16);
++}
++
++}  // namespace deep_ep_t1
++
++extern "C" __global__ __vector__ void ub_t1_combine_final_kernel(
++        __gm__ uint8_t* back_recv, __gm__ uint8_t* counts,
++        __gm__ uint8_t* own_rows, __gm__ uint8_t* twin_in,
++        __gm__ uint8_t* rem_valid, __gm__ uint8_t* bias, __gm__ uint8_t* y_out,
++        int64_t H, int64_t M, int64_t n, int64_t has_bias) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    const int64_t colbase = AscendC::GetBlockIdx() * kCombTile;
++    if (colbase >= H)
++        return;
++    __ubuf__ __align__(32) bfloat16_t ub_rows[(2 * kMaxN + 1) * kCombTile];
++    __ubuf__ __align__(32) bfloat16_t ub_bias[kCombTile];
++    __ubuf__ __align__(32) bfloat16_t ub_out[kCombTile];
++    const uint32_t tile_bytes = static_cast<uint32_t>(kCombTile * 2);
++    const int64_t col_off = colbase * 2;
++
++    int cnt = 0;
++    const int32_t cnt_own = rd32(counts + 0);
++    for (int32_t i = 0; i < cnt_own && cnt < 2 * kMaxN; ++ i) {
++        const int32_t r = rd32(own_rows + i * 4);
++        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub_rows + cnt * kCombTile),
++                             back_recv + static_cast<int64_t>(r) * (M * 2) + col_off,
++                             1, tile_bytes, 0, 0, true, 0, 0, 0);
++        ++ cnt;
++    }
++    for (int64_t j = 0; j < n && cnt < 2 * kMaxN; ++ j) {
++        const uint8_t rv = AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ uint8_t*>(rem_valid + j));
++        if (rv) {
++            asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub_rows + cnt * kCombTile),
++                                 twin_in + j * (H * 2) + col_off,
++                                 1, tile_bytes, 0, 0, true, 0, 0, 0);
++            ++ cnt;
++        }
++    }
++    if (has_bias) {
++        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub_bias),
++                             bias + col_off, 1, tile_bytes, 0, 0, true, 0, 0, 0);
++    }
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    t1_comb_final_vf(ub_rows, ub_bias, ub_out, cnt, static_cast<int>(has_bias));
++    asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_copy_ub2gm_align(y_out + col_off, reinterpret_cast<__ubuf__ uint8_t*>(ub_out),
++                         1, tile_bytes, 0, 0, 0);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_GATHER_ROWS)
++// Gather recv_pad[perm[r], :H] into a contiguous [m_recv, H] bf16 buffer (replaces Slice + GatherV2 torch ops).
++extern "C" __global__ __vector__ void ub_t1_gather_rows_kernel(
++        __gm__ uint8_t* recv_pad, __gm__ uint8_t* perm, __gm__ uint8_t* out,
++        int64_t m_recv, int64_t H, int64_t M) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
++    const int64_t num_blocks = AscendC::GetBlockNum();
++    const int64_t block_idx = AscendC::GetBlockIdx();
++    const int64_t src_row_bytes = M * 2;
++    const int64_t payload_bytes = H * 2;
++    for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
++        const int64_t src_row = rd64(perm + r * 8);
++        __gm__ uint8_t* src = recv_pad + src_row * src_row_bytes;
++        __gm__ uint8_t* dst = out + r * payload_bytes;
++        for (int64_t off = 0; off < payload_bytes; off += kCopyChunk) {
++            int64_t len = payload_bytes - off;
++            if (len > kCopyChunk)
++                len = kCopyChunk;
++            asc_copy_gm2ub_align(ub, src + off, 1, static_cast<uint32_t>(len), 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(dst + off, ub, 1, static_cast<uint32_t>(len), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        }
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_SCATTER_ROWS)
++// Scatter contiguous src[r, :payload_bytes] rows into dst[pos_pad[r], :payload_bytes] (replaces aclnn scatter).
++extern "C" __global__ __vector__ void ub_t1_scatter_rows_kernel(
++        __gm__ uint8_t* src, __gm__ uint8_t* pos_pad, __gm__ uint8_t* dst,
++        int64_t m_recv, int64_t payload_bytes, int64_t row_limit) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
++    const int64_t num_blocks = AscendC::GetBlockNum();
++    const int64_t block_idx = AscendC::GetBlockIdx();
++    for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
++        const int64_t dst_row = rd64(pos_pad + r * 8);
++        if (dst_row >= row_limit)
++            continue;
++        __gm__ uint8_t* src_row = src + r * payload_bytes;
++        __gm__ uint8_t* dst_row_p = dst + dst_row * payload_bytes;
++        for (int64_t off = 0; off < payload_bytes; off += kCopyChunk) {
++            int64_t len = payload_bytes - off;
++            if (len > kCopyChunk)
++                len = kCopyChunk;
++            asc_copy_gm2ub_align(ub, src_row + off, 1, static_cast<uint32_t>(len), 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(dst_row_p + off, ub, 1, static_cast<uint32_t>(len), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        }
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif
++
++#if defined(UB_IMPL_T1_DISP_PUSH)
++// Fused board-local remote push for dispatch: per destination rank s, copy rows_sorted
++// [cum[s] : cum[s]+counts_dst[s]] to peer_ptrs[s] + disp_row*row_bytes, and publish this source's
++// counts_src[s] (64 B row) to peer_ptrs[s] + meta_byte_off. Replaces two ub_copy_segments launches.
++extern "C" __global__ __vector__ void ub_t1_dispatch_push_kernel(
++        __gm__ uint8_t* rows_sorted, __gm__ uint8_t* cum, __gm__ uint8_t* counts_dst,
++        __gm__ uint8_t* peer_ptrs,
++        int64_t S, int64_t disp_row, int64_t meta_byte_off, int64_t row_bytes) {
++    using namespace deep_ep_t1;
++    AscendC::InitSocState();
++    __ubuf__ __align__(32) uint8_t cnt_ub[64];
++    __ubuf__ __align__(32) uint8_t ub[2][kCopyChunk];
++    const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
++    const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
++
++    if (block_idx < S) {
++        const uint64_t cnt_dst_ptr = AscendC::ReadGmByPassDCache(
++            reinterpret_cast<__gm__ uint64_t*>(peer_ptrs) + block_idx);
++        // counts_dst points to an 8-int64 zero-padded store (first S entries updated each step).
++        asc_copy_gm2ub_align(cnt_ub, counts_dst, 1, 64, 0, 0, true, 0, 0, 0);
++        asc_sync_notify(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++        asc_sync_wait(PIPE_MTE2, PIPE_MTE3, EVENT_ID0);
++        asc_copy_ub2gm_align(reinterpret_cast<__gm__ uint8_t*>(cnt_dst_ptr + static_cast<uint64_t>(meta_byte_off)),
++                             cnt_ub, 1, 64, 0, 0, 0);
++        asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++        asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++    }
++
++    asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++    asc_sync_notify(PIPE_MTE3, PIPE_MTE2, EVENT_ID1);
++    int64_t chunk_serial = 0;
++    int slot = 0;
++    for (int64_t s = 0; s < S; ++ s) {
++        const int64_t rows = rd64(counts_dst + s * 8);
++        if (rows <= 0)
++            continue;
++        const int64_t src_row = rd64(cum + s * 8);
++        const uint64_t dst_ptr = AscendC::ReadGmByPassDCache(
++            reinterpret_cast<__gm__ uint64_t*>(peer_ptrs) + s);
++        __gm__ uint8_t* src = rows_sorted + src_row * row_bytes;
++        __gm__ uint8_t* dst = reinterpret_cast<__gm__ uint8_t*>(
++            dst_ptr + static_cast<uint64_t>(disp_row * row_bytes));
++        const int64_t bytes = rows * row_bytes;
++        const int64_t nchunks = (bytes + kCopyChunk - 1) / kCopyChunk;
++        for (int64_t c = 0; c < nchunks; ++ c, ++ chunk_serial) {
++            if (chunk_serial % num_blocks != block_idx)
++                continue;
++            const int64_t off = c * kCopyChunk;
++            const uint32_t nb = static_cast<uint32_t>(
++                off + kCopyChunk <= bytes ? kCopyChunk : (bytes - off));
++            const event_t ev = slot == 0 ? EVENT_ID0 : EVENT_ID1;
++            asc_sync_wait(PIPE_MTE3, PIPE_MTE2, ev);
++            asc_copy_gm2ub_align(ub[slot], src + off, 1, nb, 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_MTE3, ev);
++            asc_sync_wait(PIPE_MTE2, PIPE_MTE3, ev);
++            asc_copy_ub2gm_align(dst + off, ub[slot], 1, nb, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_MTE2, ev);
++            slot ^= 1;
++        }
++    }
++    asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_MTE2, EVENT_ID1);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++}
++#endif

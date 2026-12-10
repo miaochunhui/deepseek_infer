@@ -93,11 +93,12 @@ def worker(rank: int, world: int, cfg: dict, q) -> None:
             recv_x, _tk, recv_w, handle = ov.current_stream_wait()
             psum = [int(v) for v in handle.psum_num_recv_tokens_per_expert.cpu().tolist()]
             m_pad = int(recv_x.shape[0])
-            # routed_experts_forward emulation: expert le on this rank == global expert rank*E_r + le; valid rows of le
-            # are [prev_psum, psum[le]) (the rest of the aligned block is padding).
+            # routed_experts_forward emulation: psum[le] is the valid-token end row in the padded layout
+            # (group_start + valid_count); group_start = align_up(psum[le-1], align) (0 for le==0).
+            align = 128
             moe_out = torch.zeros((m_pad, H), dtype=torch.bfloat16, device=dev)
             for le in range(E_r):
-                start = 0 if le == 0 else psum[le - 1]
+                start = 0 if le == 0 else ((psum[le - 1] + align - 1) // align) * align
                 end = psum[le]
                 if end > start:
                     g = rank * E_r + le
