@@ -188,7 +188,7 @@ def page_deepseek(data: dict) -> str:
         ["<b>① K8s RTX PRO 4500</b>", "4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，单组",
          pill(k8s_card["label"], k8s_card["level"]) + '<br><span class="small">12-08 两次验收通过；12-10 公网探针 503（未在服务）；不发布性能</span>', "flash §1、§4"],
         ["<b>② 昇腾 950PR × 8</b>", "单机 8 卡（4P+4P），自研 UB_MEM 两级 EP v2.1，decode 图捕获",
-         pill(asc_pill["label"], asc_pill["level"]) + '<br><span class="small">M1 / M2 / M4 对拍全 8/8；单路 12.99 ms/步 ≈ 77 tok/s/用户</span>', "flash §2、表 2"],
+         pill(asc_pill["label"], asc_pill["level"]) + '<br><span class="small">M1 / M2 / M4 对拍全 8/8；整节点单路 12.99 ms/步 ≈ 77 tok/s/用户</span>', "flash §2、表 2"],
         ["<b>③ B300（NVLink）</b>", "规划基线：单机 8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）",
          pill(b3["status_label"], "build") + '<br><span class="small">只有公开规格与规划值，不给任何实测数字</span>', "flash §3、表 3"],
         ["<b>④ OpenRouter 卖 token</b>", "950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（保留，当前 503）",
@@ -226,7 +226,7 @@ def page_flash(data: dict) -> str:
     kpi = f"""
 <div class="kpi">
 <div><b>① 已上线 · 12-08</b><span>K8s RTX PRO 4500：4×6 卡 TP24；单组非高可用；不发布性能</span></div>
-<div><b>② 已验收 · 售卖主上游</b><span>8×昇腾 950PR，自研 UB_MEM EP v2.1；单路 12.99 ms/步 ≈ 77 tok/s/用户</span></div>
+<div><b>② 已验收 · 售卖主上游</b><span>整节点 8×昇腾 950PR（一个 EP8 实例），自研 UB_MEM EP v2.1；单路 12.99 ms/步 ≈ 77 tok/s/用户</span></div>
 <div><b>④ 公网已验证 14/14 · 12-10</b><span>OpenRouter 入口 <code>/ascend-950pr/v1</code>；限电运行</span></div>
 <div><b>③ 规划中 · 未实施</b><span>B300 × 8 卡，NVLink 全互联；无实测数字</span></div>
 </div>"""
@@ -257,7 +257,7 @@ def page_flash(data: dict) -> str:
 
 <h2>2. 昇腾 950PR（已验收 · 现为售卖主上游）</h2>
 <p><b>形态</b>：{esc(asc["form"])}。<b>正确性</b>：{esc(asc["correctness"])}。<span class="small">{esc(asc["equivalence_note"])}。</span></p>
-{table("表 2：昇腾 950PR 五点性能（v2.1，UB_MEM 图捕获，N=1…32）", asc["perf_headers"], asc["perf_rows"])}
+{table("表 2：昇腾 950PR 整节点（8×950PR，一个 EP8 实例）五点推理性能（v2.1，UB_MEM 图捕获，N=1…32）", asc["perf_headers"], asc["perf_rows"])}
 <p class="small"><b>表 2 口径</b>：{esc(asc["perf_note"])}。<b>售卖形态</b>：{esc(asc["api_note"])}。</p>
 
 <h2>3. B300（规划中，未实施）</h2>

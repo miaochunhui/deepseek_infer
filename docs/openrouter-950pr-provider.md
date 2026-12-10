@@ -30,7 +30,7 @@
 | 采样参数 | `temperature`(0–2；0 为贪心)、`top_p`、`top_k`（扩展）、`seed`、`max_tokens`/`max_completion_tokens`、`stream`、`stream_options.include_usage`、`user`（忽略） | — |
 | **不支持（返回 400 `unsupported_parameter`，不静默忽略）** | `n>1`、非空 `stop`、`logprobs`/`top_logprobs`、非 0 的 `presence_penalty`/`frequency_penalty`、`response_format` 非 `{"type":"text"}`（**无 json_object / json_schema 约束解码**）、`tool_choice=required` 或指定函数、`best_of>1`、旧式 `function_call`、图片/音频 | 公网验证 `bad_param_400`（stop）+ 离线 selftest 覆盖其余 |
 | 未声明（代码有解析但未用真模型实测） | 一次回复返回多个工具调用（并行工具调用）；`seed` 的逐位可复现性；长输出（>64 token 的完整回答）；长上下文（>425 token prompt 的端到端时延） | 不向 OpenRouter 勾选/声明 |
-| 单路时延与吞吐（参考，非 SLA） | 公网定稿 10 个极小请求：首 token 约 0.4–1.4 s（含公网两跳），decode 约 12–40 ms/token；引擎侧 N=1 decode 12.99 ms/token ≈ 77 tok/s/用户（v2.1 表 H，batch 2048、len 32768、out 16、repeats 3，未采 NPU util） | `verify-public-full-1.json`、PLAN §4.9 |
+| 单路时延与吞吐（参考，非 SLA；**整节点口径**） | 公网定稿 10 个极小请求：首 token 约 0.4–1.4 s（含公网两跳），decode 约 12–40 ms/token；引擎侧整节点（8×950PR 作为一个 EP8 实例同时服务 1 路）decode 12.99 ms/token ≈ 77 tok/s/用户（v2.1 表 H，batch 2048、len 32768、out 16、repeats 3，未采 NPU util）。8 卡协同同一请求，不是 8 个独立副本：不按单卡折算，也不把整节点值乘以 8 | `verify-public-full-1.json`、PLAN §4.9、公开页《deepseek flash》表 2 |
 
 ## 表 3：限电与拒绝行为（"严格限制耗电"的机械落地，口径：950PR `config.json` 2026-12-10）
 

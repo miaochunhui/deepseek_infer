@@ -2,14 +2,14 @@
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
   `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
-  **2026-12-10 起（module `2026-12-10.1`）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
-  **8 卡自研 UB_MEM 两级 EP v2.1（decode 图捕获）** 的验收口径与五点性能表（N=1…32；N=1 decode 12.99 ms/步 ≈ 77 tok/s/用户，现为售卖主上游），
+  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
+  **8 卡自研 UB_MEM 两级 EP v2.1（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。N=1 decode 12.99 ms/步 ≈ 77 tok/s/用户，现为售卖主上游），
   ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
   旧 K8s 线 `/v1` 保留、12-10 现读探针 503）。入口清单、限电口径与能力事实的权威来源是 `docs/openrouter-950pr-provider.md` 与
   `ascend/deploy/serving/README.md`。版式打印优先：表格 7.5pt、正文 8.6pt、A4 9mm 页边距。
 - `page-data.json`：唯一易变事实源（schema `deepseek-flash-site/1`）。键：`captured_at` / `edited_at` / `module_version`；
   `card`（`ascend_pill`、`deepseek_row`、`index_highlights`）；`k8s`（线上形态、验收、边界、`observed_at`/`observed` 现读、`api` 旧售卖入口）；
-  `ascend`（形态、正确性、等价口径说明、`perf_headers`/`perf_rows`/`perf_note`、`api_note`）；`openrouter.ascend`（Base/Models URL、验证时刻、
+  `ascend`（形态、正确性、等价口径说明、`perf_unit`/`perf_headers`/`perf_rows`/`perf_note`、`api_note`；表 2 表头固定为整节点口径：`整节点 Prefill（tok/s）` / `decode 每步（ms）` / `整节点 Decode（tok/s）` / `单路用户（tok/s）` / `decode 相对 PCIe 基线`）；`openrouter.ascend`（Base/Models URL、验证时刻、
   `checks_total=14`、`model_requests=10`、`max_tokens_sum=496`、`verify_seconds=17.5`、能力/不支持/未声明、限电 `limits`）；`b300`（`status_label` + 5 行 `rows`）。
 - `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**；改 `page-data.json` / `gen_pages.py` 后重生成并跑两道门。
 - `check_page_sanitized.py`：**脱敏门**。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`；禁止 IPv4、集群/节点/站点名、内部绝对路径、
