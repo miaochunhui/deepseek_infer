@@ -16,7 +16,7 @@ OpenAI 兼容 API：常驻 systemd 服务 → 本机自签 TLS → frp 第二隧
 | `run-ub950-api.sh` | 同上 | 启动包装：source `deepinfer-env-ub950.sh` 后 exec 服务；用法 `bash run-ub950-api.sh <config.json>` |
 | `config.example.json` | 950PR `/home/mch/dev/deploy/serving/config.json`（0640） | 运行配置真源；线上只把测试密钥的 sha256 写进 `keys[].sha256`，明文不落盘到 950PR |
 | `ub950-api.service` | 950PR `/etc/systemd/system/` | `Restart=always`、`KillMode=mixed`；启动到 `/healthz` 就绪约 95–105 s（权重加载 + 8 rank 图捕获 1.4 s） |
-| `frpc-ub950-api.service` | 950PR `/etc/systemd/system/` | 独立的第二个 frpc 实例（**不碰**原有 `frpc.service`/a5 SSH 隧道）：`127.0.0.1:9500 → frps:6028`；配置 `/etc/frp/frpc-ub950-api.toml`（0600，由 `/etc/frp/frpc.toml` 进程内派生，含同一 frp token，不入库） |
+| `frpc-ub950-api.service` + `setup_frpc_tunnel.py` | 950PR `/etc/systemd/system/`、`/home/mch/dev/deploy/serving/` | 独立的第二个 frpc 实例（**不碰**原有 `frpc.service`/a5 SSH 隧道）：`127.0.0.1:9500 → frps:6028`；配置 `/etc/frp/frpc-ub950-api.toml`（0600）由 `setup_frpc_tunnel.py` 从 `/etc/frp/frpc.toml` 进程内派生（含同一 frp token，不打印、不入库） |
 | `remote_edge_ub950_route_install.py` + `edge_ub950_route_apply.py` | hadoop6 驱动两台 edge（r640-63/64） | 在 `api.ai4everyone.top` 站点块内原地插入 `handle_path /ascend-950pr/*` 子路由：备份 → 缩水闸 → validate → restart → 共存站点 canary + 新路由探针，失败自动还原；`--rollback` 逆操作 |
 | `provider_verify.py` | hadoop6（密钥文件属主侧）或 950PR 本机 | OpenRouter 视角验证器：`--mode limits|smoke|full`；密钥只走 `--key-file`，不进 argv/日志/结果 JSON；全部为极小有界请求 |
 
@@ -80,7 +80,7 @@ python3 -B ascend/deploy/serving/ub950_openai_server.py --selftest          # UB
 
 # 1) 下发到 950PR（ACCESS.txt 在私有证据目录；root@<host> -p 6020）
 ssh -p 6020 root@123.207.203.54 'mkdir -p /home/mch/dev/deploy/serving /home/mch/dev/ub950-api-evidence'
-scp -P 6020 ascend/deploy/serving/{ub950_openai_server.py,dsv41_encoding.py,run-ub950-api.sh,provider_verify.py} root@123.207.203.54:/home/mch/dev/deploy/serving/
+scp -P 6020 ascend/deploy/serving/{ub950_openai_server.py,dsv41_encoding.py,run-ub950-api.sh,provider_verify.py,setup_frpc_tunnel.py} root@123.207.203.54:/home/mch/dev/deploy/serving/
 # config.json：从 config.example.json 复制后填 keys[].sha256、tls_cert/tls_key（0640）；不要把明文密钥传上去
 ssh -p 6020 root@123.207.203.54 'cd /home/mch/dev/deploy/serving && chmod 755 run-ub950-api.sh && mkdir -p tls && chmod 700 tls && cd tls && \
   openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=ub950-api.ai4everyone.internal" \
@@ -89,7 +89,7 @@ ssh -p 6020 root@123.207.203.54 'cd /home/mch/dev/deploy/serving && chmod 755 ru
 # 2) systemd 服务 + 第二 frpc 隧道
 scp -P 6020 ascend/deploy/serving/ub950-api.service ascend/deploy/serving/frpc-ub950-api.service root@123.207.203.54:/etc/systemd/system/
 # setup_frpc_tunnel.py：见 §8 首轮失败 6（从 /etc/frp/frpc.toml 派生 /etc/frp/frpc-ub950-api.toml，0600，remotePort=6028）
-ssh -p 6020 root@123.207.203.54 'python3 -B /path/to/setup_frpc_tunnel.py --remote-port 6028 --local-port 9500 && \
+ssh -p 6020 root@123.207.203.54 'cd /home/mch/dev/deploy/serving && python3 -B setup_frpc_tunnel.py --remote-port 6028 --local-port 9500 && \
   systemctl daemon-reload && systemctl enable --now ub950-api.service frpc-ub950-api.service'
 # 等 ~100 s：curl -sk https://127.0.0.1:9500/healthz  → {"ok":true,...,"engine":"ready"}
 
