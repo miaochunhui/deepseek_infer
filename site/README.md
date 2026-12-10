@@ -2,8 +2,8 @@
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
   `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
-  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
-  **8 卡自研 UB_MEM 两级 EP v2.2（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 为 v2.2 逐步直接计时同表重测：N=1 decode 19.58 ms/步 ≈ 51.1 tok/s/用户，旧 N=1「12.99 ms/步 ≈ 77 tok/s」是差额差分伪影已证伪；公网流式中位 19.20 ms/token ≈ 52.1 tok/s，现为售卖主上游），
+  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测，`2026-12-10.4` 更新 v2.3 五点同表 + 冷形状预编译覆盖）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
+  **8 卡自研 UB_MEM 两级 EP v2.3（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 改为逐步直接计时同表重测、旧 N=1「12.99 ms/步 ≈ 77 tok/s」差额差分伪影证伪；`2026-12-10.4` 为 v2.3 同表重测：N=1 decode 19.82 ms/步 ≈ 50.5 tok/s/用户（生产单图 18.83 ms/步 ≈ 53.1），同表 PCIe 33.59 ms（快 41.0%），新提示词形状首次 0.2–1.4 s 不再付十秒级编译等待），
   ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
   旧 K8s 线 `/v1` 保留、12-10 现读探针 503）。入口清单、限电口径与能力事实的权威来源是 `docs/openrouter-950pr-provider.md` 与
   `ascend/deploy/serving/README.md`。版式打印优先：表格 7.5pt、正文 8.6pt、A4 9mm 页边距。
@@ -55,6 +55,34 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 - 发布：`MODULE_RELEASE PASS pages=3 registry_sha256=147a2d9b59cdf499` → `OPENSOURCE_INDEX_COMPOSE PASS index_sha=41c9687c4b78997c` →
   `OPENSOURCE_SYNC PASS checked=4 unchanged=1 changed=3 recorded=3`（deepseek v9→v10、flash v9→v10、首页镜像 v17→v18（上游原生 v16）、llm/index 保持 v6）→
   `mch/web@4254e79ad`（先因远端前进被祖先检查拦下一次，rebase 到 `455ffa485` 后推送）。
+
+## 2026-12-10 四次修订（module `2026-12-10.4`：v2.3 五点同表重测 + 冷形状预编译实测）
+
+- 触发：v2.3 遗留 ROI 收口完成（PLAN §4.12：ROI-1 DeepGEMM 预编译缓存根覆盖 30,317 调用 / 1,284 条目，服务 6 个新 prompt
+  形状 37–2057 token 首 token 0.17–1.39 s、三处缓存零增长；ROI-2 UB 段拷贝 2.07× + 五点同表 ubmem/pcie 重测；
+  ROI-3 AIVEC 334 根因与 DP 图形状安全三层修复/守护；ROI-4 `/metrics` 与功耗实测）。
+- `page-data.json` 更新：`captured_at=2026-12-10T18:20+08:00`、`module_version=2026-12-10.4`、`ep_version=v2.3`；表 2 换 v2.3
+  同表五点（N=1 19.82 ms/步 ≈ 50.5 tok/s/用户；N=32 88.35 ms，相对 PCIe 慢 2.7%；Prefill N=1/4/8/16/32 = 1140.4/3530.2/
+  2154.9/1754.6/1511.9 tok/s）；卡片/首页 highlights/api_note/latency_note 更新为生产单图 18.83 ms/步、公网 full 复验
+  2026-12-10T18:17:12+08:00（14/14、10 请求/上限 496 token、11.8 s）、流式两次中位 TTFT 609–712 ms 与
+  decode 14.7–22.3 ms/token（采样差异大、非 SLA）、新提示词长度首次 0.2–1.4 s 不再付十秒级编译；K8s 现读更新为 18:01 503。
+- 门：`SITE_GEN verdict=PASS pages=3 bytes=26286`（llm `20147451f8b1fb57`、deepseek `2a0cb5015881b626`、flash
+  `b878289e58c63c5b`），两次生成 sha MATCH；`PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8`、
+  `PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；**A4 首轮 FAIL**（cluster_pages=3，留证
+  `a4-2026-12-10.4-run1-FAIL.json`）→ 文案精简后 `SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2
+  per_page=llm:1,deepseek:1,flash:2 cluster_pdf_bytes=761612`。
+- 发布收口（18:20–18:26 +08，全部判定行见 PLAN §4.12 表 J4）：`mch/deepseek_infer@ef28cb1f07c38c20f24718bec1033685016ff54f`
+  → `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=a9bad0f0f716d1dd`（dry-run PASS；
+  首轮真发漏 `--i-confirm` rc=2 留证）→ `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1
+  index_sha=5e4c7bdc9e39e41e`（以 infra 身份运行 **rc=0**，本地台账 v15→v16 前进，PermissionError 残留清零）
+  → `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3`（web
+  `76912f9bc2f78a12e8e940a4f21d26bf9eeb120c`：index v19→v20 镜像 live `759792ecc37f`、native v16；deepseek v11→v12；
+  flash v11→v12；llm/index unchanged v6；`WEB_PRECOMMIT PASS checks=11 staged=4`）
+  → 公共三页匿名逐字节 MATCH（llm `20147451f8b1fb57`、deepseek `2a0cb5015881b626`、flash `b878289e58c63c5b`），根首页
+  sha `5e4c7bdc9e39e41e` 含「UB_MEM v2.3」「50.5 tok/s/用户」；线上字节 `PAGE_SANITIZED PASS files=5 findings=0`、
+  `SITE_A4_BUDGET PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`；`publish_opensource --dry-run` PASS
+  （3 页均 managed_upstream skip；首轮以 infra 运行时默认证据目录权限失败留证）；`/data/dev/web` fast-forward 至
+  `76912f9bc` 且工作树干净。
 
 ## 2026-12-10 三次修订（module `2026-12-10.3`：v2.2 五点逐步直接计时 + 售卖 API 实测）
 
