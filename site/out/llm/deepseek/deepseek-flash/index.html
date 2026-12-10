@@ -4,38 +4,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署整体方案 · ai4everyone 公开页</title>
-<meta name="description" content="DeepSeek-V4.1-Flash-1017 的推理部署整体方案：K8s RTX PRO 4500 线上服务、昇腾 950PR 验证基线、带 NVLink 的 B300 部署规划（未实施）、OpenRouter 卖 token 的入口与限电参数；含口径与边界。">
+<meta name="description" content="DeepSeek-V4.1-Flash-1017 推理部署整体方案：K8s RTX PRO 4500 线上服务、昇腾 950PR 八卡自研 UB_MEM（五点性能与口径）、B300 规划、OpenRouter 限电售卖入口（/ascend-950pr/v1 已公网验证 14/14）。">
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
-.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 72px}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:20px 20px 36px}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-.crumbs{font-size:13px;color:var(--ink2);margin-bottom:16px}
-h1{font-size:28px;margin:0 0 8px;line-height:1.3}
-h2{font-size:20px;margin:34px 0 10px;padding-top:10px;border-top:1px solid var(--line)}
-h3{font-size:16px;margin:18px 0 6px}
-p,li{color:#2f3745}.lead{font-size:16px;color:var(--ink2)}
-table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:13.5px;background:var(--card)}
-th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.crumbs{font-size:12px;color:var(--ink2);margin-bottom:8px}
+h1{font-size:24px;margin:0 0 4px;line-height:1.25}
+h2{font-size:16.5px;margin:16px 0 6px;padding-top:7px;border-top:1px solid var(--line)}
+h3{font-size:14px;margin:10px 0 4px}
+p{margin:4px 0}ul,ol{margin:4px 0;padding-left:20px}li{margin:1px 0}
+.lead{color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:4px 0;font-size:12px;line-height:1.42;background:var(--card)}
+th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
 th{background:#eef1f6;white-space:nowrap}
-caption{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--ink2);padding:14px 0 4px}
-code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px;overflow-wrap:anywhere}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+caption{caption-side:top;text-align:left;font-size:11.5px;font-weight:700;color:var(--ink2);padding:6px 0 2px}
+code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
 .card h3{margin-top:0}
-.note{border-left:3px solid var(--accent);background:#eef3ff;padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px;color:var(--ink2)}
-.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
-.kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
-.kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
-.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
-.pill.ok,.pill.live,.pill.ready{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:6px 10px;border-radius:0 6px 6px 0;margin:8px 0;font-size:12px;color:var(--ink2)}
+.kpi{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:130px;flex:1 1 130px}
+.kpi b{display:block;font-size:13.5px;color:var(--ink)}.kpi span{font-size:11px;color:var(--ink2);line-height:1.35;display:block}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
-.pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
-.tag{display:inline-block;background:#eef1f6;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--ink2);margin:0 6px 6px 0}
-footer{margin-top:38px;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink2)}
-ul,ol{padding-left:22px}
-.small{font-size:13px;color:var(--ink2)}
+footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
+.small{font-size:11.5px;color:var(--ink2)}
+@page{size:A4;margin:9mm}
+@media print{
+body{background:#fff;font-size:8.6pt;line-height:1.4}
+.wrap{max-width:none;padding:0}
+h1{font-size:15pt}h2{font-size:10.4pt;margin:7pt 0 3pt;padding-top:4pt}h3{font-size:9pt;margin:5pt 0 2pt}
+p{margin:2.5pt 0}ul,ol{margin:2.5pt 0;padding-left:14pt}li{margin:0.5pt 0}
+table{font-size:7.5pt;line-height:1.32;margin:2pt 0}
+th,td{padding:2pt 3.4pt}caption{font-size:7.8pt;padding:3pt 0 1pt}
+code{font-size:7.3pt}
+.card{padding:5pt 7pt;margin:5pt 0;border-radius:5pt}
+.note{padding:4pt 6pt;margin:5pt 0}
+.kpi{margin:4pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
+.lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
+footer{font-size:7pt;margin-top:7pt;padding-top:3pt}
+.crumbs{font-size:7.4pt;margin-bottom:4pt}
+.pill{font-size:6.9pt;padding:0 4pt}
+tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
+}
 </style>
 </head>
 <body>
@@ -43,150 +60,61 @@ ul,ol{padding-left:22px}
 <nav class="crumbs"><a href="../../../index.html">开源项目</a> / <a href="../../../llm/index.html">LLM部署</a> / <a href="../../../llm/deepseek/index.html">deepseek</a> / deepseek flash</nav>
 
 <h1>deepseek flash</h1>
-<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（552B MoE，48 个权重分片，张量权重 475.24 GiB）的推理部署<b>整体方案</b>，分四个部分：<b>① K8s RTX PRO 4500 部署</b>（线上服务）、<b>② 昇腾 950PR 部署</b>（已验证基线）、<b>③ B300 部署</b>（带 NVLink；规划中，未实施）、<b>④ OpenRouter 卖 token</b>（对外售卖通道，路径已做通）。</p>
+<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（MoE，48 个权重分片，张量权重 475.24 GiB）推理部署整体方案：<b>① K8s RTX PRO 4500</b>（线上）·<b>② 昇腾 950PR</b>（已验收，现为售卖主上游）·<b>③ B300</b>（规划中，未实施）·<b>④ OpenRouter 卖 token</b>（限电售卖入口）。状态快照 2026-12-10 10:05（+08）。</p>
 
 <div class="kpi">
-<div><b>475.24 GiB</b><span>模型权重（48 分片）</span></div>
-<div><b>① 已上线 · 12-08</b><span>RTX PRO 4500：4 节点 × 6 卡（24 卡）</span></div>
-<div><b>② 已验证</b><span>昇腾 950PR × 7 卡，EP7 回退</span></div>
-<div><b>③ 规划中</b><span>B300 × 8 卡，NVLink 全互联（未实施）</span></div>
-<div><b>④ 已做通 · 12-09</b><span>OpenRouter 售卖入口（限电运行）</span></div>
+<div><b>① 已上线 · 12-08</b><span>K8s RTX PRO 4500：4×6 卡 TP24；单组非高可用；不发布性能</span></div>
+<div><b>② 已验收 · 售卖主上游</b><span>8×昇腾 950PR，自研 UB_MEM EP v2.1；单路 12.99 ms/步 ≈ 77 tok/s/用户</span></div>
+<div><b>④ 公网已验证 14/14 · 12-10</b><span>OpenRouter 入口 <code>/ascend-950pr/v1</code>；限电运行</span></div>
+<div><b>③ 规划中 · 未实施</b><span>B300 × 8 卡，NVLink 全互联；无实测数字</span></div>
 </div>
 
-<table><caption>表 1：四条工作线总览（口径：形态取部署清单或方案基线；状态为页面快照 2026-12-09 14:35（+08） 的现读；规划项不给实测数字）</caption>
-<thead><tr><th>工作线</th><th>定位</th><th>形态</th><th>状态</th><th>详见</th></tr></thead>
+<h2>1. K8s RTX PRO 4500（线上服务）</h2>
+<p><b>形态</b>：4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，共享存储只读权重 475.24 GiB（48 分片），2026-12-08 上线。<b>验收</b>：12-08 23:06:26 与 23:17:48 两次真实验收通过（间隔 681.74 s，副本集合、所在节点与重启计数均未变化）。<b>边界</b>：单组四节点任一节点故障即停（非高可用）；整组调度需四节点同时各 ≥6 张空闲卡，共享池上要等窗口；不发布性能、并发与长上下文数据。<b>现读（2026-12-10 09:49（+08））</b>：公网 /v1 健康探针 503（无健康上游，未在服务）；入口与限电配置保留，恢复时间由 owner 决定。</p>
+
+<h2>2. 昇腾 950PR（已验收 · 现为售卖主上游）</h2>
+<p><b>形态</b>：单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.1：板内 4 卡经 UB 内存通道由段拷贝内核直写对端对称缓冲，跨板孪生卡经 8 卡显式拆分集合通信交换；decode 走 NPU 图捕获，prefill 走动态精确计数路径。<b>正确性</b>：真实维度（专家数 416 / 隐层 5120 / 路由 6 / 对齐 256）独立参考对拍：M1 动态、M2 静态（eager + 图重放，T=2/4）、M4 fp8 分发逐行反量化全部 8/8 通过；真模型图捕获冒烟 8 卡通过（墙钟 7.291 s）。<span class="small">不作模型级等价声明：教师强制对数概率对照跨形态 mean|Δ|≈1.52、top1 68%，而 PCIe 基线自身两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 数值抖动影响无效。</span></p>
+<table><caption>表 2：昇腾 950PR 五点性能（v2.1，UB_MEM 图捕获，N=1…32）</caption>
+<thead><tr><th>并发 N</th><th>Prefill tok/s/卡</th><th>decode ms/步</th><th>tok/s/卡</th><th>tok/s/用户</th><th>decode 相对基线</th></tr></thead>
 <tbody>
-<tr><td><b>① K8s RTX PRO 4500 部署</b></td><td>线上服务——④ 售卖入口的上游</td><td>4 个节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang</td><td><span class="pill live">已上线 · 单组非 HA（性能未测）</span>（2026-12-08 上线）</td><td>§1</td></tr>
-<tr><td><b>② 昇腾 950PR 部署</b></td><td>已验证的推理基线（开发机，非生产服务）</td><td>单机 7 卡，EP7 回退实现，NPU graph-safe</td><td><span class="pill ok">已验证可用（开发机基线）</span></td><td>§2</td></tr>
-<tr><td><b>③ B300 部署（带 NVLink）</b></td><td>规划中的下一代线上形态</td><td>规划基线：单机 8 卡、卡间 NVLink 全互联（NVSwitch）；单卡 288 GB HBM3e（NVIDIA 公开规格）</td><td><span class="pill build">规划中 · 未实施</span></td><td>§3</td></tr>
-<tr><td><b>④ OpenRouter 卖 token</b></td><td>对外售卖通道</td><td>公网网关只暴露 OpenAI 兼容两条路由；严格限电（并发 1、短输出、低占空比）</td><td><span class="pill ok">路径已做通</span>；上架由 owner 在 OpenRouter 侧办理<span class="small">（本页不代述其状态）</span></td><td>§4</td></tr>
+<tr><td>1</td><td>1396.2</td><td>12.99</td><td>77.0</td><td>77.0</td><td>快 4.6%</td></tr>
+<tr><td>4</td><td>3221.6</td><td>28.18</td><td>141.9</td><td>35.5</td><td>快 5.6%</td></tr>
+<tr><td>8</td><td>2071.4</td><td>38.62</td><td>207.1</td><td>25.9</td><td>快 2.0%</td></tr>
+<tr><td>16</td><td>1725.1</td><td>53.78</td><td>297.5</td><td>18.6</td><td>慢 3.8%</td></tr>
+<tr><td>32</td><td>1495.9</td><td>77.92</td><td>410.7</td><td>12.8</td><td>慢 11.5%</td></tr>
+</tbody></table>
+<p class="small"><b>表 2 口径</b>：口径：v2.1 UB_MEM 图捕获对照 PCIe 图捕获基线；batch 2048、len 32768、专家重排关闭、out_tokens 16、repeats 3（中位数）；NPU 利用率未采集；N=32 基线 prefill 容量溢出不列。对比 v1（eager）：N=1 decode 130.75→12.99 ms（10.1×），N=4/8/16 为 8.3×/6.8×/5.7×，N=32 由溢出失败转为可完成。<b>售卖形态</b>：对外售卖按并发 1 的单路形态运行（上表 N=1 行：12.99 ms/步 ≈ 77 tok/s/用户）；其余已接纳请求排队逐个执行。</p>
+
+<h2>3. B300（规划中，未实施）</h2>
+<table><caption>表 3：B300 规划基线与门序（只有公开规格与规划 / 估算值，无实测数字）</caption>
+<thead><tr><th>项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><b>规划基线（公开规格 + 算术）</b></td><td>单机 8×B300（Blackwell Ultra），288 GB HBM3e/卡 → 约 2.3 TB/机；权重约 59 GiB/卡、占单卡约 21%；卡间 NVLink 全互联（NVSwitch），并行不出机；本次不给任何 B300 实测数字</td></tr>
+<tr><td><b>硬件准入（规划值，到货复算）</b></td><td>内存 ≥256 GB（建议 512）；CPU ≥64 物理核；权重本地 NVMe ≥1 TB，或只读共享存储 + ≥100 GbE RoCE；系统盘 ≥480 GB SSD；到入口 ≥10 GbE（建议 25）；带外管理口与远程开关机</td></tr>
+<tr><td><b>前置硬门与到货核对</b></td><td>整机十千瓦量级供电、机柜散热与 PDU 按整机规格书核对并先落实；GPU 固件 / 驱动 / CUDA 与推理引擎发布说明须列明支持 B300 并通过 NVLink 全互联自检，任一不满足不上机</td></tr>
+<tr><td><b>门序（先过后量）</b></td><td>硬件清单逐项落实 → 上机冒烟（非压测）→ 两次真实验收且间隔 600–900 s → 能力逐项声明 → 性能测试另行解冻（带并发 / 上下文 / 形态 / 采样窗口口径，不与 ① 线混比）→ 接入售卖（入口不变、限电另定）→ 回滚 = 停整机并从上游摘除</td></tr>
+<tr><td><b>未决项</b></td><td>到货机型与时间、供电散热窗口、固件 / 驱动与引擎版本、并行配置、对外限电参数、性能测试解冻时间</td></tr>
 </tbody></table>
 
-<h2>1. K8s RTX PRO 4500 部署（线上服务）</h2>
-<table><caption>表 2：① 的部署形态（口径：部署清单值，不是实测利用率；2026-12-08 上线）</caption>
-<thead><tr><th>项</th><th>形态</th><th>说明</th></tr></thead>
+<h2>4. OpenRouter 卖 token（限电售卖入口）</h2>
+<table><caption>表 4：两个售卖入口（模型清单与健康探针匿名可读；对话补全需 Bearer 密钥，其余路径 404；密钥只存服务端哈希，明文只在属主文件）</caption>
+<thead><tr><th>项</th><th>950PR 线（主推，新）</th><th>K8s 线（旧，保留）</th></tr></thead>
 <tbody>
-<tr><td>节点与 GPU</td><td>4 个节点，每节点 8 张 RTX PRO 4500 32GB；本服务每节点用 6 张，共 24 张</td><td>池共 32 卡，余量留给其它任务</td></tr>
-<tr><td>副本与并行</td><td>4 个副本 × 6 卡组成一个 24 卡整体（TP24 / EP24）</td><td>任何一个节点掉线，整组停止</td></tr>
-<tr><td>调度</td><td>整组调度：四个节点需同时各有 ≥6 张空闲 GPU，否则整组等待</td><td>共享池上需等窗口；不抢占他人任务</td></tr>
-<tr><td>权重</td><td>48 个分片（475.24 GiB）放共享存储、只读挂载，四个副本共用同一份</td><td>另有冷备完整副本，用于回迁与校验</td></tr>
-<tr><td>接口</td><td>OpenAI 兼容：健康检查 / 模型清单 / 对话补全；默认只在集群内可达</td><td>公网只经 §4 的网关暴露两条路由</td></tr>
+<tr><td>OpenAI 兼容 Base URL</td><td><code>https://api.ai4everyone.top/ascend-950pr/v1</code></td><td><code>https://api.ai4everyone.top/v1</code></td></tr>
+<tr><td>Models API URL</td><td><code>https://api.ai4everyone.top/ascend-950pr/v1/models</code></td><td><code>https://api.ai4everyone.top/v1/models</code></td></tr>
+<tr><td>模型与形态</td><td><code>deepseek-v4.1-flash</code>；8×950PR EP8 单路串行（一次只执行 1 路，其余排队）</td><td><code>deepseek-v4.1-flash</code>；4×6 卡 TP24 单组</td></tr>
+<tr><td>限电参数</td><td>在途 <b>4</b> 路（1 执行 + 3 排队）；输出 ≤<b>1024</b>（缺省 512）；请求体 ≤<b>256</b> KiB；任意 300 s 滑窗执行 ≤<b>50%</b>；超限 429 + <code>Retry-After: 30</code></td><td>并发 <b>1</b>；输出 ≤<b>512</b>；请求体 ≤<b>128</b> KiB；300 s 滑窗执行 ≤<b>20%</b>；超限 429 + <code>Retry-After: 30</code></td></tr>
+<tr><td>上下文</td><td>32768 token</td><td>32768 token</td></tr>
+<tr><td>已验证能力</td><td>流式（SSE 逐 token）、工具调用（非流式 / 流式 / 多轮结果回填）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）</td><td>流式、工具调用（非流式 / 流式 / 多轮）、tool_choice 强制指定函数、json_schema 严格约束（非流式 / 流式）——12-09 功能验证 6 用例通过</td></tr>
+<tr><td>未声明 / 不支持</td><td><b>400 明示不支持</b>：n&gt;1、自定义 stop、logprobs、两项 penalty 非 0、json_object / json_schema、tool_choice=required 或指定函数、图片 / 音频（均返回 400）。<b>不声明</b>：并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延</td><td><b>不声明</b>：并行多工具调用、json_object 与正则约束、tool_choice=required|none</td></tr>
+<tr><td>状态（现读）</td><td><span class="pill ok">已公网验证</span> 2026-12-10 09:49（+08）：14 项全过（10 个极小模型请求，输出上限合计 496 token，17.5 s），含 6 并发送达 → 4 路逐个完成 + 2 路 429、401 / 404 / 400 拒识；持续在服务</td><td><span class="pill live">已验收上线</span> 12-08 两次验收通过；2026-12-10 09:49（+08） 公网探针 <b>503</b>（未在服务；入口保留，恢复由 owner 决定）</td></tr>
 </tbody></table>
-<ul>
-<li><b>上线</b>：2026-12-08 23:05（+08）四个副本全部就绪，模型加载耗时 9 分 38 秒。</li>
-<li><b>验收</b>：2026-12-08 23:06:26 与 2026-12-08 23:17:48 两次真实验收通过（间隔 681.74 秒）；两次验收都是真实请求，间隔内四个副本的集合、所在节点与重启计数均未变化。</li>
-<li><b>高可用</b>：不具备高可用——单组四节点 24 卡是一个整体，任一节点故障都会使服务停止（双组热备需要 ≥48 张 GPU，本池只有 32 张）。</li>
-<li><b>调度约束</b>：整组调度要求四个节点同时各有至少 6 张空闲 GPU；共享池被其他任务占满时只能等待窗口（本次窗口在另一份 6 小时租约到期后打开）。</li>
-</ul>
-<h3>① 的历程</h3>
-<ul>
-<li><b>2026-09-13～15</b>：① 线首次从零跑通（运行时补丁后四副本就绪，连续运行约 5 小时 46 分），随后停服让出 GPU</li>
-<li><b>2026-10-10～12</b>：① 线一次受控恢复尝试只完成了负载创建，未通过验收</li>
-<li><b>2026-12-04</b>：现状取证与页面纠偏：确认共享存储上的权重热数据缺失、冷备完整</li>
-<li><b>2026-12-08</b>：权重冷备回迁完成；当晚 ① 线受控部署，两次验收通过后上线</li>
-<li><b>2026-12-09</b>：④ 的公网 OpenAI 兼容入口做通（严格限电，极简验收）；③ B300 线进入规划（本页 §3）</li>
-</ul>
+<p class="small"><b>时延量级（950PR 线，公网）</b>：公网首 token 约 0.4–1.4 s，decode 约 12–40 ms/token（量级值，非 SLA）。<b>流程与边界</b>：OpenRouter 后台的供应商申请、KYB、slug 与定价由 owner 办理（本页不代述其状态）；供电紧张时先摘公网子路由、再停服务；两条线都是受控入口，不构成 SLA；模型级等价不作声明、多路同批暂不启用（单路串行）。</p>
 
-<h2>2. 昇腾 950PR 部署（已验证的推理基线）</h2>
-<p>DeepSeek-V4.1-Flash 的专家并行原生依赖卡间统一总线（UB）；7 张 950PR 为 PCIe 互联、UB 不可用，因此用 HCCL 集合通信实现了 dispatch / combine 的回退层。这条线是<b>功能与性能验证基线</b>，不是对外生产服务（开发机、无对外服务端口与 SLA）。</p>
-<table><caption>表 3：② 的推理性能摘要（口径：v13.5 主表；N=16 稳态即 7 rank × 16 路 = 112 路并发；不同版本的绝对值不可混比）</caption>
-<thead><tr><th>指标</th><th>数值</th><th>口径</th></tr></thead>
-<tbody>
-<tr><td>Prefill 吞吐（未命中缓存部分）</td><td>1674.5 tok/s/rank</td><td>7 rank 聚合约 11.7k tok/s</td></tr>
-<tr><td>Decode 吐字速度</td><td>10.93 tok/s/user</td><td>N=16 稳态下单请求的吐字速度</td></tr>
-<tr><td>Decode 吞吐</td><td>174.8 tok/s/GPU</td><td>N/decode_step；7 rank 聚合约 1224 tok/s（推算展示值）</td></tr>
-</tbody></table>
-<ul>
-<li><b>可用范围与限制</b>：算子 / 通信基准、部署彩排与功能-性能验证；吞吐是 7 rank 聚合口径，单请求延迟不随吞吐提升；换到带 UB 的机型可按同一套部署件切原生路径（需另行验收）。</li>
-<li><b>版本</b>：完整五点主表（含 TTFT 推导值与版本史）见 <a href="../../../ascend-950pr-dsv41f.html">昇腾 950PR · DSv41f 推理部署</a>（当前版本页 v13.8）；早期 v13 数据已作废、仅作历史证据。</li>
-</ul>
+<h2>5. 口径与边界、复现</h2>
+<p class="small"><b>口径</b>：权重 475.24 GiB 为张量总量（整树约 510 GB）；① 只验证接口与稳定窗口，不发布性能；② 数字只用表 2 口径，历史版本不可混比；③ 只有公开规格与规划值；三条硬件线均非高可用；④ 功能验证不是性能测试。<b>复现</b>：<a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a>——<code>ascend/deploy/serving/</code>（售卖服务、验证器、回滚）、<code>docs/openrouter-950pr-provider.md</code>（OpenRouter 接入单）、<code>site/</code>（本组页面生成器、脱敏门与 A4 预算门）；权重、镜像与任何凭据不进 Git。</p>
 
-<h2>3. B300 部署（带 NVLink；规划中，未实施）</h2>
-<p>下一步考虑的线上形态：把同一份权重放到带 NVLink 的 NVIDIA B300 上。它与 ① 线最根本的差别是<b>并行域的范围</b>——① 线的 24 张卡分散在 4 台机器里、卡间只有 PCIe，专家并行的 all-to-all 必须跨机器；B300 把多张卡放进同一个 NVLink 互联域，同等量级的并行不再需要跨机器，显存也不再是紧约束。“显存够、域够大”不等于“跑得起来、跑得好”——① 线的教训正是把“起服”与“验收”拆成独立的门。所以下面是<b>带硬件需求与门序的方案</b>（硬件需求清单 → 与 ① 线对照 → 门序 → 未决项），状态是规划中，<b>本页不给任何 B300 的性能数字</b>。</p>
-<table><caption>表 4：③ 的规划基线与 ① 线对照（口径：① 取部署清单值；③ 取“单机 8 卡、卡间 NVLink 全互联（NVSwitch）”的规划基线与 NVIDIA 公开规格；到货形态不同则按到货重新核算）</caption>
-<thead><tr><th>维度</th><th>① K8s RTX PRO 4500（现状）</th><th>③ B300（规划）</th></tr></thead>
-<tbody>
-<tr><td>并行域</td><td>4 个节点 × 6 卡；卡间只有 PCIe，专家并行的 all-to-all 必须跨机器</td><td>单机 8 卡、卡间 NVLink 全互联（NVSwitch）：并行不出机，不需要多节点整组调度</td></tr>
-<tr><td>显存</td><td>每卡 32 GB、24 卡共约 768 GB；权重 475.24 GiB 占去大半，KV 与长上下文空间被显存账挤压</td><td>每卡 288 GB HBM3e（公开规格），8 卡共约 2.3 TB；同一份权重约 59 GiB/卡、占单卡显存约 21%，KV 与长上下文余量大</td></tr>
-<tr><td>引擎支持</td><td>SGLang 的 DeepSeek-V4.1 cookbook 受支持硬件列表<b>不含</b> RTX PRO 4500：本线靠少量运行时适配补丁跑通</td><td>同一列表<b>含</b> B200 / B300 / GB300（据 2026-10-05 记录的 SGLang DeepSeek-V4.1 cookbook 受支持硬件清单，上线前按届时版本复核）：预计不需要本线的适配补丁——到货后验证</td></tr>
-<tr><td>供电与散热</td><td>每节点 8 张 32 GB 专业卡；整线运行取决于共享池窗口</td><td>千瓦级/卡 → 整机十千瓦量级：机柜供电与冷却是<b>前置硬门</b>，按机房实测核算（本页不写配置数字）</td></tr>
-<tr><td>调度单位</td><td>整组四个节点（共享池上要等窗口）</td><td>整台 8 卡机器；一台即一个完整并行域，回滚单元也是一台</td></tr>
-<tr><td>高可用</td><td>单组四节点：丢任一节点即停，不是高可用</td><td>单机 8 卡：整机故障即停，同样不是高可用（NVLink 域不跨机）</td></tr>
-<tr><td>状态</td><td><span class="pill live">已上线 · 单组非 HA（性能未测）</span>（2026-12-08 上线）</td><td><span class="pill build">规划中 · 未实施</span>——本页不给任何 B300 实测数字</td></tr>
-</tbody></table>
-<h3>③ 要买什么、接什么：硬件需求清单</h3>
-<table><caption>表 5：③ 的硬件需求清单（口径：「规划要求」是我方为上线该线设定的准入条件，数值为规划值或估算值，到货后按整机规格书与实测复算）；标注“公开规格 / 公开量级”的取自 NVIDIA 公开资料）</caption>
-<thead><tr><th>类别</th><th>规划要求</th><th>口径与依据</th></tr></thead>
-<tbody>
-<tr><td>GPU 与互联（核心）</td><td><b>8 × NVIDIA B300（Blackwell Ultra）</b>，单机 8 卡全互联（NVSwitch）：一个 NVLink 域覆盖全部 8 张卡，专家并行的 all-to-all 不出机</td><td>单卡 288 GB HBM3e、卡间 NVLink（NVIDIA 公开规格）；8 卡合计约 2.3 TB 显存，权重约占 21%。为什么是整机 8 卡：两卡只在“放得下权重”的意义上成立（288 GB × 2 仅略大于 475.24 GiB），没有 KV 与运行时余量，不构成可售卖形态</td></tr>
-<tr><td>主机：内存与 CPU</td><td>系统内存 <b>≥ 256 GB</b>（建议 512 GB）；CPU <b>≥ 64 物理核</b></td><td>估算口径（到货复算）：引擎的长序列宿主内存表约 7.9 GiB / 每 GPU 进程（① 线的实测口径），8 个进程约 63 GiB，再加引擎与运行时宿主开销、页缓存余量 ⇒ 下限 256 GB；CPU 按每 GPU ≥ 8 核的服务进程与数据加载需求规划</td></tr>
-<tr><td>存储：权重与系统盘</td><td>权重的只读通路二选一：本地 NVMe <b>≥ 1 TB</b> 可用（建议 2 TB 或镜像卷），或现网共享存储的只读挂载；系统盘 SSD <b>≥ 480 GB</b></td><td>权重 475.24 GiB（整树约 510 GB，48 分片）与 ① 线是同一份数据：自冷备整树搬运，并做逐文件完整性校验；系统盘放操作系统、容器镜像（① 线的镜像 13.8 GiB，解包后更大）与日志</td></tr>
-<tr><td>网络</td><td>到 ④ 的入口网关所在节点内网可达：<b>≥ 10 GbE</b>（建议 25 GbE）；带外管理口（BMC / Redfish 级）与远程开关机；<b>仅当权重走共享存储时</b>另需 ≥ 100 GbE RoCE（或与现网共享存储同等的客户端网络）</td><td>对外仍只经现有网关入口：GPU 节点不直接暴露公网，也不需要新开公网入口；本地 NVMe 方案不依赖存储网，网卡需求最少</td></tr>
-<tr><td>供电与散热（前置硬门）</td><td>整机<b>十千瓦量级</b>：机柜预留对应的供电容量、双路 PSU 输入与 PDU 接口；散热形态（风冷或液冷）与机房条件按整机厂商规格书核对</td><td>千瓦级 / 卡（公开量级）；具体千瓦数与接口按到货机型铭牌 / 规格书核对后报机房，本页不写配置数字；供电未落实前不排上机</td></tr>
-<tr><td>到货核对项（固件与软件栈）</td><td>GPU 固件 / 驱动与 CUDA 满足 Blackwell Ultra 要求；推理引擎版本在其发布说明中列明支持 B300；NVLink 拓扑自检（全互联、无降级）</td><td>三项任一不满足即停在“上机门”之前；引擎受支持硬件的现依据是 2026-10-05 记录的 cookbook 清单，到货按届时版本复核</td></tr>
-</tbody></table>
-<p class="small"><b>形态边界</b>：单机 8 卡（一个 NVLink 整机）是规划基线；两卡 / 四卡半配在显存上能放下权重，但没有可售卖的吞吐与 KV 余量，不作为线上形态；跨机的机柜级 NVLink 域不在本方案内（那需要整机柜形态与交换机，属另案）。表 5 里没有“采购型号”：整机厂商与具体机型随到货确定，确定后先把本表逐行落成清单再排上机。</p>
-<h3>③ 的方案：沿用“先过后量”的门序</h3>
-
-<ol>
-<li><b>前置门（到货前尽量做完）</b>：把表 5 的六行逐项落成清单（GPU 与互联 / 主机内存与 CPU / 存储 / 网络 / 供电与散热 / 到货核对项），供电与散热预算先确认；权重（48 分片、475.24 GiB）整树搬运并做逐文件完整性校验；引擎与镜像选型钉版本（以届时 SGLang 面向 B300 的发布为准）；显存 / KV / 宿主内存账先纸面算清，再上机。</li>
-<li><b>上机门</b>：NVLink 拓扑与健康检查（卡间是否全互联、有无降级）；单机起服冒烟——健康检查、模型清单、一次真实的极小对话补全（不是压测）；确认是否需要任何适配补丁。</li>
-<li><b>接口与稳定窗口验收</b>：沿用 ① 线的口径——两次真实验收（间隔 600–900 秒）、期间副本集合与重启计数不变，才算“已上线”；起服本身不算交付。</li>
-<li><b>功能边界逐项声明</b>：流式、长上下文（131072）、工具调用与 JSON 约束解码——在 B300 上逐项验证通过后才对外声明（① 线目前只声明了前两项）。</li>
-<li><b>性能测试另行解冻</b>：性能 / 并发 / 长上下文测试目前仍在冻结；解冻后按“并发 × 上下文 × 形态 × 采样窗口”四要素带口径测，<b>不与 ① 线的数字混比</b>。</li>
-<li><b>接入售卖</b>：对外入口不变（§4 的网关、域名与 SOP 可复用）；把 B300 加为上游属于生产变更，重走一遍 SOP，限电参数按 B300 的实测与供电预算另定，不沿用 ① 线的假设。</li>
-<li><b>回滚</b>：B300 是单机形态，回滚单元 = 停整机负载并从上游摘除，不涉及跨节点状态；在 B300 通过全部门之前，① 线保持线上不变。</li>
-</ol>
-
-<p class="small"><b>未决项（如实）</b>：到货形态、整机机型与时间、机房供电与散热窗口、整机固件 / 驱动与引擎版本、并行配置、对外限电参数、性能测试何时解冻。方案随到货更新；更新本页时同样先过脱敏门（页面只给方案层面的信息，内部地址、主机名与逐条判定行不上页）。</p>
-
-<h2>4. OpenRouter 卖 token</h2>
-<p>目的：把线上服务以“供应商”身份接到 OpenRouter，按 token 售卖。2026-12-09 已把这条路径<b>做通</b>：在线上服务前加了一层公网网关，对外只暴露 OpenAI 兼容的两条路由，其余路径一律 404；网关同时是这道入口的“限电器”——按 owner「极简测试、严格控制 GPU 功率」的指示，对外能力被主动限制在低并发、短输出、低占空比。原因是该模型每个 token 都由 24 张在用 GPU 协同计算，有流量即 24 卡高功耗，而机柜供电受限（这也是本轮不做压测的原因）。</p>
-<table><caption>表 6：④ 的入口与严格限电参数（口径：网关线上配置；状态取自 2026-12-09 11:52（+08） 的公网回读）</caption>
-<thead><tr><th>项目</th><th>值</th></tr></thead>
-<tbody>
-<tr><td>OpenAI 兼容入口（Base URL）</td><td><code>https://api.ai4everyone.top/v1</code>——对话补全根地址；即 OpenRouter 供应商表单的「OpenAI-compatible base URL」</td></tr>
-<tr><td>模型清单（Models API URL）</td><td><code>https://api.ai4everyone.top/v1/models</code>——匿名可读，实时反映线上模型；即表单的「Models API URL」</td></tr>
-<tr><td>鉴权与暴露面</td><td>模型清单与健康探针匿名可读；对话补全需 <code>Authorization: Bearer &lt;密钥&gt;</code>；其余路径一律 404（上游的诊断端点不外露）；网关只保存密钥的哈希</td></tr>
-<tr><td>严格限电参数</td><td>并发 <b>1</b> 路（超出的请求立即 429）；单请求输出 ≤<b>512</b> token（未指定时按此注入，超限钳到该值）；请求体 ≤<b>128</b> KiB；任意 300 s 滑窗内“有请求在处理”的时间 ≤<b>20%</b>（≈60 s）；超限返回 429 + <code>Retry-After: 30</code></td></tr>
-<tr><td>能力与对外口径</td><td>上下文标 <b>32768</b>（服务端上限 131072 不对外放开：长输入的预填充很慢，会长时间占住唯一的并发名额）；输出上限 512 token；支持流式（SSE 逐块透传）；<b>工具调用与 JSON 约束解码已于 2026-12-09 14:12 功能验证通过</b>（6 个用例全过，经公网网关、6 个极小请求；清单见表下）</td></tr>
-<tr><td>状态</td><td>路径已做通：2026-12-09 11:52（+08） 完成公网验收，14 项检查全部通过（传输加密校验、模型清单、内部端点隔离、无密钥拒绝、带密钥的非流式与流式各 1 个 8-token 极小请求）</td></tr>
-</tbody></table>
-<p class="small"><b>④ 的能力验证（2026-12-09 14:12，经公网网关，6 个极小请求）：</b>· 工具调用 · 非流式：返回结构化 tool_calls，finish_reason=tool_calls<br>· 工具调用 · 流式：增量拼装后与非流式等价，含结束标记<br>· 工具结果多轮回传：role=tool 回传后给出使用该结果的最终答复<br>· tool_choice 强制指定函数：恰好调用被指定的函数<br>· JSON 约束解码 · json_schema（strict）· 非流式：输出通过 schema 校验<br>· JSON 约束解码 · json_schema（strict）· 流式：拼装后通过 schema 校验<br><b>尚未验证、不对平台声明：</b>并行多工具调用（一次返回多个 tool_calls）；response_format 的 json_object 与正则模式；tool_choice=required / none。复跑脚本：<code>openrouter/function_verify.py</code>（自带离线自检与占空比配速）。</p>
-<h3>④ 的流程</h3>
-<ol>
-<li><b>入口与密钥</b>：平台按表 6 的两个 URL 接入；密钥只在网关侧以哈希形式存在，明文不进页面、仓库与日志。</li>
-<li><b>在 OpenRouter 后台开通（owner 侧）</b>：供应商申请、KYB、模型 slug、定价与上架由 owner 在 OpenRouter 后台办理，本页不代述其状态。发给平台的模型事实都有实测依据：上下文标 32768、输出上限 512 token、支持流式、支持工具调用（含流式与多轮）与 JSON 约束解码（json_schema strict）；「尚未验证」一栏里的能力不要勾选。</li>
-<li><b>限电运行</b>：按表 6 的参数放行；超限请求返回 429 + Retry-After。供电再紧张时先摘公网流量（摘域名解析 → 摘网关入口），而不是只靠限流。</li>
-<li><b>运维与对账</b>：密钥轮换（新旧并存、滚动切换；应急吊销即时生效）；访问日志只有元数据（无正文、无提示词、无密钥）；token 计量以 OpenRouter 后台为准。已知缺口：网关暂不能按客户端 IP 区分流量，也没有监控面板。</li>
-<li><b>回滚 / 下线</b>：逆序摘除（域名解析 → 网关入口 → 网关进程 → 入口相关文件）；上游服务本体是否停服另行审批。完整步骤、判定行与命令见统一仓 <code>docs/SOP-openrouter-token-sales.md</code>。</li>
-</ol>
-
-<h2>5. 口径与边界</h2>
-<ul>
-<li><b>模型</b>：DeepSeek-V4.1-Flash-1017；48 个权重分片；475.24 GiB 为张量总量，整树（含索引、分词器与文档）约 510 GB。</li>
-<li><b>① 只验证了接口与稳定性</b>：本轮不做性能 / 并发 / 长上下文测试，不给出性能承诺；任何后续数字须标明并发、上下文长度、形态与采样窗口后再上页。</li>
-<li><b>③ 的数字只有公开规格与算术</b>：288 GB × 8 ≈ 2.3 TB 总显存；475.24 GiB ÷ 8 ≈ 59 GiB/卡、约占单卡显存 21%；除此之外没有任何 B300 实测。</li>
-<li><b>三条硬件线都不是高可用</b>：② 是单机基线；① 是单组四节点、丢任一节点即停；③ 是单机 8 卡、整机故障即停（NVLink 域不跨机）。④ 的入口只是在它们前面加的一层网关，不改变这一点。</li>
-<li><b>④ 是受控入口</b>：按表 6 的限电参数运行（并发 1、输出 ≤512 token、300 s 滑窗处理占比 ≤20%），对外上下文只标 32768；不构成 SLA 或售卖承诺，本页也不发布它的性能数字。</li>
-<li><b>④ 的能力声明以实测为据</b>：工具调用与 JSON 约束解码的 6 个用例于 2026-12-09 14:12 全过；并行多工具调用、json_object 与正则约束、tool_choice=required / none 尚未验证、不声明。功能验证不是性能测试，不产生也不引用任何性能数字。</li>
-<li><b>昇腾数字</b>：表 3 为 v13.5 口径的 N=16 稳态值；不同版本窗口的绝对值不可混比；v13 数据已作废。</li>
-<li><b>时效</b>：状态以页面快照时刻为准；本页只给方案层面的摘要，逐条判定行与运行细节在部署仓的运行手册与台账里。</li>
-</ul>
-
-<h2>6. 复现入口</h2>
-<div class="card">
-<h3>统一仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a></h3>
-<ul>
-<li><code>ascend/</code>：昇腾 950PR 全量部署件（补丁、脚本、环境模板、基准数据；保留原仓 git 历史）。</li>
-<li><code>k8s/</code>：K8s 线部署清单、受控部署 / 恢复执行器、运行手册与状态快照；B300 方案的门序沿用同一套运行手册方法论。</li>
-<li><code>openrouter/</code> 与 <code>k8s/tools/llm_gateway.py</code>：对外入口的网关与部署件（限电配置样例、接入与回滚脚本、公网回读脚本）；<code>docs/SOP-openrouter-token-sales.md</code>：这条路径的 SOP。</li>
-<li><code>site/</code>：本页的生成器、机读数据与脱敏检查门（<code>check_page_sanitized.py</code>）；四条工作线的台账在 <code>docs/PLAN-20261208-consolidation-and-k8s-deploy.md</code>。</li>
-</ul>
-<p class="small">权重（约 510 GB）、容器镜像与任何凭据都不进 Git；本页只给方案层面的摘要，内部地址、主机名、路径与逐条判定行不写进页面。</p>
-</div>
-
-<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-09T14:35+08:00 · 内容快照 2026-12-09 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 状态快照 2026-12-10T10:05+08:00 · 内容快照 2026-12-10 · 由 <code>deepseek_infer/site/gen_pages.py</code> 从 <code>site/page-data.json</code> 生成</footer>
 </div>
 </body>
 </html>

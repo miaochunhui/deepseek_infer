@@ -4,38 +4,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LLM部署 · ai4everyone 公开页</title>
-<meta name="description" content="ai4everyone 的大语言模型推理部署公开页区：部署形态、整体方案与边界。">
+<meta name="description" content="ai4everyone 的大语言模型推理部署公开页区：DeepSeek-V4.1-Flash-1017 的四线整体方案与边界。">
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#dfe3e9;--accent:#1d4ed8;--code:#f2f4f7}
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
-.wrap{max-width:1080px;margin:0 auto;padding:26px 20px 72px}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:20px 20px 36px}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-.crumbs{font-size:13px;color:var(--ink2);margin-bottom:16px}
-h1{font-size:28px;margin:0 0 8px;line-height:1.3}
-h2{font-size:20px;margin:34px 0 10px;padding-top:10px;border-top:1px solid var(--line)}
-h3{font-size:16px;margin:18px 0 6px}
-p,li{color:#2f3745}.lead{font-size:16px;color:var(--ink2)}
-table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:13.5px;background:var(--card)}
-th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.crumbs{font-size:12px;color:var(--ink2);margin-bottom:8px}
+h1{font-size:24px;margin:0 0 4px;line-height:1.25}
+h2{font-size:16.5px;margin:16px 0 6px;padding-top:7px;border-top:1px solid var(--line)}
+h3{font-size:14px;margin:10px 0 4px}
+p{margin:4px 0}ul,ol{margin:4px 0;padding-left:20px}li{margin:1px 0}
+.lead{color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:4px 0;font-size:12px;line-height:1.42;background:var(--card)}
+th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
 th{background:#eef1f6;white-space:nowrap}
-caption{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--ink2);padding:14px 0 4px}
-code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12.5px;overflow-wrap:anywhere}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+caption{caption-side:top;text-align:left;font-size:11.5px;font-weight:700;color:var(--ink2);padding:6px 0 2px}
+code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
 .card h3{margin-top:0}
-.note{border-left:3px solid var(--accent);background:#eef3ff;padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px;color:var(--ink2)}
-.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}
-.kpi div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;min-width:150px;flex:1 1 150px}
-.kpi b{display:block;font-size:19px;color:var(--ink)}.kpi span{font-size:12px;color:var(--ink2)}
-.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid transparent;vertical-align:middle}
-.pill.ok,.pill.live,.pill.ready{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:6px 10px;border-radius:0 6px 6px 0;margin:8px 0;font-size:12px;color:var(--ink2)}
+.kpi{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:130px;flex:1 1 130px}
+.kpi b{display:block;font-size:13.5px;color:var(--ink)}.kpi span{font-size:11px;color:var(--ink2);line-height:1.35;display:block}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
-.pill.pending{background:#eef1f5;color:#64748b;border-color:#dbe2ea}
-.tag{display:inline-block;background:#eef1f6;border-radius:999px;padding:1px 9px;font-size:12px;color:var(--ink2);margin:0 6px 6px 0}
-footer{margin-top:38px;border-top:1px solid var(--line);padding-top:14px;font-size:12.5px;color:var(--ink2)}
-ul,ol{padding-left:22px}
-.small{font-size:13px;color:var(--ink2)}
+footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
+.small{font-size:11.5px;color:var(--ink2)}
+@page{size:A4;margin:9mm}
+@media print{
+body{background:#fff;font-size:8.6pt;line-height:1.4}
+.wrap{max-width:none;padding:0}
+h1{font-size:15pt}h2{font-size:10.4pt;margin:7pt 0 3pt;padding-top:4pt}h3{font-size:9pt;margin:5pt 0 2pt}
+p{margin:2.5pt 0}ul,ol{margin:2.5pt 0;padding-left:14pt}li{margin:0.5pt 0}
+table{font-size:7.5pt;line-height:1.32;margin:2pt 0}
+th,td{padding:2pt 3.4pt}caption{font-size:7.8pt;padding:3pt 0 1pt}
+code{font-size:7.3pt}
+.card{padding:5pt 7pt;margin:5pt 0;border-radius:5pt}
+.note{padding:4pt 6pt;margin:5pt 0}
+.kpi{margin:4pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
+.lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
+footer{font-size:7pt;margin-top:7pt;padding-top:3pt}
+.crumbs{font-size:7.4pt;margin-bottom:4pt}
+.pill{font-size:6.9pt;padding:0 4pt}
+tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
+}
 </style>
 </head>
 <body>
@@ -43,24 +60,15 @@ ul,ol{padding-left:22px}
 <nav class="crumbs"><a href="../index.html">开源项目</a> / LLM部署</nav>
 
 <h1>LLM部署</h1>
-<p class="lead">大语言模型推理部署公开页区：按模型收口部署形态、整体方案与边界；页面只给对外摘要，逐条判定行与运行细节在部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
-
-<h2>栏目</h2>
+<p class="lead">大语言模型推理部署公开页区：只给对外摘要，判定行、运行手册与复现在部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
 <div class="card">
 <h3><a href="deepseek/index.html">deepseek</a> · DeepSeek 推理部署</h3>
-<p>DeepSeek-V4.1-Flash-1017（deepseek flash）的部署整体方案，分四部分：K8s RTX PRO 4500 部署（已上线）、昇腾 950PR 部署（已验证基线）、带 NVLink 的 B300 部署（规划中）、OpenRouter 卖 token（入口已做通，限电运行）。</p>
-<p><span class="tag">RTX PRO 4500 × 24 卡</span><span class="tag">昇腾 950PR · EP7</span><span class="tag">B300 · NVLink（规划）</span><span class="tag">OpenRouter</span><span class="tag">DeepSeek-V4.1-Flash-1017</span></p>
+<p>DeepSeek-V4.1-Flash-1017 部署整体方案，分四部分：① K8s RTX PRO 4500 已上线（单组，非高可用）；② 昇腾 950PR × 8 自研 UB_MEM 已验收，现为 ④ 的售卖主上游；③ B300 规划中（未实施）；④ OpenRouter 卖 token——<code>/ascend-950pr/v1</code> 已公网验证 14/14，限电运行。</p>
+<p class="small">口径：状态取快照 2026-12-10；数字带并发与口径；规划项不给实测数字；页面不写内部地址、主机名、路径与凭据。</p>
 <p><a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
 </div>
 
-<h2>收录与口径</h2>
-<ul>
-<li><b>一条线一张状态卡</b>：硬件与并行形态 / 当前状态 / 详情入口；已上线、已验证、规划中如实标注，规划项不给实测数字。</li>
-<li><b>数字带口径</b>：吞吐标并发与聚合范围，区分「实测」「现读」「推算」；历史绿灯不当作当前状态复用。</li>
-<li><b>页面只给摘要</b>：部署清单、执行器、运行手册与逐条判定行在部署仓；权重与凭据不进 Git，页面不写内部地址、主机名与路径。</li>
-</ul>
-
-<footer>ai4everyone 公开页 · LLM部署 · 内容快照 2026-12-09 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
+<footer>ai4everyone 公开页 · LLM部署 · 内容快照 2026-12-10 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
 </div>
 </body>
 </html>

@@ -2,7 +2,7 @@
  "schema": 1,
  "id": "deepseek-flash",
  "owner": "deepseek-infer",
- "version": "2026-12-09.5",
+ "version": "2026-12-10.1",
  "pages": [
   {
    "path": "llm/index.html",
@@ -19,27 +19,27 @@
  ],
  "registry": {
   "name": "DeepSeek Flash 推理部署",
-  "subtitle": "DeepSeek-V4.1-Flash-1017 的昇腾 950PR EP7 回退推理与 K8s GPU 池（4 节点 × 6 卡）线上服务。",
-  "summary": "DeepSeek 推理部署统一收口页：昇腾 950PR 已验证的 EP7 回退推理（graph-safe，v13.8）与 K8s GPU 池上的 SGLang 4 节点 × 6 卡 TP24/EP24 线上服务，并提供面向 OpenRouter 的严格限电公网 API 入口；复现入口与 SOP 都在 mch/deepseek_infer。",
+  "subtitle": "DeepSeek-V4.1-Flash-1017：昇腾 950PR × 8（自研 UB_MEM EP v2.1，已验收）与 K8s GPU 池 4×6 卡线上服务。",
+  "summary": "DeepSeek 推理部署统一收口：昇腾 950PR 八卡自研 UB_MEM 两级 EP v2.1（decode 图捕获，单路 77 tok/s/用户）；K8s RTX PRO 4500 4 节点 × 6 卡 TP24 线上服务；B300 规划中；OpenRouter 限电售卖入口 /ascend-950pr/v1 已公网验证 14/14。复现与 SOP 在 mch/deepseek_infer。",
   "tags": [
    "DeepSeek",
    "DeepSeek-V4.1-Flash",
    "LLM 推理部署",
    "昇腾 950PR",
+   "UB_MEM",
    "K8s",
    "SGLang",
-   "EP7",
-   "TP24"
+   "OpenRouter"
   ],
   "group": "llm-deepseek",
-  "tagline": "昇腾 EP7 实测 + K8s GPU 池 4×6 卡线上服务",
+  "tagline": "昇腾 950PR × 8 自研 UB_MEM 已验收；OpenRouter 售卖入口已公网验证",
   "highlights": [
-   "昇腾 EP7：174.8 tok/s/GPU（N=16）",
-   "K8s GPU 池：4×6 卡 TP24 已上线（单组非 HA）",
-   "部署件统一收口 deepseek_infer"
+   "昇腾 950PR × 8：UB_MEM 图捕获，单路 77 tok/s/用户",
+   "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14",
+   "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"
   ],
   "status": {
-   "label": "已上线 · 单组非 HA（性能未测）",
+   "label": "已上线 · 单组非 HA；昇腾：已验收 · 现为售卖 API 主上游",
    "level": "live"
   },
   "links": [

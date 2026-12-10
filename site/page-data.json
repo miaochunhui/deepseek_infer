@@ -1,84 +1,70 @@
 {
  "schema": "deepseek-flash-site/1",
- "captured_at": "2026-12-09T14:35+08:00",
- "edited_at": "2026-12-09",
- "module_version": "2026-12-09.5",
- "note": "Volatile facts only. Static narrative lives in gen_pages.py. 本页自 module 2026-12-09.3 起是「整体方案」四部分（① K8s RTX PRO 4500 ② 昇腾 950PR ③ B300（规划中，未实施）④ OpenRouter 卖 token）。「脱敏 + 精简」政策不变：本文件、module.json 与 out/ 均不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关与长哈希串；门 = site/check_page_sanitized.py（每次重生成后必跑）。规划项（b300）只放公开规格与算术，不放任何实测数字。Update k8s_status / milestones / openrouter / b300 together with the real evidence, bump module_version, regenerate, run the sanitize gate, then re-publish (see site/README.md).",
+ "captured_at": "2026-12-10T10:05+08:00",
+ "edited_at": "2026-12-10",
+ "module_version": "2026-12-10.1",
+ "note": "Volatile facts only; static narrative lives in gen_pages.py. 三页（LLM部署 / deepseek / deepseek flash）2026-12-10 起重写为「≤2 页 A4」精简版，并按 v2.1 graph_ubmem 实测与 8 卡自研 UB_MEM EP 更新昇腾 950PR 现状、新增 950PR 售卖 API 入口。脱敏政策不变：本文件、module.json 与 out/ 不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、内部组件术语与长哈希串；门 = site/check_page_sanitized.py + site/check_a4_budget.py。b300 只放公开规格与规划值，不放任何实测数字。",
  "card": {
-  "ascend_pill": {"label": "已验证可用（开发机基线）", "level": "ok", "note": "最新版本页 v13.8；主表吞吐口径 v13.5（N=16，7 rank 聚合）"},
-  "deepseek_row": {
-   "label": "已上线 · 单组非 HA（性能未测）",
-   "level": "live",
-   "note": "4 节点 × 6 卡 TP24；接口与 681.74 秒稳定窗口双采通过；单组非 HA；性能/并发/长上下文未测；运行需共享池窗口"
-  },
-  "index_highlights": ["昇腾 EP7：174.8 tok/s/GPU（N=16）", "K8s GPU 池：4×6 卡 TP24 已上线（单组非 HA）", "部署件统一收口 deepseek_infer"]
+  "ascend_pill": {"label": "已验收 · 现为售卖 API 主上游", "level": "ok", "note": "8×950PR（4P+4P）自研 UB_MEM 两级 EP v2.1，decode 图捕获；单路 decode 12.99 ms/token ≈ 77 tok/s/用户"},
+  "deepseek_row": {"label": "已上线 · 单组非 HA", "level": "live", "note": "4 节点 × 6 卡 TP24；两次验收已过；12-10 公网探针 503（未在服务）；不发布性能"},
+  "index_highlights": ["昇腾 950PR × 8：UB_MEM 图捕获，单路 77 tok/s/用户", "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14", "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"]
  },
- "k8s_status": {
-  "online_at": "2026-12-08 23:05（+08）四个副本全部就绪",
-  "load_time": "9 分 38 秒",
-  "acceptances": ["2026-12-08 23:06:26", "2026-12-08 23:17:48"],
-  "acceptance_interval_seconds": 681.743,
-  "result": "两次验收都是真实请求，间隔内四个副本的集合、所在节点与重启计数均未变化",
-  "ha": "不具备高可用——单组四节点 24 卡是一个整体，任一节点故障都会使服务停止（双组热备需要 ≥48 张 GPU，本池只有 32 张）",
-  "scheduling": "整组调度要求四个节点同时各有至少 6 张空闲 GPU；共享池被其他任务占满时只能等待窗口（本次窗口在另一份 6 小时租约到期后打开）"
+ "k8s": {
+  "online_at": "2026-12-08",
+  "form": "4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，共享存储只读权重 475.24 GiB（48 分片）",
+  "acceptance": "12-08 23:06:26 与 23:17:48 两次真实验收通过（间隔 681.74 s，副本集合、所在节点与重启计数均未变化）",
+  "boundaries": "单组四节点任一节点故障即停（非高可用）；整组调度需四节点同时各 ≥6 张空闲卡，共享池上要等窗口；不发布性能、并发与长上下文数据",
+  "observed_at": "2026-12-10T09:49+08:00",
+  "observed": "公网 /v1 健康探针 503（无健康上游，未在服务）；入口与限电配置保留，恢复时间由 owner 决定",
+  "api": {
+   "base_url": "https://api.ai4everyone.top/v1",
+   "models_url": "https://api.ai4everyone.top/v1/models",
+   "capabilities": "流式、工具调用（非流式 / 流式 / 多轮）、tool_choice 强制指定函数、json_schema 严格约束（非流式 / 流式）——12-09 功能验证 6 用例通过",
+   "not_claimed": "并行多工具调用、json_object 与正则约束、tool_choice=required|none",
+   "limits": {"max_concurrent": 1, "max_output_tokens": 512, "max_body_kib": 128, "duty_cycle_max": 0.2, "duty_window_seconds": 300, "retry_after_seconds": 30, "max_model_len": 32768}
+  }
  },
- "milestones": [
-  ["2026-09-13～15", "① 线首次从零跑通（运行时补丁后四副本就绪，连续运行约 5 小时 46 分），随后停服让出 GPU"],
-  ["2026-10-10～12", "① 线一次受控恢复尝试只完成了负载创建，未通过验收"],
-  ["2026-12-04", "现状取证与页面纠偏：确认共享存储上的权重热数据缺失、冷备完整"],
-  ["2026-12-08", "权重冷备回迁完成；当晚 ① 线受控部署，两次验收通过后上线"],
-  ["2026-12-09", "④ 的公网 OpenAI 兼容入口做通（严格限电，极简验收）；③ B300 线进入规划（本页 §3）"]
- ],
+ "ascend": {
+  "form": "单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.1：板内 4 卡经 UB 内存通道由段拷贝内核直写对端对称缓冲，跨板孪生卡经 8 卡显式拆分集合通信交换；decode 走 NPU 图捕获，prefill 走动态精确计数路径",
+  "correctness": "真实维度（专家数 416 / 隐层 5120 / 路由 6 / 对齐 256）独立参考对拍：M1 动态、M2 静态（eager + 图重放，T=2/4）、M4 fp8 分发逐行反量化全部 8/8 通过；真模型图捕获冒烟 8 卡通过（墙钟 7.291 s）",
+  "equivalence_note": "不作模型级等价声明：教师强制对数概率对照跨形态 mean|Δ|≈1.52、top1 68%，而 PCIe 基线自身两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 数值抖动影响无效",
+  "perf_headers": ["并发 N", "Prefill tok/s/卡", "decode ms/步", "tok/s/卡", "tok/s/用户", "decode 相对基线"],
+  "perf_rows": [
+   ["1", "1396.2", "12.99", "77.0", "77.0", "快 4.6%"],
+   ["4", "3221.6", "28.18", "141.9", "35.5", "快 5.6%"],
+   ["8", "2071.4", "38.62", "207.1", "25.9", "快 2.0%"],
+   ["16", "1725.1", "53.78", "297.5", "18.6", "慢 3.8%"],
+   ["32", "1495.9", "77.92", "410.7", "12.8", "慢 11.5%"]
+  ],
+  "perf_note": "口径：v2.1 UB_MEM 图捕获对照 PCIe 图捕获基线；batch 2048、len 32768、专家重排关闭、out_tokens 16、repeats 3（中位数）；NPU 利用率未采集；N=32 基线 prefill 容量溢出不列。对比 v1（eager）：N=1 decode 130.75→12.99 ms（10.1×），N=4/8/16 为 8.3×/6.8×/5.7×，N=32 由溢出失败转为可完成",
+  "api_note": "对外售卖按并发 1 的单路形态运行（上表 N=1 行：12.99 ms/步 ≈ 77 tok/s/用户）；其余已接纳请求排队逐个执行"
+ },
  "openrouter": {
-  "base_url": "https://api.ai4everyone.top/v1",
-  "models_url": "https://api.ai4everyone.top/v1/models",
-  "verified_at": "2026-12-09T11:52:03+08:00",
-  "checks_total": 14,
-  "checks_failed": 0,
-  "limits": {"max_concurrent": 1, "max_output_tokens": 512, "max_body_kib": 128, "duty_cycle_max": 0.2, "duty_window_seconds": 300, "retry_after_seconds": 30, "advertised_max_model_len": 32768},
-  "sop_path": "docs/SOP-openrouter-token-sales.md",
-  "capabilities": {
-   "verified_at": "2026-12-09T14:12:50+08:00",
-   "items_total": 6,
-   "items_failed": 0,
-   "model_requests": 6,
-   "script": "openrouter/function_verify.py",
-   "verified": [
-    "工具调用 · 非流式：返回结构化 tool_calls，finish_reason=tool_calls",
-    "工具调用 · 流式：增量拼装后与非流式等价，含结束标记",
-    "工具结果多轮回传：role=tool 回传后给出使用该结果的最终答复",
-    "tool_choice 强制指定函数：恰好调用被指定的函数",
-    "JSON 约束解码 · json_schema（strict）· 非流式：输出通过 schema 校验",
-    "JSON 约束解码 · json_schema（strict）· 流式：拼装后通过 schema 校验"
-   ],
-   "not_claimed": [
-    "并行多工具调用（一次返回多个 tool_calls）",
-    "response_format 的 json_object 与正则模式",
-    "tool_choice=required / none"
-   ]
+  "primary": "ascend",
+  "ascend": {
+   "base_url": "https://api.ai4everyone.top/ascend-950pr/v1",
+   "models_url": "https://api.ai4everyone.top/ascend-950pr/v1/models",
+   "verified_at": "2026-12-10T09:49:48+08:00",
+   "checks_total": 14,
+   "checks_failed": 0,
+   "model_requests": 10,
+   "max_tokens_sum": 496,
+   "verify_seconds": 17.5,
+   "capabilities": "流式（SSE 逐 token）、工具调用（非流式 / 流式 / 多轮结果回填）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）",
+   "latency_note": "公网首 token 约 0.4–1.4 s，decode 约 12–40 ms/token（量级值，非 SLA）",
+   "not_supported": "n>1、自定义 stop、logprobs、两项 penalty 非 0、json_object / json_schema、tool_choice=required 或指定函数、图片 / 音频（均返回 400）",
+   "not_claimed": "并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延",
+   "limits": {"max_concurrent": 4, "serial": true, "max_output_tokens": 1024, "default_max_output_tokens": 512, "max_body_kib": 256, "duty_cycle_max": 0.5, "duty_window_seconds": 300, "retry_after_seconds": 30, "max_model_len": 32768}
   }
  },
  "b300": {
   "status_label": "规划中 · 未实施",
-  "basis": "单机 8 卡、卡间 NVLink 全互联（NVSwitch）",
-  "per_gpu_hbm_gb": 288,
-  "node_hbm_tb": 2.3,
-  "weight_per_gpu_gib": 59,
-  "weight_share_pct": 21,
-  "engine_support_ref": "2026-10-05 记录的 SGLang DeepSeek-V4.1 cookbook 受支持硬件清单，上线前按届时版本复核",
-  "hardware": {
-   "note": "规划要求：我方为上线该线设定的准入条件，数值为规划值 / 估算值，到货后按整机规格书与实测复算；公开规格类数值（288 GB HBM3e / 卡、NVLink 全互联）见同层 basis / per_gpu_hbm_gb 字段",
-   "gpus": 8,
-   "nvlink_domain": "单机 8 卡全互联（NVSwitch）",
-   "host_ram_gb_min": 256,
-   "host_ram_gb_recommended": 512,
-   "cpu_physical_cores_min": 64,
-   "weights_local_nvme_tb_min": 1,
-   "os_disk_gb_min": 480,
-   "lan_to_gateway_gbe_min": 10,
-   "lan_to_gateway_gbe_recommended": 25,
-   "roce_gbe_if_shared_storage": 100
-  },
-  "open_items": ["到货形态、整机机型与时间", "机房供电与散热窗口", "整机固件 / 驱动与引擎版本", "并行配置", "对外限电参数", "性能测试何时解冻"]
+  "rows": [
+   ["规划基线（公开规格 + 算术）", "单机 8×B300（Blackwell Ultra），288 GB HBM3e/卡 → 约 2.3 TB/机；权重约 59 GiB/卡、占单卡约 21%；卡间 NVLink 全互联（NVSwitch），并行不出机；本次不给任何 B300 实测数字"],
+   ["硬件准入（规划值，到货复算）", "内存 ≥256 GB（建议 512）；CPU ≥64 物理核；权重本地 NVMe ≥1 TB，或只读共享存储 + ≥100 GbE RoCE；系统盘 ≥480 GB SSD；到入口 ≥10 GbE（建议 25）；带外管理口与远程开关机"],
+   ["前置硬门与到货核对", "整机十千瓦量级供电、机柜散热与 PDU 按整机规格书核对并先落实；GPU 固件 / 驱动 / CUDA 与推理引擎发布说明须列明支持 B300 并通过 NVLink 全互联自检，任一不满足不上机"],
+   ["门序（先过后量）", "硬件清单逐项落实 → 上机冒烟（非压测）→ 两次真实验收且间隔 600–900 s → 能力逐项声明 → 性能测试另行解冻（带并发 / 上下文 / 形态 / 采样窗口口径，不与 ① 线混比）→ 接入售卖（入口不变、限电另定）→ 回滚 = 停整机并从上游摘除"],
+   ["未决项", "到货机型与时间、供电散热窗口、固件 / 驱动与引擎版本、并行配置、对外限电参数、性能测试解冻时间"]
+  ]
  }
 }

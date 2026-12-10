@@ -1,50 +1,45 @@
-# site/ — 《LLM部署》《deepseek》《deepseek flash》三页的生成器与机读数据
+# site/ — 《LLM部署》《deepseek》《deepseek flash》三页的生成器、机读数据与两道门
 
-- `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络）。
-- `gen_pages.py` 里的 `page_flash()` 自 module 2026-12-09.3 起生成的是**整体方案**页，四个部分：① K8s RTX PRO 4500 部署、② 昇腾 950PR 部署、③ B300 部署（带 NVLink；规划中、未实施——只放公开规格与算术，门序沿用本线“先过后量”方法论）、④ OpenRouter 卖 token（入口、限电参数、流程、回滚）；另有总览、口径与边界、复现入口。
-- `page-data.json`：唯一易变事实源——状态快照时刻、卡片状态/亮点、K8s 线现状块（`k8s_status`）、历程（`milestones`）、OpenRouter 对外入口块（`openrouter`：入口 URL、限电参数、验证时刻与检查计数、能力验证 `capabilities`（已验证项 / 尚未声明项 / 用例数 / 验证时刻 / 复跑脚本）、SOP 路径）、B300 规划块（`b300`：状态标签、规划基线、公开规格与派生算术、引擎支持依据、**硬件需求 `hardware`**（GPU 数量与 NVLink 域、主机内存下限 / 建议值、CPU 核数、权重本地盘与系统盘容量、到网关带宽、共享存储方案所需 RoCE 带宽——均为规划值 / 估算值，页面表 5 逐行标注口径）、未决项）、`module_version`。静态叙述（形态、口径、边界）写在生成器里。
-- `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**，改 `page-data.json` / `gen_pages.py` 后重生成并跑脱敏门。
-- `check_page_sanitized.py`：**脱敏门**（2026-12-09 owner「页面内容必须脱敏，并且需要精简」起）。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`，禁止出现：任何 IPv4、集群/节点/站点名、内部绝对路径、隧道/边缘/证书设施术语、集群对象与调度器名、工单式判定码、镜像摘要与运行时开关名、16 位以上哈希/UID 片段。页面只给对外摘要（模型、硬件规模、并行形态、对外入口与限电参数、口径与边界）；逐条判定行与运行细节留在 `docs/`、`k8s/`、`openrouter/`。
-- `portal-module/module.json`：给 opensource 站点生产者 `module_release.py` 用的模块描述（页面清单 + 首页卡片 fragment）。
+- `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
+  `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
+  **2026-12-10 起（module `2026-12-10.1`）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
+  **8 卡自研 UB_MEM 两级 EP v2.1（decode 图捕获）** 的验收口径与五点性能表（N=1…32；N=1 decode 12.99 ms/步 ≈ 77 tok/s/用户，现为售卖主上游），
+  ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
+  旧 K8s 线 `/v1` 保留、12-10 现读探针 503）。入口清单、限电口径与能力事实的权威来源是 `docs/openrouter-950pr-provider.md` 与
+  `ascend/deploy/serving/README.md`。版式打印优先：表格 7.5pt、正文 8.6pt、A4 9mm 页边距。
+- `page-data.json`：唯一易变事实源（schema `deepseek-flash-site/1`）。键：`captured_at` / `edited_at` / `module_version`；
+  `card`（`ascend_pill`、`deepseek_row`、`index_highlights`）；`k8s`（线上形态、验收、边界、`observed_at`/`observed` 现读、`api` 旧售卖入口）；
+  `ascend`（形态、正确性、等价口径说明、`perf_headers`/`perf_rows`/`perf_note`、`api_note`）；`openrouter.ascend`（Base/Models URL、验证时刻、
+  `checks_total=14`、`model_requests=10`、`max_tokens_sum=496`、`verify_seconds=17.5`、能力/不支持/未声明、限电 `limits`）；`b300`（`status_label` + 5 行 `rows`）。
+- `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**；改 `page-data.json` / `gen_pages.py` 后重生成并跑两道门。
+- `check_page_sanitized.py`：**脱敏门**。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`；禁止 IPv4、集群/节点/站点名、内部绝对路径、
+  设施术语（含 frp、Caddy、SNI、证书 等）、集群对象名、工单式判定码（含 `verdict=`）、镜像摘要与运行时开关名（含 `sha256`、`engram`、`eplb`、`rdma` 等）、
+  16 位以上十六进制串。公开页只给对外摘要，逐条判定行留在 `docs/`、`ascend/`、`k8s/`、`openrouter/`。
+- `check_a4_budget.py`：**A4 预算门（2026-12-10 owner「压缩到 2 页 A4 以内」）**。用无头 Chromium（Playwright，`~/.cache/ms-playwright` 的 chromium）
+  按 A4、9mm 页边距、打印背景把三页**按阅读顺序内联拼成一份连续文档**打印成 PDF，`pdfinfo` 的 `Pages` 即「本组三页合计页数」，必须 ≤2；
+  同时逐页单独打印的页数也须 ≤2。`--evidence DIR` 可把 `cluster.html`、`cluster.pdf` 与逐页 PDF 留在证据目录供人工复核/转图。
+  判定行：`SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 ...`。
+- `portal-module/module.json` + `repo-fragment.json`：module 登记与仓库侧登记片段（由 `gen_pages.py --module-dir … --repo-fragment …` 一并写出，内容同源）。
+  发布走 opensource 站点的 module release 路线（见 `docs/PLAN-20261208-consolidation-and-k8s-deploy.md` 表 9-2 与 `ascend/deploy/serving/README.md` §6 的页面发布记录）。
 
-## 生成
+## 用法
 
 ```bash
-cd /data/dev/deepseek_infer
-python3 -B site/gen_pages.py --data site/page-data.json --out site/out --module-dir site/portal-module
-# 判据行：SITE_GEN verdict=PASS pages=3 bytes=<N> edited_at=2026-12-09 out=site/out
-#         SITE_PAGE path=llm/index.html sha256=<16> bytes=…
-#         SITE_PAGE path=llm/deepseek/index.html sha256=…
-#         SITE_PAGE path=llm/deepseek/deepseek-flash/index.html sha256=…
-
-# ② 脱敏门（必须 findings=0 才允许发布）
-python3 -B site/check_page_sanitized.py
-# 判据行：PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0
-# 自检（阴性反证，脏样本必须被抓到）：python3 -B site/check_page_sanitized.py --selftest
-#         → PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0 missing=-
+cd /data/dev/wt-dsi-openrouter-20261209
+python3 -B site/gen_pages.py --data site/page-data.json --out site/out \
+  --module-dir site/portal-module --repo-fragment site/portal-module/repo-fragment.json
+python3 -B site/check_page_sanitized.py            # PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0
+python3 -B site/check_a4_budget.py \
+  --evidence /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-final \
+  --json-out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-final.json
+# 确定性：连跑两次，比较三页 sha256 与 out/MANIFEST.json 不变
+python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 ```
 
-公开 URL：
+## 2026-12-10 首轮记录
 
-- <https://docs.ai4everyone.top/projects/opensource/llm/>
-- <https://docs.ai4everyone.top/projects/opensource/llm/deepseek/>
-- <https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/>
-
-## 发布链（三处写集，顺序固定）
-
-| 步 | 仓 / 工作树 | 动作 | 判据 |
-|---|---|---|---|
-| 1 | `mch/web`（工作树 `/data/dev/wt-dsflash-web-20261208`，分支 `feat/deepseek-flash-portal-20261208`） | 把 `out/llm/**` 三页原字节复制到 `sites/opensource/llm/**`；`ops/local-path/check-local-paths.py --apply` 注入 LOCALPATH 覆盖块；`record_page_version.py --site opensource --page <p> --mode upstream --upstream-meta '{…owner:"module-release",cadence:"随模块发版重发"}' --version v1 --reason …` 登记为 upstream 镜像；三连门 + 19 腿 pre-commit；提交并 push | `PAGE_VERSIONS … site=opensource`、`PAGE_VERSION_INJECT … site=opensource`、`OPENSOURCE_PAGES verdict=PASS`、`WEB_PRECOMMIT verdict=PASS` |
-| 2 | `infra` 仓共享生产者（工作树 `/data/dev/.worktrees/infra-opensource-merge-20261105`，分支 `seat/opensource-merge-20261105`，cron `*/10` 从这里 compose-index） | `ops/opensource-deploy/gen_opensource_pages.py` 的 `COLUMNS` 增加 `LLM部署 → deepseek`；`opensource-projects.json` 更新 intro 与 `delegated_assets`；新增 `projects/deepseek-flash.json`；提交并 push 分支 | 差量渲染探针 `INDEX_RENDER_PROBE verdict=PASS`（10 项） |
-| 3 | 同上工作树 | 页面 + fragment 发布：`python3 -B ops/opensource-deploy/module_release.py --module /data/dev/deepseek_infer/site/portal-module --hosts 192.168.1.183,192.168.1.184 --ssh-key /home/infra/.ssh/id_ed25519 --i-confirm --evidence <新文件>`；随后 `publish_opensource.py compose-index --check-only --project _shared` → `--i-confirm --project _shared` | `MODULE_RELEASE verdict=PASS module=deepseek-flash …`；`OPENSOURCE_INDEX_COMPOSE verdict=PASS …`；匿名回读三页 + 首页含 `LLM部署` |
-| 4 | `mch/web` | 首页在其 next tick 后同步镜像：`python3 -B ops/opensource-store/sync_upstream_pages.py --write --only index.html`（三页若被重发同理 `--only <path>`）；门 + 提交 + push | `OPENSOURCE_SYNC verdict=PASS …`；`check-opensource-pages.py --check --live` |
-
-首页（`index.html`）是 upstream 单写页：`mch/web` 只做镜像登记，卡片内容来自 **live registry fragment**（`module_release` 写入两台 edge），所以「卡片文案/状态/亮点」以 `portal-module/module.json` 的 `registry` 为准，`projects/deepseek-flash.json` 是同一内容的仓内记录（供本地全量生成与审计）。
-
-## 更新（例如部署验收收口后把状态从“部署中”改为“已上线”）
-
-1. 改 `site/page-data.json`（`captured_at` / `edited_at` / `card.*` / `k8s_status` / `milestones` / `openrouter`，`module_version` 递增），重生成，跑脱敏门（`findings=0`）。
-2. `module_release.py … --i-confirm` 重发（页面同 path、新字节；fragment 更新），`compose-index --i-confirm --project _shared`（cron 也会在 10 分钟内自动收敛）。
-3. `mch/web`：`sync_upstream_pages.py --write --only index.html --only llm/index.html --only llm/deepseek/index.html --only llm/deepseek/deepseek-flash/index.html`（逐页登记 v2），跑门，提交 push。
-
-回滚：页面属于 upstream 页，回滚 = 把旧字节重新走一遍 module_release（生成物在 git 历史里）；**回滚线上页面需用户明确确认**。
+- 首轮压缩渲染（`a4-run1`）：`SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`（一次通过）；
+  同轮脱敏门首跑 FAIL 1 条：`page-data.json` 的键名 `serving_note` 命中 `token:serving_`（键名不是页面文案，但门扫描整个数据文件）→ 改名 `api_note` 后 PASS。
+- 页面可见字符数（去标签）：flash 9,364 → 3,761；`llm/index.html` 408、`llm/deepseek/index.html` 920；三页合计 5,089 字符、连续打印 2 页 A4。
+- 旧页面里的「7 卡 EP7 回退 / 最新版本页 v13.8 / 昇腾 EP7：174.8 tok/s/GPU（N=16）」等表述已全部删除或改为历史口径说明；
+  不再链接旧的 7 卡版本页（其字节与版本仍由原流水线管理，属归档历史，不作为现状引用）。
