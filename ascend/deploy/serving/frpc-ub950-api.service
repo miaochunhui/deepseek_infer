@@ -1,0 +1,14 @@
+[Unit]
+Description=frp client for ub950 API (local 9500/tcp -> frps remote port 6028)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/frp/frpc verify -c /etc/frp/frpc-ub950-api.toml
+ExecStart=/usr/local/frp/frpc -c /etc/frp/frpc-ub950-api.toml
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

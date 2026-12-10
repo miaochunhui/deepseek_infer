@@ -1,0 +1,24 @@
+{
+ "listen_host": "127.0.0.1",
+ "listen_port": 9500,
+ "model_id": "deepseek-v4.1-flash",
+ "deepinfer_dir": "/home/mch/dev/DeepInfer",
+ "ub_fork": "/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950",
+ "ep": 8,
+ "max_num_batched_tokens": 2048,
+ "max_model_len": 32768,
+ "max_num_seqs": 1,
+ "max_concurrent": 4,
+ "gpu_memory_utilization": 0.85,
+ "max_output_tokens": 1024,
+ "default_max_output_tokens": 512,
+ "max_body_bytes": 262144,
+ "duty_cycle_max": 0.5,
+ "duty_window_seconds": 300.0,
+ "retry_after_seconds": 30,
+ "tls_cert": "",
+ "tls_key": "",
+ "keys": [
+  {"id": "openrouter-950pr", "sha256": "<sha256 hex of the bearer key>"}
+ ]
+}

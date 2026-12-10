@@ -307,6 +307,26 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 
 对比 v1（eager）：N=1 decode step 130.75→12.99 ms（**10.1×**），N=4 234.56→28.18（8.3×），N=8 263.08→38.62（6.8×），N=16 308.74→53.78（5.7×），N=32 由容量溢出失败→77.92 ms 完成；Prefill N=1/4/8/16 由 236/284/272/262 → 1396/3222/2071/1725 tok/s/rank（4.4–11.3×）。v2.1 相对优化前 v2：Prefill +18.0%/+23.4%/+7.6%/+3.9%/+2.9%，decode N=16 −2.7%，其余在负载噪声内（v2: 12.64/28.24/38.00/55.27/77.26 ms）。N=1 Prefill 仅 1396（基线 −27%）主因动态 prefill 每层仍有 ~4 次主机同步 + 双跳（孪生/板内）行拷贝；N≥16 decode 落后 4–11% 主因静态路径每层 3 次 MTE 拷贝（板内 60–90 GB/s）+ 计数元数据小内核与接收固定 C_bd 桶（T=32 时 m_recv=528 行）；见 §5 后续 ROI 项。
 
+### 4.10 对外售卖 API（OpenRouter 供应商形态；2026-12-10 09:1x–09:5x +08，owner 指令「把950pr的demo做成可供OpenRouter售卖的模式，需要给出api」）
+
+**结论**：950PR 的 UB_MEM v2.1 形态已从离线基准做成常驻 OpenAI 兼容服务并挂到现有公网域名子路由：Base URL `https://api.ai4everyone.top/ascend-950pr/v1`、Models URL `…/ascend-950pr/v1/models`、模型 `deepseek-v4.1-flash`、独立测试密钥 `/home/mch2/.passwd_openrouter_provider_key_950pr`（0600；服务端只存 sha256）。公网定稿验证 14/14 项全过（10 个极小模型请求，输出上限合计 496 token，17.5 s）。交付件 `ascend/deploy/serving/`（README 有部署/回滚/全部首轮失败），供应商接入单 `docs/openrouter-950pr-provider.md`，证据 `/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/`。
+
+表 I：售卖 API 里程碑与判定行（时刻 +08）
+
+| 时刻 | 动作 | 判定行 / 结果 | 证据（`/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/` 除注明外） |
+|---|---|---|---|
+| 09:1x | 盘点 DeepInfer 能否常驻服务 | 找到两处关键事实：① `run-ub950.sh` 只跑离线批；② 空闲后每次 `generate` 先空转 ~70 个占位 decode step（默认 `DEEPINFER_PREFILL_ATTEMPT_INTERVAL=70`，11-03 旧机 probe 已记录 69–71 step / 2.7 s）。服务自建 step 循环并把两档尝试间隔设 1，且只在有待处理请求时才 `step()` | 旧机 `examples/experiments_engine_overhead_probe.py` 结果（远端 `/home/mch/dev/bench-noub/engine_overhead_probe.json`） |
+| 09:18 | 首跑起服 | FAIL：`ImportError: UBMemEPBuffer`（运行时改 `PYTHONPATH` 不影响 `sys.path`）→ 修 `sys.path[0]` | 本仓 `ascend/deploy/serving/README.md` §8-1；`server-run1.log`（远端 evidence 目录） |
+| 09:27–09:30 | 本机 smoke #1 | FAIL：rank 0 拿到空 `peer_conns` 假死 180 s → 先建 8 根管道再起进程；加 `PR_SET_PDEATHSIG` | README §8-2；`verify-local-smoke-1.json` |
+| 09:33:59 | 本机 smoke #2（HTTP，3 个模型请求，144 token） | `UB950_PROVIDER_VERIFY verdict=PASS mode=smoke items=10 ok=10 failed=0 model_requests=3 max_tokens_sum=144 dur_s=5.4` | `verify-local-smoke-2.json` |
+| 09:34 / 09:41 | 本机 full #1 / #2（4 路同批并发闸） | 两次触发设备 AIVEC 内核异常（`ScatterElementsV2_high_performance`，error 334；rank 4 与 rank 2 各一次，PTA 507011），整组重启；#1 为 13/14、#2 为 12/14（后者另含测试脚本 thinking 上限 64 截断答案的用例问题，已改 160） | README §8-3；`verify-local-full-1.json`、`verify-local-full-2.json`；远端 `/root/ascend/log/debug/plog/plog-892020_*.log`、`plog-896567_*.log` |
+| 09:42–09:45 | 定稿执行形态 | 改**串行单路**：`max_num_seqs=1`（仅捕获 batch=1 decode 图，N=1 12.99 ms/step≈77 tok/s/用户）、`max_concurrent=4`（1 执行+3 排队）；launcher 退出路径改 `os._exit` 防停机挂死；服务加自签 TLS | README §3、§8-3/4/7；`UB950_API_READY 2026-12-10T09:45:43+0800 scheme=https … max_num_seqs=1 max_concurrent=4 … duty=0.5/300s` |
+| 09:44–09:48 | 第二 frpc 隧道 + 两台 edge 子路由 | 中继端口 6095 被云防火墙过滤（frpc 显示 success 但外网不可达）→ 改 6028 可达；edge 首跑缩水闸因注释含 `reverse_proxy` 误报 → 改写后 `EDGE_UB950_APPLY verdict=PASS edges=2 action=apply stamp=20261210T094853`，r640-63/64 各 `UB950_EDGE_ROUTE verdict=PASS blocks=203->203 probes=docs=401,gitlab=200,dsh-alpha-mch=401,api=503 route_probes=api@950/healthz=200,api@950/v1/models=200` | `edge_apply_1.log`、`edge_apply_2.log`；README §8-5/6 |
+| 09:49:30–09:49:48 | **公网定稿验证**（真实证书 TLS + 两 edge + frps 6028 + 自签回源 + 950PR；`--mode full`） | `UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=17.5 ts=2026-12-10T09:49:48+0800`。含非流式/流式（TTFT 717 ms/20 token 1364 ms）、工具调用非流式+流式（`get_weather {"city":"杭州","days":2}`）、多轮工具回填、thinking 模式（reasoning 107 字符 + 「鸡 5 只，兔 3 只。」）、并发闸（6 并发送达→4×200 逐个跑完 + 2×429 `concurrency_cap`） | `verify-public-full-1.json`、`public-verify-server-tail.log` |
+| 09:49:49 | 验证后服务状态 | `/healthz` → `batches=10 completion_tokens=278 busy=0`；实例未重启、无 507011/aivec | `public-verify-server-tail.log` |
+
+**口径边界**：不改写 §4.9 的性能数字（仍以 `graph_ubmem` 五点表为准）；售卖单路时延是公网端到端实测的量级值，不是 SLA。串行单路是对 AIVEC 内核异常的规避而非根因修复（根因未定位，只标疑似），要开多路同批必须先定位并重跑 full。旧 `/v1`（h3c 线）2026-12-10 09:10–09:49 现读 `/healthz`、`/v1/models` 均 503（Caddy 无健康上游），不再作为主推售卖端点。
+
 ### 4.3 一键资产与复现
 
 - 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics|greedy|parity …`（本仓 `ascend/deploy/scripts/run-ub950.sh` 同步；`UB950_PROFILE=pcie|ubmem`，ubmem 默认 `DEEPINFER_ENFORCE_EAGER=0` 图捕获，`UB950_UBMEM_EAGER=1` 回退 eager）；自研 UB_MEM EP 交付归档 `ascend/deploy/patches/ub-mem-ep/`（DeepEP-Ascend v1.1 fork 补丁 + DeepInfer 集成补丁 + 探针/脚本/README）；其余补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。
@@ -314,6 +334,11 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 
 ## 5. ROI 排序的下一步与耗时
 
+0.1 **对外售卖 API 收口（DONE，2026-12-10，见 §4.10）**：950PR 线已可交付 OpenRouter（`https://api.ai4everyone.top/ascend-950pr/v1`，公网 full 14/14 PASS，串行单路）。**残留 / 下一步（按 ROI）**：
+   - (a) **多路同批 prefill 的 AIVEC 内核异常定位**（owner 若要提高并发吞吐再做）：在 950PR 上用独立脚本复现「4 路短 prompt 同批 prefill → `ScatterElementsV2_high_performance` error 334」，二分定位是 `input_metadata` 的 `scatter_add_` 还是 engram/采样路径，修后把 `max_num_seqs` 改回 4 并重跑 full 验证；修好前保持 `max_num_seqs=1`。
+   - (b) **OpenRouter 后台开通（owner 侧）**：按 `docs/openrouter-950pr-provider.md` 表 1 填两个 URL 与密钥文件路径，KYB/slug/定价由 owner 办理；首日用平台测试请求核对限电闸与拒识参数行为。
+   - (c) **观测缺口**：服务只有 journald 元数据日志（`UB950_API`），无 Prometheus `/metrics`；若进入真实售卖再加只读计数端点（不含敏感信息）。
+   - (d) **功耗实测**：本轮只记了空闲每卡约 220–245 W（`npu-smi`），未做满载功率采样；若要把占空比阈值当电力预算用，需用带内功率计在单路串行下采一组 `npu-smi` 功率曲线。
 0. **v2.1 自研 UB_MEM EP 后续性能项（按 ROI 排序；本轮“优化耗时”已完成 v1→v2.1 的 10× 级收敛，以下留作下一批）**：
    - **decode N≥16 落后 PCIe 4–11%**（53.78 vs 51.81 / 77.92 vs 69.91 ms）：先跑 `ub_bench_v2.py`（静态 T=1/16/32、动态 T=2048 分层 dispatch/combine 计时）拆分设备节点与主机侧占比；重点候选：a) 提高 MTE 段拷贝有效带宽（当前 60–90 GB/s；增大 UB 分块/双缓冲阶段数或多段并发，目标 ≥150 GB/s）；b) 静态路径把“计数元数据 64B 拷贝 + 2×fence 内核 + 2×异步拉回”进一步合并/精简（例如把计数写进 scatter 尾部或与 signal 合并）；c) 静态接收固定桶容量下调/按 expert 布局裁剪无效行处理算子；d) 减少静态路径小算子数量（pack/where/scatter 链融合为单个 Ascend C 内核）。
    - **prefill 落后 PCIe 16–27%**（除 N=4 已 +15.5%）：a) 把动态 dispatch 剩余主机同步压缩到 1 次（当前 sum 汇总 / 孪生计数 `.item()` / 4×4 矩阵 `.cpu().tolist()` / psum `.item()` 共 4 次；可将孪生计数并入 8 卡 all_gather 一次回读，或对小 T 使用固定容量 twin 交换避免计数交换）；b) 动态 dispatch 的 `cat(own_rows, recv_hand)` + 按 d 排序 index_select 两次整行拷贝改为一趟内核/预排序合并；c) 动态 combine 回程包 `_pack4` 与板内/孪生两段 write 合并，减少一次行重排；d) 评估 prefill 专用静态容量档（有 `DEEPINFER_UB_EP` 溢出 watcher 与参考测试兜底）以复用图捕获能力。

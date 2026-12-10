@@ -1,5 +1,11 @@
 # SOP：OpenRouter 供应商路径（卖 token）——上线、验证、限电与回滚
 
+> **2026-12-10 更新（现读）**：现行主推售卖入口已改为 **昇腾 950PR 线**（`https://api.ai4everyone.top/ascend-950pr/v1`，独立密钥
+> `/home/mch2/.passwd_openrouter_provider_key_950pr`，公网 full 14/14 PASS），接入单见 [`openrouter-950pr-provider.md`](openrouter-950pr-provider.md)，
+> 部署与回滚见 [`ascend/deploy/serving/README.md`](../ascend/deploy/serving/README.md)。本文件的 h3c / K8s RTX PRO 4500 线（Base URL `https://api.ai4everyone.top/v1`）
+> 入口配置仍保留在 edge 站点块里，但 2026-12-10 09:10–09:49 +08 现读根路径 `/healthz`、`/v1/models` 均返回 503（无健康上游，h3c 线未在服务），
+> 在恢复并由 owner 确认前不要作为可用端点提交给 OpenRouter；下文 h3c 线的内容保留作历史台账与该线恢复时的操作手册。
+
 - **适用对象**：h3c K8s 线上的 `v41f-flash-openai`（served model `deepseek-v4.1-flash`）经公网网关 `api.ai4everyone.top` 以供应商身份接入 OpenRouter 出售 token。
 - **首版**：2026-12-09（+08）。部署件在 [`openrouter/`](../openrouter/README.md) 与 [`k8s/tools/llm_gateway.py`](../k8s/tools/llm_gateway.py)；执行台账在 [`docs/PLAN-20261208-consolidation-and-k8s-deploy.md`](PLAN-20261208-consolidation-and-k8s-deploy.md) §9。
 - **owner 指令原文（本 SOP 的授权边界）**：①「我只是希望把这个路径走通测试，严格限制耗电」；②「只能做极简测试，严格控制GPU功率」；③「要把在OpenRouter上卖token的流程做成SOP提交推送，并且在…deepseek-flash/index.html上简要描述」。

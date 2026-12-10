@@ -1,0 +1,100 @@
+# OpenRouter 供应商接入单：昇腾 950PR 线（当前主推售卖入口）
+
+- **首版 / 定稿**：2026-12-10（+08）。部署件与首轮失败记录见 [`ascend/deploy/serving/README.md`](../ascend/deploy/serving/README.md)；
+  算子与性能口径见 PLAN §4.9；旧的 K8s RTX PRO 4500（h3c 24 卡）线接入单仍是 [`SOP-openrouter-token-sales.md`](SOP-openrouter-token-sales.md)（入口 `/v1` 保留）。
+- **一句话**：8×昇腾 950PR（自研 UB_MEM EP v2.1，graph decode）以单路串行形态常驻，经 `api.ai4everyone.top/ascend-950pr/*` 子路由对外提供
+  OpenAI 兼容 API，模型 `deepseek-v4.1-flash`，当前已验证可交付给 OpenRouter。
+
+## 表 1：OpenRouter「API and testing」表单填写值
+
+| 表单字段 | 填什么 | 口径 / 说明 |
+|---|---|---|
+| OpenAI-compatible base URL | `https://api.ai4everyone.top/ascend-950pr/v1` | 只实现 `POST /v1/chat/completions`（非流式 + SSE 流式）与 `GET /v1/models`；其余 404 |
+| Regional base URLs | 留空 | 单区域、单机 |
+| Models API URL | `https://api.ai4everyone.top/ascend-950pr/v1/models` | 匿名 200，返回 `deepseek-v4.1-flash`（`context_length=32768`、`max_output_tokens=1024`） |
+| Benchmarks URL | 留空 | 公开性能摘要见公开页《deepseek flash》§2（口径：v2.1 graph_ubmem，N=1/4/8/16/32） |
+| API key | 从文件 `/home/mch2/.passwd_openrouter_provider_key_950pr` 复制（0600，mch2，60 字符） | 明文只在属主本机与该文件；950PR 的 `config.json` 只存 sha256（前缀 `8d5fcc28200c`）；勿经聊天/工单/文档转手 |
+| 健康探针（可选） | `https://api.ai4everyone.top/ascend-950pr/healthz` | 匿名 200 即引擎就绪；服务重启到就绪约 100 s，期间 edge 主动健康检查自动摘流 |
+
+## 表 2：给平台的模型事实（如实、保守）
+
+| 项 | 值 | 依据 |
+|---|---|---|
+| 模型 id | `deepseek-v4.1-flash`（上游权重 `deepseek-ai/DeepSeek-V4.1-Flash-1017`，552B MoE，475.24 GiB/48 分片） | `/v1/models`；listing slug 由 OpenRouter 分配 |
+| 接受的 `model` 别名 | `deepseek-v4.1-flash`、`deepseek-v4.1-flash-1017`，可带一级前缀（如 `deepseek/deepseek-v4.1-flash`、`deepseek-ai/DeepSeek-V4.1-Flash-1017`），忽略大小写；其余 `404 model_not_found` | `ub950_openai_server.py` 的 `MODEL_RE` 与 selftest |
+| 模态 | 纯文本（图片/音频块 → 400 `unsupported_parameter`） | 同上 |
+| 上下文 / 输出上限 | 上下文 32768 token；`max_tokens`/`max_completion_tokens` 缺省 512，上限 1024，并按 `32768 - prompt_tokens` 钳制；超上下文 400 `context_length_exceeded` | 配置 `max_model_len=32768`、`max_output_tokens=1024`、`default_max_output_tokens=512` |
+| 流式 | 支持。SSE 逐 token 真流式（`Transfer-Encoding: chunked`），结束发 `finish_reason` 与 `data: [DONE]`；`stream_options.include_usage`（或 OpenRouter 的 `usage.include`）为真时追加 usage 分片 | 公网验证 `chat_stream`、`tool_call_stream` |
+| 工具调用 | 支持 `tools`（function，≤64 个）+ `tool_choice=auto`（缺省）/`none`；非流式、流式与多轮 `role=tool` 回填均已验证；`finish_reason=tool_calls`；`arguments` 是 JSON 字符串 | 公网验证 `tool_call_nonstream` / `tool_call_stream` / `tool_multiturn` |
+| 思考模式 | **默认关闭**（chat 模式直接作答）。传 `reasoning: {"effort": "minimal|low|medium|high|xhigh|max" 或 1–100, "exclude": bool}` / `reasoning_effort` / `thinking: true` 切到 thinking 模式，返回 `reasoning_content`；`exclude: true` 不展示但仍消耗上下文 | 公网验证 `reasoning_thinking`（effort=low）；effort=high/xhigh/max、`exclude=true` 仅离线/单元级验证 |
+| 采样参数 | `temperature`(0–2；0 为贪心)、`top_p`、`top_k`（扩展）、`seed`、`max_tokens`/`max_completion_tokens`、`stream`、`stream_options.include_usage`、`user`（忽略） | — |
+| **不支持（返回 400 `unsupported_parameter`，不静默忽略）** | `n>1`、非空 `stop`、`logprobs`/`top_logprobs`、非 0 的 `presence_penalty`/`frequency_penalty`、`response_format` 非 `{"type":"text"}`（**无 json_object / json_schema 约束解码**）、`tool_choice=required` 或指定函数、`best_of>1`、旧式 `function_call`、图片/音频 | 公网验证 `bad_param_400`（stop）+ 离线 selftest 覆盖其余 |
+| 未声明（代码有解析但未用真模型实测） | 一次回复返回多个工具调用（并行工具调用）；`seed` 的逐位可复现性；长输出（>64 token 的完整回答）；长上下文（>425 token prompt 的端到端时延） | 不向 OpenRouter 勾选/声明 |
+| 单路时延与吞吐（参考，非 SLA） | 公网定稿 10 个极小请求：首 token 约 0.4–1.4 s（含公网两跳），decode 约 12–40 ms/token；引擎侧 N=1 decode 12.99 ms/token ≈ 77 tok/s/用户（v2.1 表 H，batch 2048、len 32768、out 16、repeats 3，未采 NPU util） | `verify-public-full-1.json`、PLAN §4.9 |
+
+## 表 3：限电与拒绝行为（"严格限制耗电"的机械落地，口径：950PR `config.json` 2026-12-10）
+
+| 闸 | 值 | 行为 |
+|---|---|---|
+| 执行形态 | 串行单路（`max_num_seqs=1`） | 一次只跑 1 个请求（8 卡 EP8 同服一路），其余已接纳请求排队逐个跑；单用户体验最快（N=1 12.99 ms/step），且规避多请求同批 prefill 的已知 AIVEC 内核异常（见 serving README §8 第 3 条） |
+| `max_concurrent` | 4 | 已接纳 = 1 执行 + 3 排队；第 5 路起 `429 concurrency_cap` + `Retry-After: 30` |
+| `max_output_tokens` / `default_max_output_tokens` | 1024 / 512 | 单请求最多 1024 个输出 token；未指定按 512 |
+| `max_body_bytes` | 262144（256 KiB） | 超限 `413 body_too_large`（edge 层另有 1 MB 粗闸） |
+| `duty_cycle_max` / `duty_window_seconds` | 0.5 / 300 s | 任意 300 s 滑窗内"有请求在执行"的墙钟 ≤150 s；超限 `429 duty_cycle_cap` + `Retry-After: 30`（按到达瞬时判定，不预约） |
+| `retry_after_seconds` | 30 | 两类 429 都带 |
+
+- 供电紧张时的正确动作是**先摘公网流量**（serving README §9 步 1 → 步 2），再考虑停服务；三道闸只是第一层。
+- 空闲时引擎一步都不跑（无占位 decode），8 卡只驻留权重（`npu-smi` 约 220–245 W/卡）；有请求时整组 8 卡满载，单路串行把并发峰值钉在 1。
+
+## 表 4：验收判定行（2026-12-10，+08；证据 `/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/`）
+
+| 项 | 判定行 | 证据 |
+|---|---|---|
+| 公网定稿验证（TLS + 两台 edge + 中继 + 950PR） | `UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=17.5 ts=2026-12-10T09:49:48+0800` | `verify-public-full-1.json` |
+| 验证后服务未重启 | `/healthz` → `{"ok":true,...,"busy":0,"pending":0,"batches":10,"completion_tokens":278}` | `public-verify-server-tail.log` |
+| 两台 edge 子路由与共存站点 canary | `EDGE_UB950_APPLY verdict=PASS edges=2 action=apply stamp=20261210T094853`；r640-63/64 各 `verdict=PASS blocks=203->203 probes=docs=401,gitlab=200,dsh-alpha-mch=401,api=503 route_probes=api@950/healthz=200,api@950/v1/models=200` | `edge_apply_2.log` |
+| 服务就绪 | `UB950_API_READY 2026-12-10T09:45:43+0800 scheme=https listen=127.0.0.1:9500 ... max_num_seqs=1 max_concurrent=4 ... duty=0.5/300s` | `journalctl -u ub950-api` |
+| 离线自检 | `UB950_API_SELFTEST verdict=PASS cases=11`（工具块/思考段/截断/参数校验/鉴权/占用比闸，不占 NPU，任何机器可跑） | 本仓 `python3 -B ascend/deploy/serving/ub950_openai_server.py --selftest` |
+
+首轮失败（4 路同批 AIVEC、假死、边门误报、端口 6095 被过滤等）与规避过程完整记在 serving README §8，不在此重复。
+
+## 复跑验证（零占位符）
+
+```bash
+# 离线自检（任意机器，<1 s，不占 NPU）
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/ub950_openai_server.py --selftest
+
+# 公网完整验证（3 个排队 + 约 10 个极小模型请求，上限合计 496 token，约 18 s；注意 300 s 内重复跑两次会接近 150 s 占空比）
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/provider_verify.py \
+  --base-url https://api.ai4everyone.top/ascend-950pr/v1 \
+  --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --mode full \
+  --out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/verify-public-full-rerun.json
+
+# 只测闸与匿名探针（不产生正常对话请求；4 个 8-token 并发 + 2 个 429）
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/provider_verify.py \
+  --base-url https://api.ai4everyone.top/ascend-950pr/v1 \
+  --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --mode limits \
+  --out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/verify-public-limits-rerun.json
+
+# 直接 curl（密钥从文件读，不进 argv）
+curl -sS https://api.ai4everyone.top/ascend-950pr/v1/chat/completions \
+  -H "Authorization: Bearer $(cat /home/mch2/.passwd_openrouter_provider_key_950pr)" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"deepseek-v4.1-flash","messages":[{"role":"user","content":"用一句话介绍杭州。"}],"max_tokens":32,"stream":true}'
+```
+
+## 与旧 h3c 线（`/v1`）的关系
+
+| 维度 | 950PR 线（主推，本文档） | K8s RTX PRO 4500 线（旧，SOP-openrouter-token-sales.md） |
+|---|---|---|
+| Base URL | `https://api.ai4everyone.top/ascend-950pr/v1` | `https://api.ai4everyone.top/v1` |
+| 密钥 | `/home/mch2/.passwd_openrouter_provider_key_950pr`（独立一把） | `/home/mch2/.passwd_openrouter_provider_key` |
+| 2026-12-10 09:10–09:49 现读 | 公网验证 14/14 PASS，持续在服务 | 根路径 `/healthz`、`/v1/models` 返回 503（Caddy 无健康上游；h3c 线未在服务，疑为按限电停机，以 SOP 台账为准） |
+| 限电 | 4 路在途（串行执行）+ 输出 ≤1024 + 300 s 占空比 ≤50% | 并发 1 + 输出 ≤512 + 300 s 占空比 ≤20% |
+| 能力 | 流式、工具调用（含流式/多轮）、thinking 模式；**无** JSON 约束解码 | 流式、工具调用、`tool_choice` 强制函数、json_schema strict；未声明并行工具/ json_object/ tool_choice=required|none |
+
+给 OpenRouter 提交时以 950PR 线为主条目；旧 `/v1` 线在其恢复并由 owner 确认前不要作为可用端点提交。两条线共用同一域名与证书，**子路由前缀不同、密钥不同**，互不影响。
+
+## 回滚 / 下线
+
+见 `ascend/deploy/serving/README.md` §9（edge `--rollback` → 停 `frpc-ub950-api` → 停 `ub950-api` → 吊销密钥，逐级可停）。

@@ -1,0 +1,22 @@
+[Unit]
+Description=ub950 OpenAI-compatible serving API (8x Ascend 950PR, UB_MEM EP v2.1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/mch/dev/DeepInfer
+Environment=HOME=/home/mch
+ExecStart=/bin/bash /home/mch/dev/deploy/serving/run-ub950-api.sh /home/mch/dev/deploy/serving/config.json
+Restart=always
+RestartSec=5
+# 模型加载 + 8 rank 图捕获约 1.5–3 分钟，期间 /healthz 不监听，edge 主动健康检查会摘流
+TimeoutStopSec=20
+KillMode=mixed
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
