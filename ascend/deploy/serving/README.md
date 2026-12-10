@@ -11,7 +11,7 @@ OpenAI 兼容 API：常驻 systemd 服务 → 本机自签 TLS → frp 第二隧
 
 | 文件 | 跑在哪 | 作用 |
 |---|---|---|
-| `ub950_openai_server.py` | 950PR `/home/mch/dev/deploy/serving/` | 服务本体：8 rank（1 进程 1 卡，EP8）加载一次模型；rank 0 起 HTTPS 并串行调度请求；`--selftest` 11 组离线用例、`--print-example`、`--check-config` |
+| `ub950_openai_server.py` | 950PR `/home/mch/dev/deploy/serving/` | 服务本体：8 rank（1 进程 1 卡，EP8）加载一次模型；rank 0 起 HTTPS 并串行调度请求；`--selftest` 13 组离线用例、`--print-example`、`--check-config`；提供鉴权只读 Prometheus `GET /metrics` |
 | `dsv41_encoding.py` | 同上 | 对话模板编码（`encode_messages` / `merge_tool_messages`），与 `k8s/h3c-serving/upstream/sglang-encoding-dsv41.py` 同字节；模型自带分词器无 chat template |
 | `run-ub950-api.sh` | 同上 | 启动包装：source `deepinfer-env-ub950.sh` 后 exec 服务；用法 `bash run-ub950-api.sh <config.json>` |
 | `config.example.json` | 950PR `/home/mch/dev/deploy/serving/config.json`（0640） | 运行配置真源；线上只把测试密钥的 sha256 写进 `keys[].sha256`，明文不落盘到 950PR |
@@ -20,6 +20,9 @@ OpenAI 兼容 API：常驻 systemd 服务 → 本机自签 TLS → frp 第二隧
 | `remote_edge_ub950_route_install.py` + `edge_ub950_route_apply.py` | hadoop6 驱动两台 edge（r640-63/64） | 在 `api.ai4everyone.top` 站点块内原地插入 `handle_path /ascend-950pr/*` 子路由：备份 → 缩水闸 → validate → restart → 共存站点 canary + 新路由探针，失败自动还原；`--rollback` 逆操作 |
 | `provider_verify.py` | hadoop6（密钥文件属主侧）或 950PR 本机 | OpenRouter 视角验证器：`--mode limits|smoke|full`；密钥只走 `--key-file`，不进 argv/日志/结果 JSON；全部为极小有界请求 |
 | `api_latency_probe.py` | 密钥文件属主侧 | 有界流式端到端延迟/吞吐探针（默认 3 次 × max_tokens=64）：TTFT、相邻 token 间隔、客户端 decode tok/s；结果 JSON 落 3FS；判定行 `API_LATENCY verdict=PASS|FAIL ...` |
+| `prewarm_deepgemm_jit.py` | 950PR（构建/升级时限） | 有界 DeepJIT 预热缓存根生成/验证：`--plan` 枚举当前服务约束下全部 DeepGEMM API 形状（30,317 调用），`--build` 用 meta tensor + `dry_run` 多进程分片编译进独立根并复制基线/写 `MANIFEST.json`（1,284 条目 / 27.8 MB），`--verify` 以临时可写首根 + 预热根证明 0 编译；不改热路径启发式 |
+| `verify_metrics.py` | 密钥文件属主侧 | `/metrics` 探针：本机/公网 401/200 鉴权、Prometheus 0.0.4 语法、小请求后计数增量、密钥/提示词不泄漏；判定行 `METRICS_VERIFY verdict=PASS|FAIL ...` |
+| `../scripts/npu_power_sampler.py` | 950PR | 只读功率采样（每卡 `npu-smi info -t power -i N` + `/proc/loadavg`，可选 `--health`），输出 `POWER_SAMPLE` 行与 `POWER_SUMMARY` |
 
 ## 2. 线上拓扑（2026-12-10 起）
 
@@ -45,7 +48,8 @@ OpenRouter / 买方
 
 | 键 | 线上值 | 说明 |
 |---|---|---|
-| `ep` / `max_num_seqs` | 8 / 1 | 8 卡 EP8 成组；只捕获 batch=1 的 decode 图（v2.2 生产等价 profile 实测 18.6951 ms/step ≈ 53.49 tok/s/用户；公网流式中位 19.203 ms/token ≈ 52.08 tok/s，见 §6 表 3） |
+| `ep` / `max_num_seqs` | 8 / 1 | 8 卡 EP8 成组；只捕获 batch=1 的 decode 图（生产等价 profile 与公网流式实测见 §6 表 3；多请求批处理仍禁用，见 §7 AIVEC/engram 条目） |
+| `jit_warmup_root` | `/home/mch/dev/jit-warmup-v1` | 预编译缓存根：`deep_gemm/`（DeepJIT 只读回退根，`DG_JIT_CACHE_DIR=/home/mch/.dj:<root>/deep_gemm`，miss 写回 `~/.dj`；unit 用 `ReadOnlyPaths` 挂只读）与 `tilelang/`（`TILELANG_CACHE_DIR` 自包含副本，保留 fail-soft 按需编译）；留空或删除键即回退默认缓存 |
 | `max_num_batched_tokens` / `max_model_len` | 2048 / 32768 | 与五点指标同配置（`out_tokens=16`、`eplb=0`、`gpu_memory_utilization=0.85`） |
 | `max_concurrent` | 4 | 已接纳上限 = 1 路执行 + 3 路排队；第 5 路起 `429 concurrency_cap` |
 | `max_output_tokens` / `default_max_output_tokens` | 1024 / 512 | 缺省 512；超限钳到 1024，再按 `32768 - prompt_tokens` 钳制 |
@@ -67,6 +71,7 @@ v2.2 的单项优化默认全开，可用环境变量逐项回退（无需改配
 
 - `GET /healthz`（匿名）→ 200 即引擎已就绪；端口在模型加载完成前不监听（edge 主动健康检查在重启窗口自动摘流回挂）。
 - `GET /v1/models`（匿名）→ `deepseek-v4.1-flash`（含 `context_length=32768`、`max_output_tokens=1024`、`root=deepseek-ai/DeepSeek-V4.1-Flash-1017`）。
+- `GET /metrics`（**需 Bearer 鉴权**，无/错 key → 401 `invalid_api_key`）→ Prometheus 文本 0.0.4（`Content-Type: text/plain; version=0.0.4; charset=utf-8`、`Cache-Control: no-store`）。只读快照指标：`ub950_ready`、`ub950_uptime_seconds`、`ub950_requests_total`、`ub950_requests_ok_total`、`ub950_errors_total`、`ub950_batches_total`、`ub950_completion_tokens_total`、`ub950_busy_seconds_total`、`ub950_active_requests`、`ub950_pending_requests`、`ub950_executing_requests`、`ub950_duty_cycle_ratio`/`_max_ratio`/`window_seconds`、`ub950_max_concurrent`、`ub950_max_output_tokens`、`ub950_model_info`（公开模型元数据）、`ub950_build_info`；不含提示词、正文、密钥或其哈希、内网地址。抓取端携带 `Authorization: Bearer <key>`（或 OpenRouter 平台如需探测另行受控授权）。
 - `POST /v1/chat/completions`（`Authorization: Bearer <key>`）→ 非流式 JSON / 流式 SSE（真逐 token，`Transfer-Encoding: chunked`）。
   - `model` 正则 `^(?:[A-Za-z0-9_.-]+/)?deepseek-v4\.1-flash(?:-1017)?$`（忽略大小写，允许 OpenRouter 传一级前缀别名），其余 404 `model_not_found`。
   - 采样：`temperature`（0–2，0 为贪心）、`top_p`、`top_k`（扩展）、`seed`、`max_tokens` / `max_completion_tokens`；缺省 `temperature=1.0, top_p=1.0`。
@@ -81,7 +86,7 @@ v2.2 的单项优化默认全开，可用环境变量逐项回退（无需改配
 
 ```bash
 # 0) 本地自检与语法
-python3 -B ascend/deploy/serving/ub950_openai_server.py --selftest          # UB950_API_SELFTEST verdict=PASS cases=11
+python3 -B ascend/deploy/serving/ub950_openai_server.py --selftest          # UB950_API_SELFTEST verdict=PASS cases=13
 
 # 1) 下发到 950PR（ACCESS.txt 在私有证据目录；root@<host> -p 6020）
 ssh -p 6020 root@123.207.203.54 'mkdir -p /home/mch/dev/deploy/serving /home/mch/dev/ub950-api-evidence'
@@ -90,6 +95,15 @@ scp -P 6020 ascend/deploy/serving/{ub950_openai_server.py,dsv41_encoding.py,run-
 ssh -p 6020 root@123.207.203.54 'cd /home/mch/dev/deploy/serving && chmod 755 run-ub950-api.sh && mkdir -p tls && chmod 700 tls && cd tls && \
   openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 -subj "/CN=ub950-api.ai4everyone.internal" \
     -addext "subjectAltName=IP:127.0.0.1,DNS:ub950-api.internal" -keyout api.key -out api.crt && chmod 600 api.key'
+
+# 1b) JIT 预热缓存根（首次/升级引擎或编译器时；950PR 上 source deepinfer-env-ub950.sh 后执行）
+#     build 约 10–70 s（8 进程分片绑卡，需无其它 NPU 作业）；verify 证明枚举形状 0 编译
+python3 -B ascend/deploy/serving/prewarm_deepgemm_jit.py --build \
+  --out-root /home/mch/dev/jit-warmup-v1/deep_gemm --base-cache /home/mch/.dj
+python3 -B ascend/deploy/serving/prewarm_deepgemm_jit.py --verify \
+  --out-root /home/mch/dev/jit-warmup-v1/deep_gemm
+# TileLang 单根：复制一份完整基线缓存（cp -a /home/mch/.tilelang/cache/ <root>/tilelang/）
+# 并把 config.json 的 jit_warmup_root 设为 /home/mch/dev/jit-warmup-v1（留空回滚默认缓存）
 
 # 2) systemd 服务 + 第二 frpc 隧道
 scp -P 6020 ascend/deploy/serving/ub950-api.service ascend/deploy/serving/frpc-ub950-api.service root@123.207.203.54:/etc/systemd/system/
@@ -115,8 +129,10 @@ python3 -B ascend/deploy/serving/api_latency_probe.py \
   --out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/api-latency-n1opt.json
 ```
 
-v2.2 复部署注意：更新远端 `/home/mch/dev/deploy/serving/ub950_openai_server.py` 与 `/etc/systemd/system/ub950-api.service`
-后需 `systemctl daemon-reload`；引擎算子/内核侧回灌步骤见 `../patches/ub-mem-ep/README.md`（含备份与回滚）。
+v2.2/v2.3 复部署注意：更新远端 `/home/mch/dev/deploy/serving/ub950_openai_server.py`、`config.json` 与
+`/etc/systemd/system/ub950-api.service` 后需 `systemctl daemon-reload`；引擎算子/内核/DeepInfer 补丁回灌步骤见
+`../patches/ub-mem-ep/README.md`（含 v2.3 备份与回滚）；`/metrics` 验证见 §4 与 `verify_metrics.py`（本地直连可经
+`ssh -L 19500:127.0.0.1:9500` 隧道跑 `--local-base https://127.0.0.1:19500`，密钥始终只在属主侧读取）。
 
 ## 6. 判定行与证据（v2.1 首装证据 `/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/`；v2.2 回灌与修复证据 `$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/`）
 
@@ -136,6 +152,13 @@ v2.2 复部署注意：更新远端 `/home/mch/dev/deploy/serving/ub950_openai_s
 | 16:01:29 | 公网 limits run2 | `UB950_PROVIDER_VERIFY verdict=PASS mode=limits ... items=8 ok=8 failed=0 model_requests=4 max_tokens_sum=32 dur_s=4.6 ts=2026-12-10T16:01:29+0800`，concurrency 4×200+2×429 | `$EV/verify-limits-n1opt-afterengramfix-run2.json`、`$EV/logs/verify-limits-n1opt-afterengramfix-run2.log` |
 | 16:01:32 | 公网流式延迟/吞吐（3×max_tokens=64，已热形状） | `API_LATENCY verdict=PASS runs=3 ok=3 ttft_median_ms=647.36 decode_ms_tok_median=19.203 decode_tok_s_median=52.08 e2e_tok_s_median=53.09`；样本 TTFT 647.36/972.43/631.97 ms、decode 19.203/12.898/23.55 ms/tok | `$EV/api-latency-n1opt.json`、`$EV/logs/api-latency-n1opt.log` |
 | 16:01:37 | 验证后服务状态 | `ActiveState=active MainPID=1320466 NRestarts=0 busy=0 batches=22 completion_tokens=388`，journal 无 Traceback/507035 | `$EV/logs/api_tail_afterfix.log`、`$EV/logs/api_journal_afterfix.log` |
+| 18:12:26 | **v2.3 ROI 版服务就绪**（JIT 预热根 + 只读回退，18:10:33 start，113 s） | `UB950_API_READY 2026-12-10T18:12:26+0800 scheme=https listen=127.0.0.1:9500 ... max_num_seqs=1`；`MainPID=1531023 NRestarts=0`；启动前后 `~/.dj` 904→904、预热根 1284→1284、TileLang 194(1358)→194(1358)；mountinfo 预热根 `ro`（`ReadOnlyPaths`） | `$EV/logs/boot_roi_v23_after_kprojfix.log` |
+| 18:12:54 | **冷形状 JIT 实测**（6 个新形状，不在原热形状集合） | 首请求 13-token `COLD_SHAPE verdict=PASS prompt_tokens=13 ttft_ms=1418.73`（服务 1147 ms）；`NEW_SHAPE_PROBE verdict=PASS rows=6 max_ttft_s=1.391`：prompt_tokens 37/134/397/844/1674/2057 → 客户端 TTFT 0.241/0.240/0.173/1.260/0.331/1.391 s（服务 ttft 375/366/473/742/1360/1736 ms）；探测前后三处缓存 **0 增长**（904 / 1284 / 194·1358） | `$EV/new_shape_probe_roi.json`、`$EV/logs/new_shape_probe_roi.log`、`logs/t13_probe_after_kprojfix.log`、`logs/new_shape_cache_{pre,post}_run2.log` |
+| 18:14:41 | **`/metrics` 本机+公网验证** | `METRICS_VERIFY verdict=PASS local_anon=401 local_wrong=401 public_anon=401 public_wrong=401 public_ok=200 metrics=18 req_delta=1.0 tokens_delta=2.0 failures=[] ts=2026-12-10T18:14:41+0800`；Prometheus 0.0.4 Content-Type/HELP/TYPE、计数器随 1 次小请求 +1、响应无 key/sha256/prompt sentinel | `$EV/metrics_verify_roi.json`、`$EV/logs/metrics_verify_roi.log` |
+| 18:15:16 / 18:16:11 | **功耗采样**（带内 `npu-smi` 8 卡合计，非墙插） | 空闲 `POWER_SUMMARY phase=idle-service-after-roi samples=10 good=10 node_sum_w median=1849.5`（220.1–249.1 W/卡，load1 2.6）；满载单路流式 `LOAD_DRIVER verdict=PASS requests=8 completion_tokens=1455 wall_s=39.2 failures=0`，busy 18 采样 `node_sum_w median=3622.3 max=3740.6`（+1773 W/+95.9%，load1 2.31，nproc=256），NPU 8/8 OK，300 s 窗执行 <150 s | `$EV/logs/power_idle_after_roi.log`、`logs/power_load_after_roi.log`、`logs/power_load_driver_roi.log`、`logs/npusmi_roi_*.txt` |
+| 18:16:53 / 18:17:12 / 18:18:01 | **公网 v2.3 验收**（limits PASS；full 首轮 FAIL 留证后 run2 PASS；流式延迟两次 PASS） | limits：`UB950_PROVIDER_VERIFY verdict=PASS mode=limits items=8 ok=8 failed=0 dur_s=2.8 ts=18:16:53`（4×200+2×429）；full run1 FAIL 留证（`concurrency_cap codes=[200,200,200,200,200,429]`，公网建连错峰假阴性，服务端日志见 `logs/full-run1-concurrency-timeline.log`）；full run2：`verdict=PASS mode=full items=14 ok=14 failed=0 model_requests=10 max_tokens_sum=496 dur_s=11.8 ts=2026-12-10T18:17:12+0800`（chat_nonstream 934 ms、chat_stream 973 ms/TTFT 613 ms、tool_call 1697/1437 ms、multiturn 1696 ms、reasoning 1786 ms、concurrency 1439 ms）；延迟两次 PASS：run1 `ttft_median_ms=609.46 decode_ms_tok_median=14.672 decode_tok_s_median=68.16 e2e_tok_s_median=71.04`、run2 `ttft_median_ms=711.56 decode_ms_tok_median=22.288 decode_tok_s_median=44.87 e2e_tok_s_median=46.79`（短输出提前 EOS + 公网 SSE 分片合并致样本差异大，非 SLA；稳态以引擎直接计时为准） | `$EV/verify-public-limits-roi.json`、`verify-public-full-roi.json`、`verify-public-full-roi-run1-FAIL.json`、`api-latency-roi{,-run2}.json`、`$EV/logs/provider-verify-*-roi{,-run1-FAIL}.log`、`logs/api-latency-{server-timeline,roi}.log` |
+| 18:10:23 | **生产等价 N=1 profile**（停服 NPU 独占，max_num_seqs=1） | `PROFILE_RESULT verdict=PASS n1_median_ms=18.8345 n1_tok_s=53.09 n1_run2_median_ms=18.8579`（v2.2 18.6951/18.8557 同量级：DP 共识/engram 守护在单图桶短路，0 额外开销；五点短 prompt 口径 19.8218 ms/步） | `$EV/prod_gates_roi/prod_profile_after_roi.{json,log}` |
+| 18:18:25 | **v2.3 验证后服务终态** | `ActiveState=active MainPID=1531023 NRestarts=0`；`/healthz` ready busy=0 pending=0 batches=47 completion_tokens=2231；缓存仍 904/1284/194(1358)；NPU 8/8 OK、无残留进程；公网 `/ascend-950pr/healthz`=200、`/v1/models`=200；journal 0 Traceback/aivec/507035；远端 `--selftest cases=13`、`--check-config PASS` | `$EV/logs/final_service_state_roi.log`、`$EV/logs/api_final_state_roi.log`、`logs/api_journal_roi.log` |
 
 公网定稿的 14 项：`healthz_anon`、`models_anon`、`auth_missing_401`、`auth_wrong_401`、`bad_model_404`、`bad_param_400`、`unknown_path_404`、
 `chat_nonstream`（17 token，TTFT 1347 ms，总 1990 ms）、`chat_stream`（20 token，16 分片，TTFT 717 ms，总 1364 ms）、`tool_call_nonstream`
@@ -145,23 +168,44 @@ v2.2 复部署注意：更新远端 `/home/mch/dev/deploy/serving/ub950_openai_s
 v2.2 复验（2026-12-10 16:01，混-T 修复后，已热形状）：公网 full 14/14（10 请求/上限 496 token，dur 14.8 s），其中
 `chat_nonstream` 1389 ms（12+22 tok）、`chat_stream` 914 ms / TTFT 598 ms / 19 chunks、`tool_call_nonstream` 1519 ms /
 `tool_call_stream` 2002 ms / TTFT 1352 ms（316+55 tok）、`tool_multiturn` 1701 ms（425+64）、`reasoning_thinking` 2246 ms（60+70）、
-`concurrency_cap` 4×200+2×429 1516 ms；公网流式 3 样本 TTFT 中位 **647.36 ms**（631.97–972.43 ms）、decode 中位
-**19.203 ms/token（52.08 tok/s）**（单样本 12.898/23.55 ms 受公网 SSE 分片突发影响：completion_tokens 24/25/24 vs content delta
-16/17/16 个），与引擎逐步直接计时 18.6951–19.5839 ms（53.49–51.06 tok/s）一致；冷形状首次请求额外 17–21 s 编译时延见 §7。
+`concurrency_cap` 4×200+2×429 1516 ms；公网流式 3 样本 TTFT 中位 **647.36 ms**、decode 中位 **19.203 ms/token（52.08 tok/s）**
+（单样本 12.898/23.55 ms 受公网 SSE 分片突发影响；旧 v2.2 冷形状首次请求额外 17–21 s 编译时延已在 v2.3 消除，见 §7）。
+
+v2.3（2026-12-10 18:1x，JIT 预热 + ROI-2 通信优化 + ROI-3 图形状安全 + `/metrics`，细节与首轮失败见 PLAN §4.12）：公网 full
+run2 14/14（10 请求/上限 496 token，dur 11.8 s：chat_nonstream 934 ms、chat_stream 973 ms/TTFT 613 ms、tool_call
+1697/1437 ms、multiturn 1696 ms、reasoning 1786 ms、concurrency 4×200+2×429 1439 ms；run1 首轮 concurrency 5×200+1×429
+为公网建连错峰假阴性，原 JSON 保留）；limits 8/8 PASS；6 个新 prompt 形状（37–2057 token）首 token 客户端 0.17–1.39 s、
+缓存零增长；功耗空闲 1849.5 W / 单路满载（busy 中位）3622.3 W（8 卡合计，带内口径，非墙插）；生产 profile 18.8345 ms/步
+（53.09 tok/s/用户），五点短 prompt 口径 N=1 19.8218 ms（50.45 tok/s/用户）。
 
 ## 7. 已知边界
 
 - **不是模型级等价声明**：同一 PCIe 基线两次运行的教师强制 logprob 对照 mean|Δ|≈0.52、top1 77%，跨形态（ubmem vs pcie）≈1.52、top1 68%，
-  贪心 token 对照因采样归一与 NPU 数值抖动无效；正确性以 M1/M2/M4/M5 独立参考对拍（全 8/8 PASS）、DeepGEMM 官方 m-grouped/hyperconnection
-  测试与真模型 smoke/graph profile 为准（PLAN §4.9/§4.11）。旧口径 N=1「12.99 ms/step ≈ 77 tok/s」是 margin 差分伪影，已纠正为逐步
-  直接计时与 API 流式中位（19.203 ms/token ≈ 52.08 tok/s；公网单样本 SSE 分片突发可偏高/偏低，不作稳态口径）。
-- **单机单组，无高可用**：8 卡一盘棋，任一卡/进程故障整组重启（systemd 自动，约 100 s 不可用）；不构成 SLA。
-- **串行单路（不开批）**：见 §8 第 3 条；`max_num_seqs=4` 的批处理在本机 DeepInfer/UB_MEM 上踩到 AIVEC 内核异常，未定位前不启用。
-- **验证范围**：只验证了短输出（≤64 token）与短/中 prompt（≤425 token）；`max_model_len=32768` 是配置上限，未做长上下文/长输出/压测（冻结令）。
-- **冷形状一次性编译（既有行为，2026-12-10 实测登记）**：DeepInfer/TileLang 按 prompt token 形状 JIT 编译，首次遇到尚未编译过的
-  prompt token 长度时，首 token 会多出一次性编译时延（实测 60/316/425 token 新形状各约 17–21 s）；编译产物落盘缓存后同形状
-  命中即回到 0.4–1.4 s 量级。因此“首 token 约 0.4–1.4 s”只对已预热形状成立，任意新形状首请求并非该量级；把常用形状预热或
-  改为动态形状内核列为后续 ROI 项。
+  贪心 token 对照因采样归一与 NPU 数值抖动无效；正确性以 M1/M2/M4/M5 独立参考对拍（全 8/8 PASS，v2.3 后复跑含 `bad_meta=0`）、DeepGEMM 官方 m-grouped/hyperconnection
+  测试与真模型 smoke/graph profile 为准（PLAN §4.9/§4.11/§4.12）。旧口径 N=1「12.99 ms/step ≈ 77 tok/s」是 margin 差分伪影；稳态口径以引擎
+  逐步直接计时为准（v2.3 五点短 prompt 口径 N=1 19.8218 ms/步 ≈ 50.45 tok/s/用户，生产等价 profile 18.8345 ms/步 ≈ 53.09 tok/s/用户；
+  公网流式探针两次 3×64 token 中位 TTFT 609–712 ms、decode 14.7–22.3 ms/token 样本差异大，受短输出提前结束与公网 SSE 分片合并影响，非 SLA）。
+- **单机单组，无高可用**：8 卡一盘棋，任一卡/进程故障整组重启（systemd 自动，约 100–115 s 不可用）；不构成 SLA。
+- **串行单路（不开批）**：v2.2 的 4 路同批 AIVEC error 334 已在 v2.3 定位并修复/守住（根因链：DP 各 rank 独立调度 →
+  decode 图桶尺寸不一致 → UB EP 静态路径 slot metadata 污染 → `dst=lex//E_r` 未校验 → `hist.scatter_add_` OOB；
+  修复 = UB EP `_bad_meta` 越界掩码 + 引擎 DP 图桶最大共识 + engram 固定 `[world]` 形状守护，门测全 8/8 PASS，
+  见 `../patches/ub-mem-ep/README.md` v2.3 节与 PLAN §4.12）。但售卖服务仍**保留串行单路**：服务调度器按设计
+  `load_config` 强制 `max_num_seqs=1`、一次只把一个请求交给引擎；开批需新增多请求调度与流式多路复用并通过并发
+  full/功耗/占空比复核（剩余门），生产单图桶路径零额外共识/守护开销。
+- **验证范围**：公网能力/闸门验证只用极小有界请求（单请求 ≤64 token，prompt ≤425 token）；v2.3 另做 6 个新 prompt 形状
+  （37–2057 token，max_tokens=4）与单路流式功耗采样（8×≤384 token 上限、实际 1455 token / 39.2 s）；`max_model_len=32768`
+  是配置上限，未做长上下文/长输出/压测（冻结令）。
+- **冷形状 JIT 预热（v2.3 ROI-1，已替代旧「首次新形状 17–21 s 编译」边界）**：旧行为 = DeepGEMM-Ascend 按精确 M 选模板配置，
+  新 prompt 形状触发 bisheng 首次编译 17–21 s（证据：77/166-token 新形状 16.9–20.4 s，编译产物落入 `~/.dj`；TileLang 缓存未变）。
+  现行方案 = 离线 `prewarm_deepgemm_jit.py` 用官方 `dry_run()` + meta tensor 把服务约束下全部 30,317 次 API 调用编译到独立缓存根
+  （1,284 条目 / 27.8 MB；`--verify missing_kernels=0`），配置 `jit_warmup_root` 与 unit `ReadOnlyPaths` 只读挂载；服务 6 个全新形状
+  首 token 客户端 TTFT **0.17–1.39 s**（服务 0.37–1.74 s），探测前后 `~/.dj`/预热 DeepGEMM/预热 TileLang 三处缓存 **0 增长**，
+  启动本身也 0 增长；离线形状证明 `PREWARM_SHAPE_PROOF PASS shapes=[37,134,397,844,1674,2048] old_root_misses=18
+  warmup_root_misses=0`。**边界**：覆盖集合固定为当前服务约束（`max_num_batched_tokens=2048` 分块、`max_model_len=32768`、
+  `max_num_seqs=1`、`INDEX_ATTN_MEMORY_LIMIT=16777216` → sparse metadata chunk=512；T>512 的 schedule>1 模板触发 bisheng 15.0.5
+  ICE 不在覆盖集，生产约束下不可达）；升级 DeepGEMM/改头文件/换 bisheng/CANN、调大 `max_num_batched_tokens` 或开
+  `max_num_seqs>1` 必须重建预热根；TileLang 单根预热副本保留 fail-soft（未覆盖桶按需编译并写预热副本）。构建/验证命令见 §5 与
+  `prewarm_deepgemm_jit.py` 头部注释，证据见 PLAN §4.12 表 N（含首轮 KProject 枚举范围失败与修正）。
 - **Engram prefill host-fetch 混-T 修复**：v2.2 恢复首检暴露 `pcie_engram.py::fetch` 既有缺陷（基线与 v2.2 同签名 aivec 341/507035）。
   根因：纯文本请求注入空 `multi_modal_data` → `Sequence.schedulable=False` 等异步 worker；8 个 DP rank 独立调度 + ANY 投票使
   同一步部分 rank 做 T=9 真实 prefill、其余 rank 陪跑 T=1 空 prompt 占位，而 host fetch 的 metadata all_gather 假定各 rank T 相同
@@ -169,10 +213,18 @@ v2.2 复验（2026-12-10 16:01，混-T 修复后，已热形状）：公网 full
   握手 + `owner=-1` 补齐 + counts 由 meta_all 推导，仅影响 prefill；初版误归因 HCCL 流同步的补丁已废弃删除）；
   混-T 门 `ub_engram_fetch_mixed_t_test.py` 8 rank 全 PASS `maxdiff=0`；回滚备份
   `/home/mch/dev/backup/n1opt-20261210/pcie_engram.py.pre-engramfix`（clean sha a0254a98…）。
-- **Engram decode 图形状一致性（开批前约束）**：`fetch_graph_safe` 按各 rank 自身 decode graph size 做静态 all_gather，DP 下各 rank
-  graph size 必须一致；当前售卖服务固定 `max_num_seqs=1`（全 rank 图尺寸恒 1）。把 `max_num_seqs` 开大（如 4/32）前须先统一
-  跨 rank 的 decode 图形状，并重跑 engram parity 与 full 验证。
-- **算力/功耗**：8 卡同时为一路请求服务（EP8 需全组）；空闲驻留约 1.8–2.0 kW，有流量时更高；限电靠 `max_concurrent`、输出上限、占空比与"先摘流量"。
+- **Engram decode 图形状一致性（v2.3 已加固）**：引擎 `worker.dp_graph_consensus_total_q` 在 `max_num_seqs>1`
+  时按 DP 组取图桶最大共识并 padding，`fetch_graph_safe` 以 `graph_shape_guard` 固定 `[world]` 握手计数
+  `shape_mismatch`；8 rank 异构正控 `ENGRAM_GRAPH_HETERO PASS maxdiff=0`、负控 `FAIL(reproduced) guard_detected`、
+  parity 8 rank PASS（PLAN §4.12）。售卖服务仍 `max_num_seqs=1`（全 rank 图尺寸恒 1、守护与共识不启用）；
+  开批剩余门为服务多请求调度器 + 并发 full 与功耗复核。
+- **只读观测**：`GET /metrics` 需 Bearer 鉴权；指标只含元数据与计数（请求/错误/批次/token/busy 秒/排队与执行 gauge/
+  占空比/公开模型信息），不含提示词、正文、密钥或其哈希、内网地址；Prometheus 0.0.4 文本与 `Cache-Control: no-store`。
+- **算力/功耗**：8 卡同时为一路请求服务（EP8 需全组）；带内 `npu-smi` 8 卡合计（不含 CPU/风扇/主板/墙插）
+  空闲中位 **1849.5 W**（v2.3，10 点；ROI 前基线 1837.05 W；每卡中位 220–249 W），单路流式满载（8 次串行请求 /
+  1455 completion token / 39.2 s，busy 18 点）中位 **3622.3 W**、峰值 **3740.6 W**（每卡中位 438–467 W、峰值 488.6 W，
+  较空闲 +1773 W / +95.9%），观测前后 NPU 8/8 OK；300 s 窗实际执行 <150 s 上限（无 duty 429）。限电靠 `max_concurrent`、
+  输出上限、占空比与"先摘流量"；证据 PLAN §4.12 表 Q。
 - **凭据**：测试密钥一把，OpenRouter 后台填入前未做过第三方可用性验证；轮换 = config.json 换 `keys[]`（可新旧并存）→ `systemctl restart ub950-api`（约 100 s）。
 
 ## 8. 首轮失败与定稿记录（全部留证）
@@ -214,6 +266,22 @@ v2.2 复验（2026-12-10 16:01，混-T 修复后，已热形状）：公网 full
    于 10.042–10.220 s 到达、10.266 s 第 5 路命中上限 429、首请求 11.193 s 完成释放槽位后第 5 条成功请求 11.353 s 才到达
    （公网并发建连晚到 ~1.3 s，疑 edge→frp→TLS 握手抖动）→ 探针“6 路同时打满”假设不成立的假阴性，绝非上限失效；随后
    full 与 limits run2 的 concurrency 项均 4×200+2×429 PASS，FAIL JSON 原样保留（`$EV/verify-limits-n1opt-afterengramfix-run1.json`）。
+9. **v2.3 遗留 ROI 轮首轮失败（全部留证 `$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/`，汇总见 PLAN §4.12）**：
+   (a) 预热根构建 run1–4 依次失败于无 NPU context、多线程 pybind 调用 double free、sparse_meta T>512 触发 bisheng 15.0.5 ICE
+   （登记边界）、NameError；改多进程单线程分片后 PASS。
+   (b) 离线形状证明 run1 FAIL：探针把 T=2600 当单步、未建模 `max_num_batched_tokens=2048` 分块（预热根在 M=2600 处 miss 3），
+   修正探针按块枚举后 run2 PASS；**服务冷形状探测 run1 FAIL（缓存 +1）**：首版预热 sweep 按捕获摘要误把 KProject (128,512)
+   当成 M=floor(T/2)≤1024，1674-token prompt 的 C1 层实际 M=1674 触发 1 次新编译（`~/.dj` 904→905，TTFT 仍 <10 s 但违反
+   零增长门）→ 查捕获确认真实调用同时含 M=T 与 M=floor(T/2)，sweep 扩为 1..2048（29,293→30,317 调用）增量 build 命中同 hash
+   kernel、`--verify missing_kernels=0`，清回 904 并重启后重测 6 形状缓存 0 增长；失败轮 JSON/log/新 kernel 副本均留证。
+   (c) ROI-2 五点首轮（O2 固定最大几何填充）N=1 decode 退化到 22.166 ms（pcie 35.782 ms），回退改采 O1 DP 图桶共识 + 固定
+   形状守护；engram 异构正控首轮缺 `MASTER_PORT` 失败、负控首轮以静默数值损坏暴露（均转成正式负控门，见 patches README v2.3）。
+   (d) `/metrics` 探针 run1 `ssh -L` 被远端 sshd `AllowTcpForwarding no` 拒绝；run2 本地 stdio SSH 桥未对远端命令加 shell
+   引用导致 TLS 握手超时；run3 修复后 `METRICS_VERIFY PASS`（首选若无转发限制仍可直接 `ssh -L`）。
+   (e) 公网 full run1 `concurrency_cap 5×200+1×429`（与 v2.2 limits run1 同型的公网建连错峰假阴性，服务端日志 9-token 请求逐个
+   到达，FAIL JSON 保留），run2 14/14 PASS；公网流式延迟两次 PASS 但短输出提前 EOS + SSE 分片合并导致样本差异大（14.7–22.3
+   ms/token），只作量级参考，稳态以引擎逐步 profile 18.83 ms/步为准。
+   (f) 功耗采样首轮（ROI 前）8 卡 `npu-smi` 全部 CalledProcessError，复跑成功；v2.3 空闲与满载两轮均 PASS。
 
 ## 9. 回滚 / 下线（逆序，每步可独立停下并回读）
 
@@ -223,3 +291,7 @@ v2.2 复验（2026-12-10 16:01，混-T 修复后，已热形状）：公网 full
 2. **摘中继**：`ssh -p 6020 root@123.207.203.54 'systemctl disable --now frpc-ub950-api.service'` → 6028 不再可达（原 `frpc.service`/6020 不受影响）。
 3. **停服务释放 8 卡**：`ssh -p 6020 root@123.207.203.54 'systemctl disable --now ub950-api.service'` → 约 1 s 内 rank 全退（SIGTERM 处理为直接 SIGKILL 子进程后 `os._exit`）。
 4. **吊销密钥**：从 `config.json` 删对应 `keys[]` 条目并 `systemctl restart ub950-api`（约 100 s；期间不可用，无旧 key 并存需求时可直接做）。
+5. **回滚 v2.3 JIT 预热根 / 引擎补丁**：把 `config.json` 的 `jit_warmup_root` 置空（或删键）、移除 unit 的
+   `ReadOnlyPaths=-/home/mch/dev/jit-warmup-v1/deep_gemm` 后 `systemctl daemon-reload && systemctl restart ub950-api`
+   → 回到默认 `~/.dj` / `~/.tilelang` 缓存（新 prompt 形状重新付一次性 DeepGEMM 编译）；引擎/算子/服务文件单项回滚
+   见 `../patches/ub-mem-ep/README.md` v2.3 节（备份 `/home/mch/dev/backup/roi-20261210/`）。

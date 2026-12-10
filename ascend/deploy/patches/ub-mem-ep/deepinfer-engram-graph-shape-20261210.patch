@@ -1,0 +1,140 @@
+diff -ruN a/deepinfer/model_executor/models/v4_modules/engram.py b/deepinfer/model_executor/models/v4_modules/engram.py
+--- a/deepinfer/model_executor/models/v4_modules/engram.py	2026-12-10 17:20:43.000000000 +0800
++++ b/deepinfer/model_executor/models/v4_modules/engram.py	2026-12-10 17:43:34.000000000 +0800
+@@ -92,6 +92,8 @@
+ 
+         self.num_entries_per_token = len(source_embedding.head_vocab_sizes)
+         self.max_num_tokens = cfg.max_num_decoding_tokens if cfg.engine_type == EngineType.COMPLETION else cfg.max_num_prefilling_tokens
++        # Detect DP decode graph-size divergence when batching is enabled (>1 graph bucket).
++        self.graph_shape_guard = int(cfg.max_num_seqs) > 1
+ 
+     def gather_sf(self) -> torch.Tensor:
+         assert self.sf is not None
+@@ -186,6 +188,7 @@
+             num_entries_per_token=reference_embedding.num_entries_per_token,
+             dtype=torch.float8_e4m3fn if reference_embedding.fp8_embed else torch.bfloat16,
+             num_sf_packs=num_sf_packs,
++            graph_shape_guard=reference_embedding.graph_shape_guard,
+         )
+ 
+     @classmethod
+diff -ruN a/deepinfer/model_executor/parallel_utils/userbuffer.py b/deepinfer/model_executor/parallel_utils/userbuffer.py
+--- a/deepinfer/model_executor/parallel_utils/userbuffer.py	2026-12-10 17:20:43.000000000 +0800
++++ b/deepinfer/model_executor/parallel_utils/userbuffer.py	2026-12-10 17:43:34.000000000 +0800
+@@ -210,6 +210,7 @@
+         num_entries_per_token: int,
+         dtype: torch.dtype,
+         num_sf_packs: int = 0,
++        graph_shape_guard: bool = False,
+     ) -> EngramBuffer:
+         assert self.engram is None, "allocate_engram can only be called once"
+         if envs.DEEPINFER_PCIE_ENGRAM:
+@@ -248,6 +249,10 @@
+             restrict_rd_atomic=restrict_rd_atomic,
+         )
+         self.engram = engram_buffer_cls(**engram_kwargs)
++        set_config_kwargs = {}
++        if envs.DEEPINFER_PCIE_ENGRAM:
++            # Fixed-shape DP graph-size guard (device counter; enabled when max_num_seqs>1).
++            set_config_kwargs["graph_shape_guard"] = bool(graph_shape_guard)
+         self.engram.set_config(
+             num_entries_per_layer,
+             hidden_size,
+@@ -255,6 +260,7 @@
+             num_entries_per_token,
+             dtype,
+             num_sf_packs,
++            **set_config_kwargs,
+         )
+         logger.info(
+             f"Created {engram_buffer_cls.__name__} {_gib(num_gpu_bytes)} GPU EngramBuffer with {_gib(num_rdma_storage_size)} "
+diff -ruN a/deepinfer/pcie_engram.py b/deepinfer/pcie_engram.py
+--- a/deepinfer/pcie_engram.py	2026-12-10 17:20:43.000000000 +0800
++++ b/deepinfer/pcie_engram.py	2026-12-10 17:43:34.000000000 +0800
+@@ -23,8 +23,10 @@
+ with no scheduled request runs the engine's empty prompt placeholder, T=1), so
+ `fetch` first agrees on the group-max token count and pads every rank's metadata
+ block to that geometry before any data-shaped collective. `fetch_graph_safe`
+-keeps per-shape static exchanges for graph capture and therefore relies on the
+-decode graph size being uniform across the engram group (e.g. max_num_seqs=1).
++keeps per-token-count static exchanges for graph capture; the engine's DP graph-size
++consensus (`worker.py::dp_graph_consensus_total_q`) guarantees every DP rank selects
++the same decode graph bucket, and `graph_shape_guard` adds a fixed-shape [world]
++token-count handshake counter to detect any violation without host sync.
+ 
+ Graph-safe mode (decode NPU graph capture): `fetch_graph_safe` is a device-only
+ implementation that never synchronizes with the host (.cpu()/.item()/nonzero/
+@@ -129,6 +131,8 @@
+         self._src_idx_dev: Optional[torch.Tensor] = None
+         self._overflow_count: Optional[torch.Tensor] = None
+         self._invalid_index_count: Optional[torch.Tensor] = None
++        self._shape_mismatch_count: Optional[torch.Tensor] = None
++        self._graph_shape_guard = False
+         self._graph_safe_calls = 0
+ 
+         # Reserve the receive/SF scratch region so an undersized device fails at
+@@ -188,8 +192,16 @@
+         num_entries_per_token: int,
+         dtype: torch.dtype = torch.bfloat16,
+         num_sf_packs: int = 0,
++        graph_shape_guard: bool = False,
+     ) -> None:
+-        """Configure local storage shards and the maximum fetch geometry."""
++        """Configure local storage shards and the maximum fetch geometry.
++
++        `graph_shape_guard` enables a fixed-shape [world] token-count handshake inside
++        `fetch_graph_safe` that counts DP graph-size mismatches (device counter, no host
++        sync). The engine's DP graph-size consensus keeps token-shaped collectives uniform;
++        the guard is enabled when max_num_seqs>1 so the production single-bucket path has
++        zero overhead.
++        """
+         assert not self._destroyed
+         assert dtype in _STORAGE_DTYPES, dtype
+         entries = [int(n) for n in num_entries_per_layer]
+@@ -221,6 +233,8 @@
+         self._src_idx_dev = torch.arange(self.num_ranks, dtype=torch.int64, device=self._device)
+         self._overflow_count = torch.zeros((1,), dtype=torch.int64, device=self._device)
+         self._invalid_index_count = torch.zeros((1,), dtype=torch.int64, device=self._device)
++        self._shape_mismatch_count = torch.zeros((1,), dtype=torch.int64, device=self._device)
++        self._graph_shape_guard = bool(graph_shape_guard)
+         self._graph_safe_calls = 0
+         self._graph_plan_cache.clear()
+ 
+@@ -528,7 +542,11 @@
+         Numerically identical to ``fetch`` (the host oracle): the same table rows are
+         written to the same slots, only the index resolution and the exchange shape
+         decision happen on the accelerator. No host synchronization and no dynamic
+-        shape is used anywhere on this path.
++        shape is used anywhere on this path. The collective shapes follow the decode
++        graph token count; the engine's DP graph-size consensus
++        (`worker.py::dp_graph_consensus_total_q`) keeps that count identical across DP
++        ranks. With ``graph_shape_guard`` enabled, a fixed [world] scalar handshake
++        records any cross-rank mismatch in ``graph_safe_counters()["shape_mismatch"]``.
+         """
+         assert not self._destroyed, "fetch_graph_safe() after destroy()"
+         assert self._entries_per_layer is not None, "call set_config before fetch"
+@@ -555,6 +573,16 @@
+         total_words = weight_words + sf_words
+         debug = os.environ.get("DEEPINFER_PCIE_ENGRAM_DEBUG") == "1"
+ 
++        # Optional fixed-shape [world] handshake: detects DP rank graph-size divergence
++        # (device counter only, no host sync). Engine consensus keeps shapes equal so the
++        # token-shaped collectives below stay legal.
++        if self._graph_shape_guard:
++            assert self._shape_mismatch_count is not None
++            t_local = torch.full((1,), num_tokens, dtype=torch.int64, device=dev)
++            t_all = torch.empty((world,), dtype=torch.int64, device=dev)
++            dist.all_gather_into_tensor(t_all, t_local, group=self.group)
++            self._shape_mismatch_count.add_((t_all != t_all[0]).any().to(torch.int64))
++
+         plan = self._graph_plan(num_layers, num_tokens, num_entries)
+         total = int(plan["total"])
+         capacity = self._serve_capacity(total, world)
+@@ -697,6 +725,7 @@
+         return {
+             "serve_overflow": _read(self._overflow_count),
+             "invalid_index": _read(self._invalid_index_count),
++            "shape_mismatch": _read(self._shape_mismatch_count),
+             "graph_safe_calls": int(self._graph_safe_calls),
+         }
+ 

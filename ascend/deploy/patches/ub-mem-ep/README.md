@@ -81,28 +81,57 @@
   `v4_modules/hc.py` NPU T=1（`default_n_splits()==1`）走单个 SimdVF 融合核 `mhc_reduce_split_sinkhorn_t1`
   （reduce_rmsnorm + split_mixes + sinkhorn 三合一，`DEEPINFER_N1_FUSE_MHC=0` 回退原算子链）；
   新增 `layers/tilelang_ops/asc/mhc_fuse_t1.py`（2.60 µs/调用，探针 d_comb=5.96e-8；仅适配本模型 mhc_mult=4/hc_dim=24）。
+- **`deepep-ub-copy-roi-20261210.patch`**（v2.3 ROI-2，应用在 v2.2 生产 fork 之上；2 个文件）：
+  1. `deep_ep/include/deep_ep/impls/comm/ub_copy.hpp`：MTE 段拷贝内核保持 2×32 KiB UB 暂存，改为**按段轮转交错**
+     发块（原实现把每段顺序发完才换段，只在单条目的上打满；交错后同时驱动各板内目标）。M0I 微基准：R=12288 行
+     2.1752 ms / 60.7 GB/s → **1.0503 ms / 125.8 GB/s（2.07×，字节级 exact=True）**，R=1024 87.5→117.8 GB/s，
+     R=4096 62.1→124.1 GB/s；试验 2×64 KiB 版无额外收益（125.7 GB/s），保持原占用。
+  2. `deep_ep/buffers/ub_ep.py`：① 动态 prefill dispatch 的板内接收拉回由 4 段 `ub_ep_d2d_copy_async` 循环合并为 1 次
+     （源区间连续）；② 动态 combine 回程拉回同样由 4 段循环合并为 1 次（区域 B 处理块连续 `[0,R)`）；不改容量/累加口径。
+- **`deepinfer-engram-graph-shape-20261210.patch`**（v2.3 ROI-3，应用在 mixed-T 补丁后的基线之上；3 个文件）：
+  - `pcie_engram.py::fetch_graph_safe`：`set_config(graph_shape_guard=...)` 新增固定形状 `[world]` token 数握手
+    （int32 all_gather + 比较计数落设备端 `_shape_mismatch_count`，无 host 同步），`graph_safe_counters()` 暴露
+    `shape_mismatch`；`engram.py` 以 `graph_shape_guard = max_num_seqs > 1` 推导并经 `userbuffer.py::allocate_engram`
+    透传，保证生产 `max_num_seqs=1` 零额外开销。正控测试 `ub_engram_graph_hetero_test.py --mode positive`
+    （共识最大 T + -1 补齐 + NPUGraph 捕获/重放、各 rank 本地真实 token 不同）：8/8 PASS `maxdiff=0`、`shape_mismatch=0`；
+    负控 `--mode negative`（跳过共识、各 rank 各自捕获异构 T 图）：8/8 触发 `shape_mismatch_detected=2/case`，
+    `ENGRAM_GRAPH_HETERO_NEG verdict=FAIL(reproduced)`（首轮负控为静默数值损坏 `maxdiff≈13094`，留证）。
+- **`deepinfer-dp-graph-consensus-20261210.patch`**（v2.3 ROI-3，2 个文件）：
+  - `worker.py` 新增 `dp_graph_consensus_total_q`：仅当捕获了多张 decode 图（`batch_sizes>1`，即
+    `max_num_seqs>1`）时，在每个 decode 步之前对 DP 组做 max 共识（gloo/HCCL all_reduce），返回共识 `total_q`；
+    `model_runner.py::prepare_input` 以 `graph_min_total_q` padding 到共识图桶并广播 driver `graph_size` 给 CP follower，
+    保证图捕获的 engram/EP 集合通信形状跨 DP rank 一致。生产 `max_num_seqs=1`（单图桶）完全短路，零开销。
+    离线 8 rank gloo 测试 `deepinfer_dp_graph_consensus_test.py`：
+    `DEEPINFER_DP_CONSENSUS_TEST verdict=PASS ranks=8/8 cases=4`（含 placeholder local_q=1 映射同桶）。
+  - `ub_ep.py`（同文件另含 ROI-3 防御修复）：新增设备端 `_bad_meta` 计数与越界掩码——静态 T=1 fast 分发先校验
+    `dst_raw=lex//E_r ∈ [0,S)` 再进 `hist.scatter_add_`（越界行落入 padding 桶并计数），静态 T>1 校验 `lex<E_half`，
+    动态路径校验 `lex ∈ [0,E_half)`，动态/孪生 combine 对 `out_slot` 加 `[0,T)`/`[0,n)` 掩码；
+    `check_capacity_overflow()` 返回/断言 `bad_meta`，`reset` 一并清零。
 - **`deepinfer-v138-ubep-integration.patch`**（旧检出 v13.8 的 3 处小改）：`environ.py` 增 `DEEPINFER_UB_EP`；
   `userbuffer.py::allocate_ep` 增 `DEEPINFER_UB_EP` 分支（`from deep_ep import UBMemEPBuffer`）；
   `v4_modules/mlp.py` 把 `DEEPINFER_UB_EP` 与 PCIe 回退同列（dispatch 传 bf16 激活）。
 - `run-ub950.sh`（`smoke|metrics|greedy|parity`；`UB950_PROFILE=ubmem` 默认 `DEEPINFER_ENFORCE_EAGER=0` 走图捕获，
   `UB950_UBMEM_EAGER=1` 可回退 eager）、`ub_logprob_parity.py` + `ub950_parity_compare.py`（教师强制逐步 logprob 对照）、
   `ub950_greedy_check.py`、全部探针 `ub_m0*.py`/`ub_m1*`/`ub_m2*`/`ub_m3*`/`ub_bench_v2.py`、
-  `ub_engram_fetch_mixed_t_test.py`（8 rank 混-T engram fetch 正确性门）。
+  `ub_engram_fetch_mixed_t_test.py`（8 rank 混-T engram fetch 正确性门）、`ub_engram_graph_hetero_test.py`
+  与 `deepinfer_dp_graph_consensus_test.py`（v2.3 DP 图形状一致性正/负控与共识单元测试）。
 
 ## 部署布局（root@ub950）
 
 | 远端路径 | 内容 |
 |---|---|
 | `/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950/` | v1.1 fork 工作树（v2.2 已含 n1opt 增量；`python3 setup.py build_ext --inplace` 产出 `deep_ep/_C*.so`；`PYTHONPATH` 前置即覆盖环境里旧 `deep_ep`，不覆盖即可回滚） |
-| `/home/mch/dev/DeepInfer/` | 旧检出 v13.8（已打 `deepinfer-v138-ubep-integration.patch` + `deepinfer-n1opt-20261210.patch` + `deepinfer-engram-fetch-mixedt-20261210.patch`；原文件备份 `*.pre-ubep`/`*.pre-n1opt-*`/`pcie_engram.py.pre-engramfix`/`pre-mixedtfix`） |
+| `/home/mch/dev/DeepInfer/` | 旧检出 v13.8（已打 `deepinfer-v138-ubep-integration.patch` + `deepinfer-n1opt-20261210.patch` + `deepinfer-engram-fetch-mixedt-20261210.patch` + v2.3 的 `deepinfer-engram-graph-shape-20261210.patch` + `deepinfer-dp-graph-consensus-20261210.patch`；原文件备份 `*.pre-ubep`/`*.pre-n1opt-*`/`pcie_engram.py.pre-engramfix`/`pre-mixedtfix` 与 `/home/mch/dev/backup/roi-20261210/`） |
 | `/home/mch/dev/DeepGEMM-Ascend-n1opt/`（实验）与 `/home/mch/dev/deepinfer-env/lib/python3.12/site-packages/deep_gemm/`（生产实际导入） | `deepgemm-n1opt-20261210.patch`：`csrc/jit/jit.hpp`、`csrc/jit_kernels/heuristics.hpp`、`deep_gemm/tilelang_ops/hc_prenorm.py`、重建后的 `_C*.so`（DeepGEMM 生产走 site-packages，回灌后需 `cmp` 校验与 fork 一致） |
 | `/home/mch/dev/deploy/scripts/run-ub950.sh` | 一键启动器，`UB950_PROFILE=pcie|ubmem` 切换回退/自研 UB 形态 |
 
 重建步骤：`git clone https://github.com/deepseek-ai/DeepEP-Ascend.git && git checkout f5ea3045` → `git submodule update --init third-party/deep_jit`
 （本机经 hadoop6 `socks5h://127.0.0.1:1081` US 新节点）→ `git apply deepep-v11-ub950-fork.patch` →
-`git apply deepep-v11-ub950-fork-n1opt-20261210.patch` → `source /home/mch/dev/deepinfer-env-ub950.sh && bash develop.sh`（或
+`git apply deepep-v11-ub950-fork-n1opt-20261210.patch` → `git apply deepep-ub-copy-roi-20261210.patch` →
+`source /home/mch/dev/deepinfer-env-ub950.sh && bash develop.sh`（或
 `python3 setup.py build_ext --inplace`）→ 旧检出套 `deepinfer-v138-ubep-integration.patch` + `deepinfer-n1opt-20261210.patch` +
-`deepinfer-engram-fetch-mixedt-20261210.patch` →
+`deepinfer-engram-fetch-mixedt-20261210.patch` + `deepinfer-engram-graph-shape-20261210.patch` +
+`deepinfer-dp-graph-consensus-20261210.patch` →
 DeepGEMM 套 `deepgemm-n1opt-20261210.patch` 并 `bash develop.sh`，把 `_C*.so`/`include/**`/`csrc/jit/{jit.hpp}`/
 `csrc/jit_kernels/heuristics.hpp`/`tilelang_ops/hc_prenorm.py` 同步进 site-packages `deep_gemm`（或直接在 site-packages 环境装该 fork；
 注意 vendor 头与 site-packages 存在 `asc_assert.h` 差异，需保持一致）→ 用本目录 `run-ub950.sh`、
@@ -193,6 +222,101 @@ round-trip 验证：FIXED 包解包 → `git apply --check deepinfer-n1opt-20261
 生产恢复修复 `pcie_engram.py` 单项回滚用 `pcie_engram.py.pre-engramfix`（clean sha `a0254a98…`；`pre-mixedtfix` 为失败同步版，
 只作留证）。四个 n1opt/恢复补丁对真基线 dry-run 全部 PASS。
 
+## v2.3 遗留 ROI 收口：ROI-2 通信优化 + ROI-3 图形状安全（2026-12-10 晚；详见 PLAN §4.12）
+
+### ROI-2：UB_MEM MTE 段拷贝交错 + 动态拉回合并
+
+- 改动见上文 `deepep-ub-copy-roi-20261210.patch`；不改容量/累加/数值口径，旧 kernel 由 DeepJIT source hash 自动失效重建。
+- M0I 微基准（`ub_m0i_copy.py` 8 rank，行宽 hidden=5120 bf16 → 10752 B/行，post-优化记录为生产 fork 实测
+  `$EV/logs/m0i_prod_after_roi.log`；基线 `$EV/logs/m0i_exp_baseline.log`；2×64 KiB 试验 `$EV/logs/m0i_exp_v2_64k.log`）：
+
+表 N3：MTE 段拷贝微基准（per-rank，8 卡板内对称缓冲，exact=True）
+
+| R 行数 | v2.2 基线 ms / GB/s | v2.3 ms / GB/s | 提速 |
+|---|---|---|---|
+| 64 | 0.0100 ms / 68.5 | 0.0102 ms / 67.2 | 噪声内 |
+| 1024 | 0.1259 ms / 87.5 | 0.0934 ms / 117.8 | 1.35× |
+| 4096 | 0.7087 ms / 62.1 | 0.3549 ms / 124.1 | 2.00× |
+| 12288 | 2.1752 ms / 60.7 | **1.0503 ms / 125.8** | **2.07×** |
+
+- 正确性门（生产 fork 回灌后，`$EV/prod_gates_roi/ub_correctness_after_roi.log`）：`UB_M1 PASS` worst 0.00825、
+  `UB_M2 T=4/T=2 PASS`（eager+graph，worst_err 0.04614/0.02477，`bad_meta=0`）、`UB_M4 PASS`、
+  `UB_M5 align64/256 PASS` worst_err 0.01758 overflow 0/0。
+- **五点同表同口径重测（v2.3 最终表；直接逐步计时 ZOS=1、max_num_seqs=32、batch 2048、len 32768、out 16、
+  repeats 3、eplb 0；nproc=256，loadavg ubmem 起 `3.74/8.02/7.94` 止 `5.74/8.31/8.21`，pcie 起 `5.74/8.31/8.21`
+  止 `6.54/8.86/8.55`，NPU util 未采）**：`METRICS_RESULT verdict=PASS mode=graph_ubmem_direct_zos1 rows=5` /
+  `mode=graph_pcie_direct_zos1 rows=5`；JSON
+  `$EV/roi_20261210_5pt_final/metrics_{ubmem,pcie}_5pt.json`（sha256 前缀 `69faf2ae12decf94` / `c4bc1ae4713f2490`）。
+
+表 N4：整节点五点（v2.3；ubmem = 图捕获 + 新 UB_MEM 通信 + O1 DP 图桶共识，pcie = 同节点回退同口径）
+
+| N | Prefill ubmem tok/s | Prefill pcie tok/s | ubmem/pcie prefill | decode ubmem ms | decode pcie ms | 整节点 Decode tok/s | 单路用户 tok/s | decode 相对 pcie |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 1140.4 | 1664.2 | −31.5% | 19.8218 | 33.5942 | 50.5 | 50.5 | 快 41.0% |
+| 4 | 3530.2 | 2239.1 | **+57.7%** | 46.3002 | 47.5276 | 86.4 | 21.6 | 快 2.6% |
+| 8 | 2154.9 | 1966.2 | **+9.6%** | 56.1864 | 58.2898 | 142.4 | 17.8 | 快 3.6% |
+| 16 | 1754.6 | 1801.9 | −2.6% | 68.5324 | 69.1995 | 233.5 | 14.6 | 快 1.0% |
+| 32 | 1511.9 | 1629.4 | −7.2% | 88.3489 | 85.9946 | 362.2 | 11.3 | 慢 2.7% |
+
+- 相对 v2.2 表 L（同 max_num_seqs=32 口径）：Prefill N=4/8/16/32 提升 **+23.8% / +14.9% / +11.4% / +9.6%**，
+  N=1 为 −6.4%（1140.4 vs 1218.1）；decode N=1/4/8/16/32 增量 +0.24 / +1.11 / +0.94 / +1.60 / +0.70 ms
+  （pcie 同轮 N=1 也 +0.28 ms、N=32 −0.27 ms）。该基准下 `max_num_seqs=32` 会启用 O1 DP 图桶共识与 engram
+  `graph_shape_guard`，生产 `max_num_seqs=1` 两者短路（生产等价 profile 实测见 serving README 表 3）；剩余 ms 级
+  差异归因**疑似**是共识/守护在批图口径的运行开销与设备热状态噪声（未单独消融定罪）。
+- **边界（未达标项如实登记）**：ROI-2 目标中 N=32 decode「转正」未达成（v2.2 慢 1.6% → v2.3 慢 2.7%）；
+  M0I 已证明大幅段拷贝带宽不再是小形状瓶颈（静态 decode T=32 每次板内段拷贝行数约百行量级，单项远小于 1 ms），
+  剩余差距在静态路径小算子/元数据发布/固定桶无效行处理（PLAN §5 下一批候选），本轮不改容量口径故不硬赌。
+- **首轮失败留证**：O2「固定最大几何填充」方案在五点下使 N=1 decode +2.6 ms（ubmem 22.166 ms、pcie 35.782 ms，
+  归档 `$EV/roi_20261210_5pt_run1_engramfixedmax_regressed/`）→ 回退，改采 O1「引擎 DP 图桶共识 + 固定形状守护」。
+
+### ROI-3：AIVEC 334 根因链与修复、`fetch_graph_safe` 跨 rank 图尺寸安全
+
+- **AIVEC 334 实锤复现**（单卡微测 `$EV/roi_tools/aivec_scatter_{stress,far_oob}.py`，日志
+  `$EV/logs/aivec_scatter_probe.log`、`aivec_scatter_far_oob.log`）：NPU `hist.scatter_add_`（int64/int64）lowering 到
+  `ScatterElementsV2_6aede0514f1e17ea8dca3dd41e1a0fb4_high_performance_1001109`。合法形状（hist[5]、index[48]，即 UB EP
+  静态 `_dispatch_static` T=4 几何：S=4 → hist[S+1]、2·T·K=48）eager 200 轮 + NPUGraph 重放 1000 轮 PASS；index=19
+  （越界到 hist[5] 旁）静默写坏相邻张量（hist sum=47）；index=10^7 → aivec error **334** / PTA 507035，符号
+  `_ZN15ScatterElements15SimtComputeDim1IlljjLj1ELj512EEEvPU3AS1T0_PU3AS1T_S6_PU3AS1T2_S9_T1__simt_entry+0xd8`，与
+  2026-12-10 09:34 历史 plog `plog-892020_20261210093416958.log` 同 kernel hash/同符号；历史 plog DFX args
+  `idx_len=0x30(48)`、`hist_len=0x5` 与该几何吻合（`$EV/logs/aivec334_plog_detail.log`）。
+- **根因链（旧服务 max_num_seqs=4）**：DP 各 rank 独立调度/占位 → decode graph 尺寸跨 rank 不一致 → engram
+  `fetch_graph_safe` 静态交换与 UB EP 静态路径 slot metadata 形状错配被污染 → `dst = lex // E_r` 越界未校验 →
+  `hist.scatter_add_` OOB。（前一轮 v2.2 已修 prefill host-fetch 混-T；本轮补 decode 图层与 EP 层的双保险。）
+- **修复（纵深防御）**：① `ub_ep.py` 设备端 `_bad_meta` 计数 + 静态/动态/combine 越界掩码（越界行丢 padding 桶，
+  `check_capacity_overflow` 可断言，图内零 host sync）；② 引擎 `worker.dp_graph_consensus_total_q` 图桶最大共识 +
+  `graph_min_total_q` padding + driver 广播图尺寸（仅 `max_num_seqs>1` 启用）；③ `fetch_graph_safe` 固定 `[world]`
+  token 数握手计数 `shape_mismatch`（`graph_shape_guard=max_num_seqs>1`）。
+- **判定行**：
+  - `UB_M1/M2/M4/M5` 生产 fork 8/8 PASS（见上）；`ub_correctness_after_roi.log` 中 `bad_meta=0`。
+  - `DEEPINFER_DP_CONSENSUS_TEST verdict=PASS ranks=8/8 cases=4`（`$EV/logs/dp_graph_consensus_test.log`）。
+  - `ENGRAM_GRAPH_HETERO verdict=PASS ranks=8 mode=positive cases=2 maxdiff=0`；负控
+    `ENGRAM_GRAPH_HETERO_NEG verdict=FAIL(reproduced) ranks=8 mode=negative mode_reason=guard_detected`（每 case
+    `shape_mismatch_detected=2`；首轮负控以静默数值损坏 `maxdiff≈13094` 形式暴露，日志
+    `$EV/logs/engram_hetero_negative_run1.log`）；正控首轮脚本缺 `MASTER_PORT` 环境失败留证 `dbg_engram_hetero.log`。
+  - `ENGRAM_MIXED_T verdict=PASS ranks=8 cases=6 calls=9 maxdiff=0`、
+    `ENGRAM_PARITY verdict=PASS ranks=8 failures=0 maxdiff=0`（`$EV/logs/engram_final_tests.log`）。
+  - 同引擎五点 `max_num_seqs=32` 跑完 N=1..32（含 N=4..32 批图桶）零 AIVEC 异常（表 N4）。
+- **开批判定**：仍**保留售卖服务串行单路**（`max_num_seqs=1`）。内核 OOB 根因已定位并修复/守住、引擎批图路径
+  在同引擎基准与 8 卡门中通过，但服务调度器当前按设计只把 1 个请求交给引擎（`load_config` 强制 `max_num_seqs=1`，
+  pending 队列逐个出队），开批需要新增多请求调度/流式多路复用代码，并重跑并发 full + 功耗/占空比预算评估；
+  在此之前生产单图桶路径零额外开销。
+
+### v2.3 备份、补丁 round-trip 与回滚
+
+- 备份根 `/home/mch/dev/backup/roi-20261210/`：`deepinfer_pre_graphshape/{pcie_engram.py 58524c99…, engram.py
+  1b648555…, userbuffer.py 296742c1…}`、`deepinfer_pre_dpcons/{worker.py ad32e595…, model_runner.py d08cc03e…}`、
+  `ub_fork_pre_opt/{ub_copy.hpp 959289bc…, ub_ep.py 5396155f…}`、`serving_pre_roi/{ub950_openai_server.py
+  20379837…, ub950-api.service 335bbaa1…, config.json 6304d14d…}`、`site-packages_deep_gemm_pre_roi.tar.gz
+  2e2fabb0…`、`ub950_fork_pre_roi.tar.gz b01147f6…`，以及 ROI 前 n1opt 产物副本（`mlp.py`/`hc.py`/`pcie_engram.py`）。
+- 补丁 round-trip（`$EV/logs/patch-dryrun-roi-20261210.txt`，对备份真基线 `patch --dry-run -p1` + 顺序 apply）：
+  三个新补丁全部 `PATCH_DRYRUN PASS`，apply 后 7 个文件 sha 与线上部署逐一 `MATCH=PASS`。
+- 回滚：① EP 还原 `ub_fork_pre_opt/{ub_ep.py→deep_ep/buffers/, ub_copy.hpp→deep_ep/include/deep_ep/impls/comm/}` 并
+  `bash develop.sh`/`python3 setup.py build_ext --inplace` 重建 fork（DeepJIT 缓存按源码 hash 自动 miss 重编）；
+  ② DeepInfer 还原 `deepinfer_pre_graphshape/*`（`deepinfer/` 与 `model_executor/...`）与 `deepinfer_pre_dpcons/{worker,model_runner}.py`
+  并保持属主 1001:1001/644（远端无 `patch` 命令，用 install 逐文件替换 + sha 校验）；③ 服务还原
+  `serving_pre_roi/{ub950_openai_server.py,ub950-api.service,config.json}` + `systemctl daemon-reload` + restart
+  （同时移除 unit 的预热根 `ReadOnlyPaths` 与 config 的 `jit_warmup_root`）。
+
 ## 判定行（证据在 `/hf3fs-jd/data/tmp/ascend-ub950-20261209/`）
 
 | 用例 | 判定行 | 证据 |
@@ -217,21 +341,30 @@ round-trip 验证：FIXED 包解包 → `git apply --check deepinfer-n1opt-20261
 | 真模型 5 点性能（v2.2 直接逐步计时） | 见 PLAN §4.11 表 L（`METRICS_RESULT verdict=PASS mode=graph_ubmem_direct rows=5` 与 `mode=graph_pcie_direct rows=5`） | `$EV/metrics_ubmem_direct_5pt.json`、`$EV/metrics_pcie_direct_5pt.json` |
 | 售卖 API 流式端到端（v2.2） | 见 PLAN §4.11 表 L2 与 `ascend/deploy/serving/README.md`（公网 full 验证 + 流式延迟探针） | `$EV/verify-public-full-n1opt.json`、`$EV/api-latency-n1opt.json` |
 
-## 已知边界（v2.2）
+## 已知边界（v2.3）
 
 - 需要两块 4 卡板的对称拓扑（8 卡 = 2×4）；`DEEPINFER_PCIE_EP` 必须为 0；Engram 仍走 `PCIeEngramBuffer`（`DEEPINFER_PCIE_ENGRAM=1`）。
 - **v2.2 fast T=1 路径**：仅静态 decode 且 `T==1, E_r<=128, S<=8, m_recv<=128, m_recv%4==0, H<=16384, H%16==0`（多流重叠另要求
   `H%128==0`）时启用，否则自动回退旧静态/动态路径；`UB950_EP_FAST=0` 关闭 fast 内核，`UB950_EP_OVERLAP=0` 关闭多流重叠；
   DeepInfer 侧 `DEEPINFER_N1_FUSE_MHC=0` 关闭 mHC T=1 融合核（该核硬编码本模型 `mhc_mult=4`、`hc_dim=24`，且仅
   `PLATFORM.is_npu and T==1 and default_n_splits()==1` 时走）。侧流事件环为 256 对 fork/join 事件（多层重复捕获安全）。
-- **首请求形状编译（既有行为，非 v2.2 引入）**：DeepInfer/TileLang 按 prompt token 形状 JIT 编译；服务实例首次遇到某
-  prompt token 长度会付一次性 17–21 s 预填编译（落盘缓存后同形状命中，实测 tool_call 316 / multiturn 425 / reasoning 60
-  token 首轮各 ~20 s，第二轮 full ~秒级）。售卖延迟口径只对已命中缓存形状成立。
-- **Engram prefill host-fetch 混-T 修复**：`deepinfer-engram-fetch-mixedt-20261210.patch` 只在 eager prefill fetch 路径以组内
-  `T_max` 补齐 metadata/由 meta_all 推导 counts（decode 的 `fetch_graph_safe` 未改，N=1 decode 五点数值不受影响）；回滚备份
+- **首请求形状编译：v2.3 起改为有界预编译缓存覆盖（ROI-1，见 serving README §7「冷形状 JIT 预热」）**：DeepGEMM
+  侧按服务约束（`max_num_batched_tokens=2048`、chunked prefill、`max_num_seqs=1`、`max_model_len=32768`、
+  `INDEX_ATTN_MEMORY_LIMIT=16777216`）离线预编译 30,317 次 API 调用覆盖的全部 M/模板到独立缓存根（1,284 条目 /
+  27.8 MB，`--verify` 0 缺）；服务以只读回退根命中（首轮枚举误把 KProject 当成只取 M=floor(T/2) ≤1024，服务
+  1674-token 新形状探测抓到 1 次 C1 层 M=1674 编译并修正为 1..2048，增量 rebuild 后同 hash kernel 已在预热根、
+  verify 0 缺）。边界：长 prompt 按 `max_num_batched_tokens` 分块，块内每步
+  T_step≤2048 均被覆盖；`DEEPINFER_INDEX_ATTN_MEMORY_LIMIT` 变化会改变 sparse metadata chunk（当前 512）；T>512 的
+  schedule>1 模板在 bisheng 15.0.5 触发 ICE，不在覆盖范围（生产约束下不会触达）；升级 DeepGEMM/改头文件/换
+  bisheng/CANN、调大 `max_num_batched_tokens` 或开 `max_num_seqs>1` 必须重建预热根；TileLang 单根预热副本保留
+  fail-soft（未覆盖桶按需编译并写预热副本，服务探测已验证新形状 0 新增条目）。
+- **Engram prefill host-fetch 混-T 修复**：`deepinfer-engram-fetch-mixedt-20261210.patch` 在 eager prefill fetch 路径以组内
+  `T_max` 补齐 metadata/由 meta_all 推导 counts；回滚备份
   `/home/mch/dev/backup/n1opt-20261210/pcie_engram.py.pre-engramfix`（clean sha a0254a98…）。
-- **Engram decode 图形状一致性**：`fetch_graph_safe` 的静态交换尺寸随各 rank decode graph size 变化，DP 下必须跨 rank 一致；
-  当前服务 `max_num_seqs=1`（图尺寸恒 1）。开大 `max_num_seqs` 前须先统一跨 rank decode 图形状并重跑 engram parity + full。
+- **Engram decode 图形状一致性（v2.3 已加固）**：引擎 DP 图桶最大共识（`worker.py::dp_graph_consensus_total_q`，
+  仅 `max_num_seqs>1`）+ `fetch_graph_safe` 固定 `[world]` 握手守护（`graph_shape_guard=max_num_seqs>1`，
+  `shape_mismatch` 计数可门控）使异构 DP 批图安全；正/负控 8 卡测试与 parity 均 PASS。生产售卖服务仍
+  `max_num_seqs=1`（单图桶零开销）；开批仍受服务串行调度器设计与功耗/占空比门约束（见上文「开批判定」）。
 - **DeepGEMM align64 与 UB/mHC 改动强耦合**：`kMkAlignment=64` 必须与 UB psum「aligned_start+valid_count」契约、
   `tile_kernels.set_token_alignment(64)`、以及测试侧运行时 alignment 同套使用；只回退 DeepGEMM 二进制的完整回滚走
   `/home/mch/dev/backup/n1opt-20261210/` 备份（见上文「回滚」）。

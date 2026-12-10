@@ -8,6 +8,8 @@ Type=simple
 User=root
 WorkingDirectory=/home/mch/dev/DeepInfer
 Environment=HOME=/home/mch
+# 预编译的 DeepGEMM 缓存根作为只读回退根（命中只读；miss 写回 /home/mch/.dj，不污染烘焙根）
+ReadOnlyPaths=-/home/mch/dev/jit-warmup-v1/deep_gemm
 ExecStart=/bin/bash /home/mch/dev/deploy/serving/run-ub950-api.sh /home/mch/dev/deploy/serving/config.json
 Restart=always
 RestartSec=5

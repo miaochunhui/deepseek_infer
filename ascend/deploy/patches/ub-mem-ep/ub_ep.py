@@ -260,6 +260,9 @@ class UBMemEPBuffer:
         self._epoch = torch.zeros((1,), dtype=torch.int64, device=dev)
         self._cap_over = torch.zeros((), dtype=torch.int64, device=dev)
         self._pad_over = torch.zeros((), dtype=torch.int32, device=dev)
+        # Corrupt/out-of-range slot metadata count (dynamic/static). Kept as a device scalar
+        # so graph replay never syncs; check_capacity_overflow() raises when nonzero.
+        self._bad_meta = torch.zeros((), dtype=torch.int64, device=dev)
         self._seg_dst_rank = torch.arange(S, dtype=torch.int64, device=dev)
         _C.ub_ep_prewarm()
         if os.environ.get('UB_EP_DEBUG'):
@@ -273,15 +276,17 @@ class UBMemEPBuffer:
         return self._sym_M
 
     def check_capacity_overflow(self, raise_on_overflow: bool = False, reset: bool = False) -> dict:
-        info = {'capacity': 0, 'pad': 0}
+        info = {'capacity': 0, 'pad': 0, 'bad_meta': 0}
         if self._cap_over is not None:
             info['capacity'] = int(self._cap_over.item())
             info['pad'] = int(self._pad_over.item())
-        if raise_on_overflow and (info['capacity'] > 0 or info['pad'] > 0):
-            raise RuntimeError('UBMemEPBuffer static-path capacity/pad overflow: %s' % info)
+            info['bad_meta'] = int(self._bad_meta.item())
+        if raise_on_overflow and (info['capacity'] > 0 or info['pad'] > 0 or info['bad_meta'] > 0):
+            raise RuntimeError('UBMemEPBuffer capacity/pad/metadata overflow: %s' % info)
         if reset and self._cap_over is not None:
             self._cap_over.zero_()
             self._pad_over.zero_()
+            self._bad_meta.zero_()
         return info
 
     def capacity_report(self) -> dict:
@@ -618,8 +623,15 @@ class UBMemEPBuffer:
         rs_in = rows_all[:, H:H + 8].contiguous().view(torch.int32).reshape(2 * n, 4)
         lex_all = rs_in[:, 1].to(torch.int64)
         row_valid = lex_all >= 0
-        dst = torch.where(row_valid, torch.div(lex_all, E_r, rounding_mode='floor'), torch.zeros_like(lex_all))
-        sort_key = torch.where(row_valid, dst, torch.full_like(dst, S))
+        dst_raw = torch.div(lex_all, E_r, rounding_mode='floor')
+        # Corrupt slot metadata (e.g. cross-rank graph-size mismatch) must never reach
+        # hist.scatter_add_: an out-of-range index faults the ScatterElementsV2 kernel
+        # (aivec 334, reproduced standalone). Drop such rows into the padding bucket and
+        # count them for fail-loud gates.
+        meta_valid = row_valid & (dst_raw >= 0) & (dst_raw < S)
+        self._bad_meta.add_((row_valid & ~meta_valid).sum().to(torch.int64))
+        dst = torch.where(meta_valid, dst_raw, torch.zeros_like(dst_raw))
+        sort_key = torch.where(meta_valid, dst, torch.full_like(dst, S))
         order = self._argsort(sort_key, S)
         rows_sorted = rows_all.index_select(0, order)
 
@@ -651,7 +663,7 @@ class UBMemEPBuffer:
         w_r = rs[:, 2].contiguous().view(torch.float32)
         cnt_from_src = meta_buf[:, self.brank]                      # [S] rows source s sent to me
         valid_fixed = (c['ar_C'].unsqueeze(0) < cnt_from_src.unsqueeze(1)).reshape(-1)
-        valid_r = valid_fixed & (lex_r >= 0)
+        valid_r = valid_fixed & (lex_r >= 0) & (lex_r < E_half)
         rx = recv_pad[:, :H]
         le_safe = torch.where(valid_r, torch.remainder(lex_r, E_r), torch.zeros_like(lex_r))
         key_e = torch.where(valid_r, le_safe * m_recv + c['ar_mrecv'],
@@ -889,10 +901,10 @@ class UBMemEPBuffer:
         validb = bs[:, 2] != 0
         payload = back_recv[:, :H]
         y = torch.zeros((T, H), dtype=torch.bfloat16, device=dev)
-        mask_own = validb & (origin == 0)
+        mask_own = validb & (origin == 0) & (out_slot >= 0) & (out_slot < T)
         idx_own = torch.where(mask_own, out_slot, torch.zeros_like(out_slot))
         y.index_add_(0, idx_own, payload.masked_fill((~mask_own).unsqueeze(1), 0.0))
-        mask_tw = validb & (origin == 1)
+        mask_tw = validb & (origin == 1) & (out_slot >= 0) & (out_slot < n)
         j_safe = torch.where(mask_tw, out_slot, torch.zeros_like(out_slot))
         tw_out = torch.zeros((n, H), dtype=torch.bfloat16, device=dev)
         tw_out.index_add_(0, j_safe, payload.masked_fill((~mask_tw).unsqueeze(1), 0.0))
@@ -981,7 +993,10 @@ class UBMemEPBuffer:
         if R > 0:
             slots_r = self._unpack_slots(rows, H)
             lex = slots_r[:, 1].to(torch.int64)
-            d = torch.div(lex, E_r, rounding_mode='floor')
+            valid_lex = (lex >= 0) & (lex < E_half)
+            self._bad_meta.add_((~valid_lex).sum().to(torch.int64))
+            lex_s = torch.where(valid_lex, lex, torch.zeros_like(lex))
+            d = torch.div(lex_s, E_r, rounding_mode='floor')
             counts_in = torch.zeros(S, dtype=torch.int64, device=dev)
             counts_in.scatter_add_(0, d, torch.ones(R, dtype=torch.int64, device=dev))
         else:
@@ -1012,20 +1027,10 @@ class UBMemEPBuffer:
             self._seg_copy(rows_sorted, cum, self._seg_dst_rank, base_A, counts_in, M)
         self._fence()
 
-        # --- pull exact rows out of region A (blocks by source rank, prefix offsets)
-        # host-side prefix offsets for the async pull loop
-        off_rs = []
-        acc = 0
-        for s in range(S):
-            off_rs.append(acc)
-            acc += cnt_rs[s]
+        # --- pull exact rows out of region A (source-rank blocks are contiguous [0, m_recv))
         if m_recv > 0:
             recv_stage = torch.empty((m_recv, M), dtype=torch.bfloat16, device=dev)
-            for s in range(S):
-                c = cnt_rs[s]
-                if c > 0:
-                    o = off_rs[s] * row_bytes
-                    _C.ub_ep_d2d_copy_async(recv_stage.data_ptr() + o, self._sym_ptr + o, c * row_bytes)
+            _C.ub_ep_d2d_copy_async(recv_stage.data_ptr(), self._sym_ptr, m_recv * row_bytes)
             slots = self._unpack_slots(recv_stage, H)
             out_slot = slots[:, 0].to(torch.int64)
             lex = slots[:, 1].to(torch.int64)
@@ -1128,12 +1133,10 @@ class UBMemEPBuffer:
         self._fence()
 
         back_stage = torch.empty((R, M), dtype=torch.bfloat16, device=dev)
-        for e in range(S):
-            c = meta['back_counts_host'][e]
-            if c > 0:
-                o = (self._capA + meta['back_off_host'][e]) * row_bytes
-                _C.ub_ep_d2d_copy_async(back_stage.data_ptr() + meta['back_off_host'][e] * row_bytes,
-                                        self._sym_ptr + o, c * row_bytes)
+        if R > 0:
+            # region B processor blocks are contiguous [0, R) from capA (row order preserved)
+            _C.ub_ep_d2d_copy_async(back_stage.data_ptr(),
+                                    self._sym_ptr + self._capA * row_bytes, R * row_bytes)
         y = torch.zeros((T, H), dtype=torch.bfloat16, device=dev)
         recv_cnt = meta['recv_cnt']
         cnt_mr = meta['cnt_mr']

@@ -95,6 +95,8 @@ CONFIG_EXAMPLE: dict[str, Any] = {
     "retry_after_seconds": 30,
     "tls_cert": "",
     "tls_key": "",
+    # 可选：DeepGEMM/TileLang 预热缓存根（生产设为 /home/mch/dev/jit-warmup-v1；空=既有默认缓存）
+    "jit_warmup_root": "",
     "keys": [{"id": "openrouter-950pr", "sha256": "<sha256 hex of the bearer key>"}],
 }
 
@@ -145,7 +147,35 @@ def load_config(path: str) -> dict[str, Any]:
         raise SystemExit("config: duty_cycle_max must be in (0, 1]")
     if cfg["model_id"] != CANONICAL_MODEL:
         raise SystemExit("config: model_id is fixed to %s" % CANONICAL_MODEL)
+    warm = cfg.get("jit_warmup_root")
+    if warm is None:
+        cfg["jit_warmup_root"] = ""
+    elif not isinstance(warm, str):
+        raise SystemExit("config: jit_warmup_root must be a string")
+    elif warm and not os.path.isdir(warm):
+        raise SystemExit("config: jit_warmup_root does not exist: %s" % warm)
     return cfg
+
+
+def jit_warmup_env(cfg: dict[str, Any]) -> dict[str, str]:
+    """从 jit_warmup_root 推导 JIT 缓存环境变量（纯函数，便于 selftest）。
+
+    - DeepGEMM (DeepJIT) 支持冒号多根：先读默认 ~/.dj（也是 miss 的可写落点），
+      再读只读预热根，避免未覆盖形状写入预热根；
+    - TileLang 仅支持单根，预热根需是 ~/.tilelang/cache 的自包含副本（可写，
+      以保持未覆盖桶 fail-soft 按需编译）。
+    """
+    root = str(cfg.get("jit_warmup_root") or "")
+    if not root:
+        return {}
+    base = os.path.join(root, "deep_gemm")
+    tile = os.path.join(root, "tilelang")
+    env: dict[str, str] = {}
+    if os.path.isdir(base):
+        env["DG_JIT_CACHE_DIR"] = "/home/mch/.dj:" + base
+    if os.path.isdir(tile):
+        env["TILELANG_CACHE_DIR"] = tile
+    return env
 
 
 # --------------------------------------------------------------------------- #
@@ -646,6 +676,88 @@ class EngineState:
             self.cond.notify_all()
 
 
+PROM_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+
+
+def _prom_escape(value: object) -> str:
+    return str(value).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+
+
+def render_metrics(st: EngineState, now: float | None = None) -> str:
+    """Render Prometheus text exposition 0.0.4 for the serving process (read-only snapshot)."""
+    now = time.time() if now is None else now
+    with st.cond:
+        stats = dict(st.stats)
+        active = st.active
+        pending = len(st.pending)
+        executing = 1 if st.busy_since is not None else 0
+        duty = st.duty_locked(now)
+        ready = 1 if st.ready else 0
+        uptime = max(0.0, now - float(st.started_at))
+    model = st.role_models[0] if st.role_models else {}
+    duty_cap = float(st.cfg["duty_cycle_max"])
+    duty_window = float(st.cfg["duty_window_seconds"])
+    lines = [
+        "# HELP ub950_ready Whether the engine/HTTP serving loop is ready (1) or not (0).",
+        "# TYPE ub950_ready gauge",
+        "ub950_ready %d" % ready,
+        "# HELP ub950_uptime_seconds Process uptime in seconds.",
+        "# TYPE ub950_uptime_seconds gauge",
+        "ub950_uptime_seconds %.3f" % uptime,
+        "# HELP ub950_requests_total Admitted chat completion requests.",
+        "# TYPE ub950_requests_total counter",
+        "ub950_requests_total %d" % int(stats.get("requests", 0)),
+        "# HELP ub950_requests_ok_total Completed successful chat requests.",
+        "# TYPE ub950_requests_ok_total counter",
+        "ub950_requests_ok_total %d" % int(stats.get("ok", 0)),
+        "# HELP ub950_errors_total Rate-limit and engine failures.",
+        "# TYPE ub950_errors_total counter",
+        "ub950_errors_total %d" % int(stats.get("errors", 0)),
+        "# HELP ub950_batches_total Finished engine batches.",
+        "# TYPE ub950_batches_total counter",
+        "ub950_batches_total %d" % int(stats.get("batches", 0)),
+        "# HELP ub950_completion_tokens_total Generated completion tokens.",
+        "# TYPE ub950_completion_tokens_total counter",
+        "ub950_completion_tokens_total %d" % int(stats.get("completion_tokens", 0)),
+        "# HELP ub950_busy_seconds_total Completed batch execution wall seconds.",
+        "# TYPE ub950_busy_seconds_total counter",
+        "ub950_busy_seconds_total %.3f" % float(stats.get("busy_seconds", 0.0)),
+        "# HELP ub950_active_requests Admitted in-flight requests (executing + pending).",
+        "# TYPE ub950_active_requests gauge",
+        "ub950_active_requests %d" % active,
+        "# HELP ub950_pending_requests Queued requests waiting for the engine.",
+        "# TYPE ub950_pending_requests gauge",
+        "ub950_pending_requests %d" % pending,
+        "# HELP ub950_executing_requests Requests currently executing in the engine (serial: 0/1).",
+        "# TYPE ub950_executing_requests gauge",
+        "ub950_executing_requests %d" % executing,
+        "# HELP ub950_duty_cycle_ratio Sliding-window busy ratio used by the duty-cycle admission gate.",
+        "# TYPE ub950_duty_cycle_ratio gauge",
+        "ub950_duty_cycle_ratio %.6f" % duty,
+        "# HELP ub950_duty_cycle_max_ratio Configured duty-cycle cap.",
+        "# TYPE ub950_duty_cycle_max_ratio gauge",
+        "ub950_duty_cycle_max_ratio %.6f" % duty_cap,
+        "# HELP ub950_duty_window_seconds Configured duty-cycle sliding window seconds.",
+        "# TYPE ub950_duty_window_seconds gauge",
+        "ub950_duty_window_seconds %.3f" % duty_window,
+        "# HELP ub950_max_concurrent Configured max admitted concurrent requests.",
+        "# TYPE ub950_max_concurrent gauge",
+        "ub950_max_concurrent %d" % int(st.max_concurrent),
+        "# HELP ub950_max_output_tokens Configured max output tokens.",
+        "# TYPE ub950_max_output_tokens gauge",
+        "ub950_max_output_tokens %d" % int(st.max_output_tokens),
+        "# HELP ub950_model_info Model metadata (labels are already public via /v1/models).",
+        "# TYPE ub950_model_info gauge",
+        'ub950_model_info{model="%s",root="%s",context_length="%d",max_output_tokens="%d"} 1' % (
+            _prom_escape(model.get("id", CANONICAL_MODEL)), _prom_escape(model.get("root", "")),
+            int(model.get("context_length", st.max_model_len)), int(model.get("max_output_tokens", st.max_output_tokens))),
+        "# HELP ub950_build_info Serving build version.",
+        "# TYPE ub950_build_info gauge",
+        'ub950_build_info{version="%s"} 1' % _prom_escape(VERSION),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def auth_key_id(state: EngineState, header: str | None) -> str | None:
     if not header:
         return None
@@ -726,6 +838,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/v1/models":
             self._send_json(200, {"object": "list", "data": st.role_models})
+            return
+        if path == "/metrics":
+            if auth_key_id(st, self.headers.get("Authorization")) is None:
+                self._send_error(ApiError(401, "Invalid or missing API key (Authorization: Bearer ...)", "invalid_request_error", "invalid_api_key"),
+                                 {"WWW-Authenticate": "Bearer"})
+                return
+            data = render_metrics(st).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", PROM_CONTENT_TYPE)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
             return
         self._send_error(ApiError(404, "unknown path %s" % path, "invalid_request_error", "not_found"))
 
@@ -999,6 +1127,7 @@ def _prepare_rank_env(cfg: dict[str, Any]) -> None:
         "DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL": "1",
         "DEEPINFER_LOGGING_INTERVAL_STEP": "1000000",
     }
+    env.update(jit_warmup_env(cfg))
     os.environ.update(env)
     fork = str(cfg["ub_fork"])
     os.environ["PYTHONPATH"] = fork + os.pathsep + os.environ.get("PYTHONPATH", "")
@@ -1386,12 +1515,54 @@ def selftest() -> int:
     st.busy_intervals.append((now - 290.0, now - 250.0))  # 只剩 10 s 在窗内 → 0.033
     check("admit.duty_window", st.admit(Job("d", [0], {}, "unit", False))[0] == "ok")
 
+    # 12) /metrics Prometheus 文本（离线、鉴权与口径）
+    key_m = "sk-metrics-test-9876543210"
+    st = EngineState(dict(cfg, keys=[{"id": "unit", "sha256": hashlib.sha256(key_m.encode()).hexdigest()}]))
+    st.ready = True
+    st.stats.update({"requests": 5, "ok": 4, "errors": 1, "batches": 3, "completion_tokens": 123, "busy_seconds": 12.5})
+    now_m = float(st.started_at) + 42.0
+    st.active = 2
+    st.pending.append(Job("p", [0], {}, "unit", False))
+    st.pending.append(Job("q", [0], {}, "unit", False))
+    st.busy_since = now_m - 10.0
+    text = render_metrics(st, now=now_m)
+    lines = text.splitlines()
+    check("metrics.newline", text.endswith("\n"))
+    check("metrics.types", all(any(l.startswith("# TYPE ") for l in lines) for _ in [0]))
+    check("metrics.ready", "ub950_ready 1" in lines)
+    check("metrics.uptime", "ub950_uptime_seconds 42.000" in lines)
+    check("metrics.requests", "ub950_requests_total 5" in lines and "ub950_requests_ok_total 4" in lines and "ub950_errors_total 1" in lines)
+    check("metrics.tokens", "ub950_batches_total 3" in lines and "ub950_completion_tokens_total 123" in lines and "ub950_busy_seconds_total 12.500" in lines)
+    check("metrics.gauge", "ub950_active_requests 2" in lines and "ub950_pending_requests 2" in lines and "ub950_executing_requests 1" in lines)
+    check("metrics.model", any(l.startswith('ub950_model_info{model="deepseek-v4.1-flash",root="deepseek-ai/DeepSeek-V4.1-Flash-1017",') for l in lines))
+    check("metrics.build", any(l.startswith('ub950_build_info{version="') for l in lines))
+    check("metrics.duty_eq", ("ub950_duty_cycle_ratio %.6f" % st.duty_locked(now_m)) in lines)
+    check("metrics.content_type", "text/plain" in PROM_CONTENT_TYPE and "0.0.4" in PROM_CONTENT_TYPE)
+    check("metrics.auth", auth_key_id(st, "Bearer " + key_m) == "unit" and auth_key_id(st, "Bearer wrong") is None and auth_key_id(st, None) is None)
+    check("metrics.secret", key_m not in text and hashlib.sha256(key_m.encode()).hexdigest() not in text and "Authorization" not in text)
+
+    # 13) JIT 预热缓存根环境推导（多根只读回退 + TileLang 单根）
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="ub950-warm-") as td:
+        dg_dir = os.path.join(td, "deep_gemm")
+        tl_dir = os.path.join(td, "tilelang")
+        os.makedirs(dg_dir)
+        os.makedirs(tl_dir)
+        env_w = jit_warmup_env({"jit_warmup_root": td})
+        check("warm.env.dg", env_w.get("DG_JIT_CACHE_DIR") == "/home/mch/.dj:" + dg_dir, repr(env_w))
+        check("warm.env.tl", env_w.get("TILELANG_CACHE_DIR") == tl_dir, repr(env_w))
+        check("warm.env.off", jit_warmup_env({"jit_warmup_root": ""}) == {})
+        os.rmdir(tl_dir)
+        env_dg = jit_warmup_env({"jit_warmup_root": td})
+        check("warm.env.dg_only", "DG_JIT_CACHE_DIR" in env_dg and "TILELANG_CACHE_DIR" not in env_dg, repr(env_dg))
+        check("warm.env.ep_untouched", "EP_JIT_CACHE_DIR" not in env_w)
+
     if failures:
         for f in failures:
             print("SELFTEST_FAIL " + f)
         print("UB950_API_SELFTEST verdict=FAIL failures=%d" % len(failures))
         return 1
-    print("UB950_API_SELFTEST verdict=PASS cases=11")
+    print("UB950_API_SELFTEST verdict=PASS cases=13")
     return 0
 
 

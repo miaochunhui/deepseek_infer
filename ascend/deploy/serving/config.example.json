@@ -18,6 +18,7 @@
  "retry_after_seconds": 30,
  "tls_cert": "",
  "tls_key": "",
+ "jit_warmup_root": "",
  "keys": [
   {"id": "openrouter-950pr", "sha256": "<sha256 hex of the bearer key>"}
  ]

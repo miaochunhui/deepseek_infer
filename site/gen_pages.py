@@ -12,7 +12,7 @@
   · 三页作为一组连续打印（按 阅读顺序 LLM部署 → deepseek → deepseek flash）总页数 ≤2 页 A4；任一遍单独打印也 ≤2 页。
     可机器复跑的判据与渲染脚本 = site/check_a4_budget.py（无头 Chromium 按 A4、9mm 页边距出 PDF，再用页数计量）。
   · 版式按打印优先设计：表格 7.6pt、正文 8.6pt、行高约 1.4，屏幕端 max-width 960px；长段落与历史流水全部删除。
-  · 事实真源仍是 site/page-data.json；静态叙述在本文件。950PR 数字口径 = PLAN §4.11 表 K（v2.2 UB_MEM 图捕获，直接逐步计时）。
+  · 事实真源仍是 site/page-data.json；静态叙述在本文件。950PR 数字口径 = PLAN §4.12 表 O（v2.3 UB_MEM 图捕获，直接逐步计时，同表 PCIe 对照）。
 
 PUBLISHING POLICY（2026-12-09 owner「页面内容必须脱敏，并且需要精简」不变）：
   页面只带对外摘要——模型、硬件规模、并行形态、公网入口与限电参数、B300 规划、口径与边界；不得出现 IP、节点 / 集群 /
