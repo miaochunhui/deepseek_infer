@@ -43,3 +43,15 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 - 页面可见字符数（去标签）：flash 9,364 → 3,761；`llm/index.html` 408、`llm/deepseek/index.html` 920；三页合计 5,089 字符、连续打印 2 页 A4。
 - 旧页面里的「7 卡 EP7 回退 / 最新版本页 v13.8 / 昇腾 EP7：174.8 tok/s/GPU（N=16）」等表述已全部删除或改为历史口径说明；
   不再链接旧的 7 卡版本页（其字节与版本仍由原流水线管理，属归档历史，不作为现状引用）。
+
+## 2026-12-10 二次修订（module `2026-12-10.2`：表 2 改为整节点口径）
+
+- 触发：owner「《昇腾 950PR 五点性能》我关心的是整个节点的推理性能，不要按单卡计算」。`2026-12-10.1` 把 `N ÷ 每步墙钟` 标成「tok/s/卡」是口径标错：
+  8×950PR 是一个 EP8 实例，8 卡协同同一批 N 路请求，不是 8 个独立副本；`ub950-ubmem-5pt-v2.json` 的 `prefill_tok_s_per_rank` 与 `decode_tok_s_per_gpu`
+  实测值就是整节点吞吐（脚本里的 `*_agg7 = EP ×` 是按"每 rank 独立 N 路 × 8 副本"外推的名义值，不入公开页）。
+- 修订后判定行：`SITE_GEN verdict=PASS pages=3 bytes=25692`（flash `68e4a1ee1aa54066` 14,251 B、deepseek `26679e24c1d84dc1` 6,567 B、llm 不变）；
+  两次生成 sha `5fa15ace559ea9e4` MATCH；`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；`SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`
+  （`a4-node-v2`、`a4-node-final`；线上回读字节复测 `a4-live-2` 同 PASS）；flash 页 `tok/s/卡` / `tok/s/GPU` / `Prefill tok/s/rank` 出现 0 次。
+- 发布：`MODULE_RELEASE PASS pages=3 registry_sha256=147a2d9b59cdf499` → `OPENSOURCE_INDEX_COMPOSE PASS index_sha=41c9687c4b78997c` →
+  `OPENSOURCE_SYNC PASS checked=4 unchanged=1 changed=3 recorded=3`（deepseek v9→v10、flash v9→v10、首页镜像 v17→v18（上游原生 v16）、llm/index 保持 v6）→
+  `mch/web@4254e79ad`（先因远端前进被祖先检查拦下一次，rebase 到 `455ffa485` 后推送）。
