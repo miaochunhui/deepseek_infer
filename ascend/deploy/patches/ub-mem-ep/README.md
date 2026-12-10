@@ -182,8 +182,16 @@ MTE2 128 B/clk、kernel 固定头尾 2–3.5 µs、冷/热 L2 双口径）。
 
 **回滚**：单项开关 `UB950_EP_FAST=0`（回旧静态 T=1 路径）、`UB950_EP_OVERLAP=0`（回单流 combine）、
 `DEEPINFER_N1_FUSE_MHC=0`（回 mHC 原三算子链）；整体回滚 = 从 `/home/mch/dev/backup/n1opt-20261210/` 还原
-`site-packages_deep_gemm_pre_n1opt.tar.gz`、`ub950_fork_pre_n1opt.tar.gz`、`deepinfer_pre_n1opt{,_extra}.tar.gz`
-对应文件并重建 UB fork，再重启 `ub950-api.service`。
+`site-packages_deep_gemm_pre_n1opt.tar.gz`、`ub950_fork_pre_n1opt.tar.gz` 并在 DeepInfer 还原真正的 pre-n1opt `mlp.py`/`hc.py`：
+用 **`deepinfer_pre_n1opt_FIXED.tar.gz`**（sha256 `98ce837920ff1cb57a57d6ac7bb552466b0afe4631f6ca8c3b852cd8d2af6c36`，内含规范路径
+`deepinfer/model_executor/models/v4_modules/{mlp.py,hc.py}`，基线 sha `b282fbd4…`/`1dd2d2e8…`；新增
+`mhc_fuse_t1.py` 在回滚后可删除），重建 UB fork/DeepGEMM 后重启 `ub950-api.service`。
+**备份审计更正（2026-12-10 16:15 +08 dry-run 发现）**：原 `deepinfer_pre_n1opt.tar.gz` 内容实际为已打补丁后的
+`mlp.py`/`hc.py`（sha `861699c6…`/`d359f70b…`，与部署一致），**不可用于回滚**，仅保留作审计证据；真基线另存于
+`deepinfer_pre_n1opt_extra.tar.gz` 的 `*.pre-n1opt-overlap`/`*.pre-n1opt-mhcfuse`（与 FIXED 包逐字节一致）。
+round-trip 验证：FIXED 包解包 → `git apply --check deepinfer-n1opt-20261210.patch` PASS → 打补丁后两文件 sha 与部署一致。
+生产恢复修复 `pcie_engram.py` 单项回滚用 `pcie_engram.py.pre-engramfix`（clean sha `a0254a98…`；`pre-mixedtfix` 为失败同步版，
+只作留证）。四个 n1opt/恢复补丁对真基线 dry-run 全部 PASS。
 
 ## 判定行（证据在 `/hf3fs-jd/data/tmp/ascend-ub950-20261209/`）
 
