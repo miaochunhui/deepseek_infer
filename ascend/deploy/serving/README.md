@@ -48,7 +48,7 @@ OpenRouter / 买方
 
 | 键 | 线上值 | 说明 |
 |---|---|---|
-| `ep` / `max_num_seqs` | 8 / 1 | 8 卡 EP8 成组；只捕获 batch=1 的 decode 图（生产等价 profile 与公网流式实测见 §6 表 3；多请求批处理仍禁用，见 §7 AIVEC/engram 条目） |
+| `ep` / `max_num_seqs` | 8 / 1 | 8 卡 EP8 成组；只捕获 batch=1 的 decode 图（生产等价 profile 与公网流式实测见 §6 表 3；多请求批处理仍禁用，开批剩余门见 §7 串行单路与图形状一致性条目 / PLAN §4.12 表 P） |
 | `jit_warmup_root` | `/home/mch/dev/jit-warmup-v1` | 预编译缓存根：`deep_gemm/`（DeepJIT 只读回退根，`DG_JIT_CACHE_DIR=/home/mch/.dj:<root>/deep_gemm`，miss 写回 `~/.dj`；unit 用 `ReadOnlyPaths` 挂只读）与 `tilelang/`（`TILELANG_CACHE_DIR` 自包含副本，保留 fail-soft 按需编译）；留空或删除键即回退默认缓存 |
 | `max_num_batched_tokens` / `max_model_len` | 2048 / 32768 | 与五点指标同配置（`out_tokens=16`、`eplb=0`、`gpu_memory_utilization=0.85`） |
 | `max_concurrent` | 4 | 已接纳上限 = 1 路执行 + 3 路排队；第 5 路起 `429 concurrency_cap` |
@@ -241,6 +241,9 @@ run2 14/14（10 请求/上限 496 token，dur 11.8 s：chat_nonstream 934 ms、c
    NPU 4 与 NPU 2；`--mode limits` 单独首跑曾通过一次（`verify-local-limits-1.json`）。**根因未定位在内核侧**（疑与多请求短 prompt 同批的
    `scatter_add_`/`ScatterElementsV2` 路径有关），按"无硬证据只标疑似"。规避：改串行单路（`max_num_seqs=1`，`max_concurrent=4` 排队），
    之后 950PR 实例 10 个模型请求（含 4 路并发闸）零复现。**后续要开批必须先定位该内核异常并重跑 full。**
+   （v2.3 更新：已实锤定位为 UB EP 静态路径 `hist.scatter_add_` 越界 index（DP 异构图桶 → slot metadata 污染）并加
+   `_bad_meta` 守卫 + 引擎 DP 图桶共识 + engram 固定形状守护三层修复/门测，见 §7「串行单路」「图形状一致性」与 PLAN
+   §4.12 表 P；开批剩余门 = 服务多请求调度器 + 并发 full 与功耗/占空比复核。）
 4. **launcher 停机挂死**：`multiprocessing` 的 atexit 会无限 join 子进程，卡在驱动里的 rank 让 `systemctl stop` 拖到 SIGKILL 超时（日志
    `Failed with result 'timeout'`、`NRestarts` 不增）。修法：退出路径一律 `os._exit`，检测到 rank 异常立刻 SIGKILL 其余并退出让 systemd 整组重启。
 5. **edge 缩水闸首跑误报**（`edge_apply_1.log` `reason=shrink_gate:reverse_proxy_235_to_237`）：插入片段注释里含 `reverse_proxy` 字样被计数；改写注释后

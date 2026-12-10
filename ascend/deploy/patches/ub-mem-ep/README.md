@@ -378,7 +378,9 @@ round-trip 验证：FIXED 包解包 → `git apply --check deepinfer-n1opt-20261
 - 行宽必须是 64 字节整数倍（`_row_len` 以 512 B 对齐：hidden=5120→M=5376 bf16=10752 B）。
 - 静态 decode 路径按 `stat_capacity(2T·K, 2S, 8σ, +32)` 定长桶，属于统计容量（与旧 `StaticPCIeEPBuffer` 同思路）；设备端
   溢出计数可用 `check_capacity_overflow()` 读回（测试断言为 0），极端路由塌缩仍可能越界；decode 图按 batch bucket 形状
-  （1/2/4/8/16/24/32）各捕获一份，依赖各 EP rank 的 decode bucket 与基线一致（同 `StaticPCIeEPBuffer` 前提）。
+  （1/2/4/8/16/24/32）各捕获一份；v2.3 起引擎 `dp_graph_consensus_total_q`（仅 `max_num_seqs>1`）在每个 decode 步
+  取 DP 组图桶最大共识并 padding，保证各 EP rank 选同一 decode bucket（`deepinfer_dp_graph_consensus_test.py` 8 rank
+  4 case PASS）；生产 `max_num_seqs=1` 恒单桶短路（同 `StaticPCIeEPBuffer` 前提）。
 - 动态 prefill 路径为 eager，含精确计数交换带来的少量 host 同步；容量硬上限 `capA=8·n_max`、`capB=2·n_max`。
 - 对称缓冲一次分配 ≈1.32 GB/卡（hidden=5120、max_tokens=2048、topk=6），`allocate_ep` 的 `num_bytes` 属性仍沿用保守
   size-hint 值而非真实分配字节数。

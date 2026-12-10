@@ -310,7 +310,7 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 **表 H decode 列与 PCIe 对照列证伪（2026-12-10 14:xx +08，详见 §4.11）**：旧 `experiments_pcie_metrics.py` 用 margin 差分
 `(median_wall(out=1+K)−median_wall(out=1))/K` 抽 decode 步长，两次墙钟都含调度占位步与 harness 固定开销，差分结果（N=1
 12.99 ms≈77 tok/s、PCIe 13.61 ms 等）是**伪影**：同引擎日志 `engine_step:decode` 约 38–40 ms、公网 API 实测约 30–40 ms/token，
-与逐步直接计时基线 38.11 ms 一致。表 H 仅保留作历史；当前口径数字见 §4.11 表 L（逐步直接计时同表重跑，含 N=1 优化后与 PCIe 回退）。
+与逐步直接计时基线 38.11 ms 一致。表 H 仅保留作历史；v2.2 口径见 §4.11 表 L（逐步直接计时同表重跑，含 N=1 优化后与 PCIe 回退），v2.3 ROI-2 后的当前口径见 §4.12 表 O（同表重跑 ubmem + pcie）。
 
 对比 v1（eager，旧 margin 口径，同样受伪影影响，仅作历史）：N=1 decode step 130.75→12.99 ms（**10.1×**），N=4 234.56→28.18（8.3×），N=8 263.08→38.62（6.8×），N=16 308.74→53.78（5.7×），N=32 由容量溢出失败→77.92 ms 完成；Prefill（整节点，脚本列名 tok/s/rank）N=1/4/8/16 由 236/284/272/262 → 1396/3222/2071/1725 tok/s（4.4–11.3×）。v2.1 相对优化前 v2：Prefill +18.0%/+23.4%/+7.6%/+3.9%/+2.9%，decode N=16 −2.7%，其余在负载噪声内（v2: 12.64/28.24/38.00/55.27/77.26 ms）。N=1 Prefill 仅 1396（基线 −27%）主因动态 prefill 每层仍有 ~4 次主机同步 + 双跳（孪生/板内）行拷贝；N≥16 decode 落后 4–11% 主因静态路径每层 3 次 MTE 拷贝（板内 60–90 GB/s）+ 计数元数据小内核与接收固定 C_bd 桶（T=32 时 m_recv=528 行）；见 §5 后续 ROI 项。
 
@@ -332,7 +332,7 @@ v2 实现要点（`deep_ep/buffers/ub_ep.py`、`ub_copy.hpp`、`ub_scatter.hpp`�
 | 09:49:30–09:49:48 | **公网定稿验证**（真实证书 TLS + 两 edge + frps 6028 + 自签回源 + 950PR；`--mode full`） | `UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=17.5 ts=2026-12-10T09:49:48+0800`。含非流式/流式（TTFT 717 ms/20 token 1364 ms）、工具调用非流式+流式（`get_weather {"city":"杭州","days":2}`）、多轮工具回填、thinking 模式（reasoning 107 字符 + 「鸡 5 只，兔 3 只。」）、并发闸（6 并发送达→4×200 逐个跑完 + 2×429 `concurrency_cap`） | `verify-public-full-1.json`、`public-verify-server-tail.log` |
 | 09:49:49 | 验证后服务状态 | `/healthz` → `batches=10 completion_tokens=278 busy=0`；实例未重启、无 507011/aivec | `public-verify-server-tail.log` |
 
-**口径边界**：不改写 §4.9 的性能数字（仍以 `graph_ubmem` 五点表为准）；售卖单路时延是公网端到端实测的量级值，不是 SLA。串行单路是对 AIVEC 内核异常的规避而非根因修复（根因未定位，只标疑似），要开多路同批必须先定位并重跑 full。旧 `/v1`（h3c 线）2026-12-10 09:10–09:49 现读 `/healthz`、`/v1/models` 均 503（Caddy 无健康上游），不再作为主推售卖端点。
+**口径边界**：不改写 §4.9 的性能数字（仍以 `graph_ubmem` 五点表为准）；售卖单路时延是公网端到端实测的量级值，不是 SLA。串行单路是对 AIVEC 内核异常的规避而非根因修复（根因未定位，只标疑似），要开多路同批必须先定位并重跑 full（v2.3 更新：AIVEC 334 根因已定位并加三层修复/守护，见 §4.12 表 P；开批剩余门为服务多请求调度器 + 并发 full/功耗复核）。旧 `/v1`（h3c 线）2026-12-10 09:10–09:49 现读 `/healthz`、`/v1/models` 均 503（Caddy 无健康上游），不再作为主推售卖端点。
 
 表 J：公开页三页压缩到 ≤2 页 A4 + 发布（2026-12-10 09:5x–10:1x +08；owner「该页及其子网页太冗长，必须压缩到 2 页 A4 以内」）
 
