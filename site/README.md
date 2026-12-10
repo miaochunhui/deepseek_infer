@@ -66,4 +66,10 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
   与公网复验（2026-12-10T16:01:24+08:00、14 项全过、10 请求/上限 496 token、14.8 s）；`latency_note` 增加冷 prompt 形状首次一次性编译时延
   （17–21 s，缓存后消失）与非 SLA 说明。脱敏：不使用任何内部组件/路径/设施词与判定码，发布前跑 `check_page_sanitized.py --selftest` 与正式扫描。
 - `gen_pages.py`：表 2 数值从 `page-data.json` 同源读取（N=1 步长/tok/s 不再散落硬编码），版本串统一取 `ascend.ep_version`（v2.2）。
-- 待发布收口（module release → compose-index → mch/web 三页同步与公网逐字节回读）：PENDING_PUBLISH_20261210.3
+- 发布收口（2026-12-10 16:09–16:12 +08，全部判定行与证据见 PLAN §4.11 表 J3）：
+  `mch/deepseek_infer@163015c9b599e196e0e953d33d72ca701504e9e0` → `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=963e63aa9ea398fc`
+  → `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=0fcb58108dd25ebc`（尾部本地台账写 `PermissionError` 已知残留 rc=2，线上已生效）
+  → `OPENSOURCE_SYNC verdict=PASS ... changed=3 recorded=3`（web `affb9444921ce28d446f52852bd29d1ff7995cb6`：index v18→v19、deepseek v10→v11、flash v10→v11，llm/index unchanged）
+  → 公网三页逐字节 MATCH（llm `20147451f8b1fb57`、deepseek `f3b6c9f8bacb4a47`、flash `2cbccbdf88461acc`），线上 `PAGE_SANITIZED verdict=PASS files=3 findings=0`
+  + `SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`；本地生成门记录：`SITE_GEN verdict=PASS bytes=26237`、两次生成确定性 MATCH、
+  `PAGE_SANITIZED_SELFTEST PASS`、`SITE_A4_BUDGET` 首轮超页 FAIL（3 页）→ 文案去重后 run3 PASS（run2 浏览器 render_error 均留证）。
