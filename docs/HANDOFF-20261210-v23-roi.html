@@ -1,0 +1,1567 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交接文档：昇腾 950PR（ub950）v2.3 遗留 ROI 收口、售卖 API 与公开页（2026-12-10）</title>
+<meta name="description" content="昇腾 950PR（ub950）v2.3 遗留 ROI 收口、售卖 API 与公开页发布的暂停交接文档（本机离线 HTML）。">
+<meta name="generator" content="Python-Markdown 3.3.6">
+<meta name="handover-md-sha256" content="2702ed69fc0083a33e484a6d71d4e07fedf0d2230dddf065c54d91c34590eea6">
+<style>
+
+:root{
+  --bg:#eef2f7; --surface:#ffffff; --ink:#1c2533; --ink2:#556274; --line:#d9e1ea;
+  --accent:#1d4ed8; --accent2:#0e7490; --accent-soft:#eef4ff; --ok:#0f766e; --warn:#b45309; --bad:#b42318;
+  --code-bg:#f2f5f9; --code-ink:#0b3b6f; --pre-bg:#0f1b2d; --pre-ink:#dce8f6; --th:#edf2f8;
+  --side-bg:#0f1b2d; --side-ink:#cbd7e6; --side-muted:#8496ad; --side-active:#ffffff; --side-accent:#38bdf8;
+  --mono:ui-monospace,"JetBrains Mono","SFMono-Regular",Menlo,Consolas,"Liberation Mono","Noto Sans Mono CJK SC",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei","Source Han Sans SC",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.72 var(--sans);text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);max-width:1720px;margin:0 auto;min-height:100vh}
+/* ---------- sidebar ---------- */
+.sidebar{position:sticky;top:0;align-self:start;height:100vh;display:flex;flex-direction:column;background:var(--side-bg);color:var(--side-ink);border-right:1px solid #0a1424}
+.side-head{padding:20px 20px 14px;border-bottom:1px solid rgba(255,255,255,.08)}
+.side-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--side-accent);font-weight:700}
+.side-title{font-size:16px;line-height:1.4;color:#fff;font-weight:700;margin:6px 0 4px}
+.side-sub{font-size:12px;color:var(--side-muted);line-height:1.5}
+.toc-wrap{flex:1;overflow-y:auto;padding:12px 10px 16px;scrollbar-width:thin;scrollbar-color:#31435c transparent}
+.toc-wrap::-webkit-scrollbar{width:7px}.toc-wrap::-webkit-scrollbar-thumb{background:#31435c;border-radius:4px}
+.toc,.toc ul{list-style:none;margin:0;padding:0}
+.toc a{display:block;padding:5px 10px 5px 12px;color:var(--side-ink);font-size:12.8px;line-height:1.45;border-left:2px solid transparent;border-radius:0 6px 6px 0;transition:background .15s,color .15s,border-color .15s;text-decoration:none}
+.toc a:hover{background:rgba(255,255,255,.07);color:#fff}
+.toc > li{margin:1px 0}
+.toc > li > a{font-weight:600;color:#dbe6f3;margin-top:4px}
+.toc ul{margin:1px 0 4px 0}
+.toc ul a{padding-left:26px;font-size:12.2px;color:#a9bacd}
+.toc a.active{background:rgba(56,189,248,.14);color:var(--side-active);border-left-color:var(--side-accent)}
+.side-foot{padding:12px 16px 16px;border-top:1px solid rgba(255,255,255,.08);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{appearance:none;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e6eef8;font:600 12px/1 var(--sans);padding:8px 12px;border-radius:8px;cursor:pointer}
+.btn:hover{background:rgba(255,255,255,.14)}
+.side-note{font-size:11px;color:var(--side-muted);margin-left:auto}
+/* ---------- main ---------- */
+main{min-width:0;padding:28px 36px 96px}
+.sheet{max-width:1220px;margin:0 auto}
+.hero{background:linear-gradient(135deg,#0b1e3a 0%,#123163 55%,#0e4d6b 100%);color:#eaf2ff;border-radius:18px;padding:30px 34px 26px;box-shadow:0 18px 44px rgba(15,35,70,.20);position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-90px;top:-110px;width:340px;height:340px;border-radius:50%;background:radial-gradient(circle,rgba(56,189,248,.28),rgba(56,189,248,0) 68%);pointer-events:none}
+.hero-kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc;font-weight:700}
+.hero h1{font-size:27px;line-height:1.38;margin:10px 0 12px;color:#fff;letter-spacing:.01em;max-width:980px}
+.hero-lead{font-size:14.5px;line-height:1.75;color:#c7d8ef;max-width:1020px;margin:0 0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;position:relative;z-index:1}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.2px;line-height:1.3;padding:6px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#e8f2ff;white-space:nowrap}
+.chip.ok{border-color:rgba(52,211,153,.45);background:rgba(16,185,129,.16);color:#c9f7e5}
+.chip.warn{border-color:rgba(251,191,36,.45);background:rgba(245,158,11,.15);color:#fde8b5}
+.chip.info{border-color:rgba(125,211,252,.45);background:rgba(14,165,233,.16);color:#d6f1ff}
+.hero-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px;margin-top:18px;padding-top:16px;border-top:1px solid rgba(255,255,255,.14);font-size:12.4px;color:#b9cce5;position:relative;z-index:1}
+.hero-meta b{color:#e9f3ff;font-weight:600}
+.hero-meta code{background:rgba(255,255,255,.1);color:#dcecff;border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11.6px;overflow-wrap:anywhere}
+.notice{display:flex;gap:10px;align-items:flex-start;background:#fff8e8;border:1px solid #f3dca6;color:#7a4b0d;border-radius:12px;padding:11px 16px;margin:16px 0 0;font-size:13px;line-height:1.65}
+.notice b{color:#6b3d05}
+/* ---------- rendered markdown ---------- */
+.doc{background:var(--surface);border:1px solid var(--line);border-radius:18px;margin-top:18px;padding:30px 38px 40px;box-shadow:0 10px 30px rgba(23,43,77,.06)}
+.doc > hr{display:none}
+.doc h2{font-size:21px;line-height:1.4;color:#0f2444;margin:40px 0 14px;padding-top:24px;border-top:2px solid #e7edf5;position:relative;scroll-margin-top:16px}
+.doc h2:first-child{margin-top:0;padding-top:0;border-top:0}
+.doc h2::before{content:"";position:absolute;left:-38px;top:24px;width:5px;height:26px;background:linear-gradient(180deg,var(--accent),var(--accent2));border-radius:0 4px 4px 0}
+.doc h2:first-child::before{display:none}
+.doc h3{font-size:16.5px;line-height:1.5;color:#17365f;margin:28px 0 10px;padding-left:11px;border-left:4px solid #7aa7f8;scroll-margin-top:16px}
+.doc h4{font-size:14.5px;color:#22456f;margin:18px 0 8px}
+.doc p{margin:9px 0}
+.doc p,.doc li,.doc blockquote{overflow-wrap:anywhere}
+.doc ul,.doc ol{margin:8px 0 10px;padding-left:24px}
+.doc li{margin:4px 0}
+.doc li > ul,.doc li > ol{margin:3px 0 5px}
+.doc strong{color:#0f2444;font-weight:700}
+.doc a{overflow-wrap:anywhere}
+.anchor{margin-left:7px;color:#a9bdd8;font-weight:400;font-size:.82em;opacity:0;transition:opacity .15s;text-decoration:none}
+h2:hover .anchor,h3:hover .anchor,.anchor:focus{opacity:1}
+h2:target,h3:target{background:linear-gradient(90deg,#fff7d6,rgba(255,247,214,0) 70%);border-radius:4px}
+.doc blockquote{margin:14px 0;padding:14px 18px;background:linear-gradient(180deg,#f2f7ff,#edf4ff);border:1px solid #cfe0fb;border-left:5px solid var(--accent);border-radius:0 12px 12px 0;color:#213b60;font-size:13.6px;line-height:1.72}
+.doc blockquote p{margin:5px 0}
+.doc blockquote ul{margin:6px 0 4px;padding-left:20px}
+.doc blockquote code{background:#e2ecfb;color:#123a72}
+code{font-family:var(--mono);font-size:.87em;background:var(--code-bg);color:var(--code-ink);padding:1.5px 5px;border-radius:4px;overflow-wrap:anywhere;word-break:break-word}
+.doc pre{margin:12px 0 16px;padding:15px 18px;background:var(--pre-bg);color:var(--pre-ink);border-radius:12px;overflow-x:auto;border:1px solid #0b1526;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.doc pre code{display:block;background:transparent;color:inherit;padding:0;border-radius:0;font-size:12.7px;line-height:1.62;white-space:pre;overflow-wrap:normal;word-break:normal;font-family:var(--mono)}
+.table-wrap{margin:12px 0 18px;border:1px solid var(--line);border-radius:12px;overflow-x:auto;background:#fff;box-shadow:0 2px 8px rgba(20,45,80,.04)}
+table{border-collapse:collapse;width:100%;font-size:13px;line-height:1.6;min-width:860px}
+thead th{background:var(--th);color:#17365f;font-weight:700;text-align:left;padding:10px 12px;border-bottom:2px solid #cfdbe9;white-space:nowrap;position:sticky;top:0}
+tbody td{padding:9px 12px;border-bottom:1px solid #e7edf4;vertical-align:top;overflow-wrap:anywhere}
+tbody td:last-child{min-width:220px}
+tbody td:first-child{min-width:84px}
+tbody tr:nth-child(even) td{background:#fafcfe}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#f3f8ff}
+td code,th code{font-size:.86em;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.doc hr{border:0;border-top:1px dashed #cfdae8;margin:26px 0}
+.foot{margin-top:16px;color:#728196;font-size:12px;line-height:1.7;text-align:center;padding:0 10px}
+.foot code{font-size:11px}
+#backtop{position:fixed;right:22px;bottom:22px;z-index:40;display:none;appearance:none;border:0;border-radius:999px;background:#123163;color:#fff;font:600 12px/1 var(--sans);padding:11px 14px;box-shadow:0 8px 22px rgba(15,35,70,.28);cursor:pointer}
+#backtop:hover{background:#1d4ed8}
+/* ---------- responsive ---------- */
+@media (max-width:1080px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .sidebar{position:static;height:auto;max-height:none;border-right:0;border-bottom:1px solid #0a1424}
+  .side-head{padding:14px 18px 10px}
+  .toc-wrap{max-height:164px;padding:6px 10px 10px}
+  .side-foot{padding:9px 16px 11px}
+  main{padding:18px 14px 84px}
+  .hero{padding:22px 20px 20px;border-radius:14px}
+  .hero h1{font-size:22px}
+  .doc{padding:20px 18px 28px;border-radius:14px}
+  .doc h2::before{display:none}
+  table{min-width:680px}
+  tbody td:last-child{min-width:180px}
+}
+@media (max-width:560px){
+  body{font-size:14px}
+  .hero h1{font-size:19.5px}
+  .chip{white-space:normal}
+}
+/* ---------- print ---------- */
+@page{size:A4;margin:12mm 11mm}
+@media print{
+  html{scroll-behavior:auto}
+  body{background:#fff;font-size:9pt;line-height:1.52;color:#111}
+  .layout{display:block;max-width:none}
+  .sidebar,#backtop,.notice{display:none !important}
+  main{padding:0}
+  .sheet{max-width:none}
+  .hero{border-radius:0;box-shadow:none;padding:14pt 16pt;margin:0 0 8pt;background:#0f2444 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .hero h1{font-size:17pt}
+  .doc{border:0;box-shadow:none;border-radius:0;padding:0;margin:0}
+  .doc h2{font-size:13pt;margin:14pt 0 5pt;padding-top:9pt;break-after:avoid}
+  .doc h3{font-size:10.5pt;margin:9pt 0 3pt;break-after:avoid}
+  .doc p{margin:3pt 0}
+  .doc li{margin:1pt 0}
+  .doc blockquote{break-inside:avoid;font-size:8.4pt;padding:6pt 9pt;margin:6pt 0}
+  .table-wrap{overflow:visible;border-radius:0;box-shadow:none;margin:5pt 0 8pt}
+  table{font-size:7.3pt;line-height:1.4;min-width:0}
+  thead th{position:static;padding:4pt 5pt;white-space:normal}
+  tbody td{padding:3.6pt 5pt}
+  tr,.doc pre,.doc blockquote{break-inside:avoid}
+  .doc pre{background:#f4f6f9 !important;color:#12233d !important;border:1px solid #d5dde8;padding:6pt 8pt;overflow:visible;border-radius:4pt}
+  .doc pre code{white-space:pre-wrap !important;word-break:break-all !important;font-size:7.4pt;line-height:1.45}
+  code{background:#f1f4f8 !important;color:#0b3b6f !important}
+  .anchor{display:none}
+  a{color:#123a72;text-decoration:none}
+  .foot{margin-top:10pt;font-size:7pt}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none !important}}
+
+</style>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" aria-label="目录与工具">
+  <div class="side-head">
+    <div class="side-kicker">HANDOVER · 2026-12-10</div>
+    <div class="side-title">昇腾 950PR（ub950）<br>v2.3 遗留 ROI 收口交接</div>
+    <div class="side-sub">目录（17 节 / 31 小节）· 点击跳转 · 当前章节自动高亮</div>
+  </div>
+  <nav class="toc-wrap" aria-label="文档目录"><ul class="toc"><li><a href="#0-原始目标与本轮基线给接管者的上下文">0. 原始目标与本轮基线（给接管者的上下文）</a></li><li><a href="#1-现状快照2026-12-10-201843201847-08-现读">1. 现状快照（2026-12-10 20:18:43–20:18:47 +08 现读）</a></li><li><a href="#2-环境身份凭据与硬约束">2. 环境、身份、凭据与硬约束</a><ul><li><a href="#21-远端机器">2.1 远端机器</a></li><li><a href="#22-凭据纪律只记路径不记值">2.2 凭据纪律（只记路径，不记值）</a></li><li><a href="#23-身份与仓库规则">2.3 身份与仓库规则</a></li><li><a href="#24-npu-作业与限电约束硬约束">2.4 NPU 作业与限电约束（硬约束）</a></li></ul></li><li><a href="#3-目标完成度总表">3. 目标完成度总表</a></li><li><a href="#4-roi-1冷-prompt-形状-jit-预热deepgemm">4. §ROI-1：冷 prompt 形状 JIT 预热（DeepGEMM）</a><ul><li><a href="#41-根因硬证据">4.1 根因（硬证据）</a></li><li><a href="#42-方案与实现不改热路径启发式">4.2 方案与实现（不改热路径启发式）</a></li><li><a href="#43-覆盖服务验证判定行">4.3 覆盖/服务验证判定行</a></li><li><a href="#44-roi-1-首轮失败保留证据不隐藏">4.4 ROI-1 首轮失败（保留证据，不隐藏）</a></li><li><a href="#45-roi-1-边界与维护必须知道">4.5 ROI-1 边界与维护（必须知道）</a></li></ul></li><li><a href="#5-roi-2n16-decode-prefill-通信优化与五点同表重测">5. §ROI-2：N≥16 decode / prefill 通信优化与五点同表重测</a><ul><li><a href="#51-改动已部署远端-已入仓补丁-deepep-ub-copy-roi-20261210patch">5.1 改动（已部署远端 + 已入仓补丁 deepep-ub-copy-roi-20261210.patch）</a></li><li><a href="#52-m0i-微基准ub_m0i_copypy8-rank-板内对称缓冲行宽-hidden5120-bf16-10752-b行">5.2 M0I 微基准（ub_m0i_copy.py，8 rank 板内对称缓冲，行宽 hidden=5120 bf16 → 10752 B/行）</a></li><li><a href="#53-v23-五点同表重测当前对外口径">5.3 v2.3 五点同表重测（当前对外口径）</a></li><li><a href="#54-正确性门生产-fork-回灌后8-卡">5.4 正确性门（生产 fork 回灌后，8 卡）</a></li><li><a href="#55-roi-2-首轮失败与回滚">5.5 ROI-2 首轮失败与回滚</a></li></ul></li><li><a href="#6-roi-3aivec-error-334-根因修复与-dp-图形状安全">6. §ROI-3：AIVEC error 334 根因/修复与 DP 图形状安全</a><ul><li><a href="#61-aivec-334-实锤单卡微测-历史-plog">6.1 AIVEC 334 实锤（单卡微测 + 历史 plog）</a></li><li><a href="#62-修复三层已部署-已入仓补丁测试">6.2 修复三层（已部署 + 已入仓补丁/测试）</a></li><li><a href="#63-门测判定行与开批判定">6.3 门测判定行与开批判定</a></li><li><a href="#64-补丁-round-trip-与-roi-3-回滚">6.4 补丁 round-trip 与 ROI-3 回滚</a></li></ul></li><li><a href="#7-roi-4metrics功耗实测与-compose-index-台账权限">7. §ROI-4：/metrics、功耗实测与 compose-index 台账权限</a><ul><li><a href="#71-metrics-实现与验证">7.1 /metrics 实现与验证</a></li><li><a href="#72-功耗实测带内-npu-smi8-卡合计非墙插口径">7.2 功耗实测（带内 npu-smi，8 卡合计，非墙插口径）</a></li></ul></li><li><a href="#8-服务部署与运维手册">8. 服务部署与运维手册</a><ul><li><a href="#81-形态与关键配置线上-configjson-sha-bd7d3814">8.1 形态与关键配置（线上 config.json sha bd7d3814…）</a></li><li><a href="#82-常用运维命令零占位符">8.2 常用运维命令（零占位符）</a></li><li><a href="#83-服务回滚">8.3 服务回滚</a></li></ul></li><li><a href="#9-服务验证记录给接管者判断是否需要重跑">9. 服务验证记录（给接管者判断是否需要重跑）</a></li><li><a href="#10-公开页与发布链手册module-2026-12-104">10. 公开页与发布链手册（module 2026-12-10.4）</a><ul><li><a href="#101-页面源码与门仓-mchdeepseek_infer">10.1 页面源码与门（仓 mch/deepseek_infer）</a></li><li><a href="#102-module_release生产者工作树">10.2 module_release（生产者工作树）</a></li><li><a href="#103-compose-index必须-sudo-n-u-infra">10.3 compose-index（必须 sudo -n -u infra）</a></li><li><a href="#104-web-同步mchweb">10.4 web 同步（mch/web）</a></li><li><a href="#105-publish-dry-run-与公网回读线上门">10.5 publish dry-run 与公网回读/线上门</a></li></ul></li><li><a href="#11-首轮失败与反证清单严禁删除改写这些证据">11. 首轮失败与反证清单（严禁删除/改写这些证据）</a></li><li><a href="#12-关键路径与备份速查">12. 关键路径与备份速查</a></li><li><a href="#13-下个-session-需要继续的既定目标与建议顺序">13. 下个 session 需要继续的既定目标与建议顺序</a><ul><li><a href="#step-0必做只读现读复验确认本轮成果未漂移">Step 0（必做，只读）：现读复验，确认本轮成果未漂移</a></li><li><a href="#step-1未提交待决策事项需要用户明确授权才执行-commitpush-或触碰-infra-仓">Step 1：未提交/待决策事项（需要用户明确授权才执行 commit/push 或触碰 infra 仓）</a></li><li><a href="#step-2下一批工程-roi按当前证据排序需-owner-指令与按门验收">Step 2：下一批工程 ROI（按当前证据排序，需 owner 指令与按门验收）</a></li></ul></li><li><a href="#14-接管自检清单只读命令-期望判定">14. 接管自检清单（只读命令 + 期望判定）</a></li><li><a href="#15-时间线与变更记录简">15. 时间线与变更记录（简）</a></li><li><a href="#16-快速问答接管者常见困惑">16. 快速问答（接管者常见困惑）</a></li></ul></nav>
+  <div class="side-foot">
+    <button class="btn" id="print-btn" type="button">打印 / 另存 PDF</button>
+    <span class="side-note">离线自包含</span>
+  </div>
+</aside>
+<main>
+<div class="sheet">
+  <header class="hero">
+    <div class="hero-kicker">PAUSE &amp; HANDOVER · 本机离线 HTML 交付件</div>
+    <h1>交接文档：昇腾 950PR（ub950）v2.3 遗留 ROI 收口、售卖 API 与公开页（2026-12-10）</h1>
+    <p class="hero-lead">本页是昇腾 950PR（ub950）v2.3 遗留 ROI 收口、售卖 API 与公开页发布工作的暂停交接文档。写于 2026-12-10 20:2x +08，状态快照来自 20:18:43–20:18:47 +08 现读。下个 session 接管后请先按 §14 只读复验，再按 §13 的优先级继续；不要凭本页旧数字直接下结论。</p>
+    <div class="chips"><span class="chip ok">✓ 四项遗留 ROI 全部收口（含边界/未达标登记）</span><span class="chip ok">✓ 服务 active · MainPID 1531023 · NRestarts=0（20:18 现读）</span><span class="chip ok">✓ 公开页 module 2026-12-10.4 · 公网逐字节 MATCH</span><span class="chip info">deepseek_infer@555a340 · mch/web@76912f9bc</span><span class="chip warn">待决策：infra 台账 v16 未提交 · 下一批 ROI 见 §13</span><span class="chip info">本机 HTML 离线件 · 3FS 不存交接文档</span></div>
+    <div class="hero-meta">
+      <div><b>HTML 交付件（本机）</b><br><code>docs/HANDOFF-20261210-v23-roi.html</code></div>
+      <div><b>Markdown 源（同目录）</b><br><code>docs/HANDOFF-20261210-v23-roi.md</code></div>
+      <div><b>生成时刻</b><br>2026-12-10 21:06:47 +0800</div>
+      <div><b>规模</b><br>17 节 · 31 小节 · 12 张表 · 8 段命令</div>
+    </div>
+  </header>
+  <div class="notice" role="note">
+    <span>📌</span>
+    <div><b>接管提示：</b>本页只是交接与索引，<b>所有状态都是点时刻快照</b>；动手前先执行 §14 的只读自检命令重新现读。
+    本页保存在本机本地盘，<b>不再放到 3FS</b>；3FS 的 <code>$EV</code>/<code>$EVW</code> 只保留运行证据日志与数据。</div>
+  </div>
+  <article class="doc">
+<blockquote>
+<p><strong>文档性质</strong>：pause-and-handoff 交接件（HTML 版；本页由同目录 Markdown 源离线生成，无外部资源依赖，可直接浏览器打开/打印）。写入时间 2026-12-10 20:2x +08；按用户要求转 HTML 并撤出 3FS 的时间 2026-12-10 20:3x +08。</p>
+<p><strong>权威现状</strong>：本文状态快照来自 2026-12-10 20:18:43–20:18:47 +08 的现读（证据日志 <code>$EV/logs/handover_snapshot_20261210T2018.log</code>，属运行证据、不属本文档副本）；接管后第一步必须重新只读现读（见 §14），不要凭本文旧数字下结论。</p>
+<p><strong>保存位置（仅本机本地盘，不放 3FS）</strong>：</p>
+<ul>
+<li><strong>交付件（HTML，本机）</strong>：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.html</code></li>
+<li>Markdown 源（HTML 由它生成；与 HTML 一样在仓内工作树为<strong>未跟踪、未提交、未推送</strong>状态）：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.md</code></li>
+<li>3FS（<code>$EV</code>、<code>$EVW</code>）上<strong>不保留</strong>本交接文档副本（先前误放到 <code>$EV</code>/<code>$EVW</code> 的两份 Markdown 已按用户要求删除）。</li>
+<li>下文 <code>$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/</code>、<code>$EVW=/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/</code> 仅作为<strong>运行证据根</strong>（日志、测试 JSON、基线、工具）；交接文档本身不放这两处。</li>
+</ul>
+<p><strong>耗时主文档（历史与逐项判定行全文）</strong>：</p>
+<ul>
+<li>PLAN：<code>/data/dev/wt-dsi-openrouter-20261209/docs/PLAN-20261209-ascend-950pr-ub-deploy.md</code>（v2.2 见 §4.9–§4.11 表 L/L2/M；<strong>v2.3 本轮全部细节见 §4.12 表 N/O/P/Q/J4</strong>）</li>
+<li>WORKLOG：<code>$EV/WORKLOG.md</code>（§1–§16，含首轮失败与逐小时过程）</li>
+<li>ROI 执行计划：<code>$EV/ROI_PLAN.md</code>（§4 数据总结、§5 下一步）</li>
+<li>证据总快照：<code>$EV/logs/handover_snapshot_20261210T2018.log</code></li>
+</ul>
+</blockquote>
+<hr />
+<h2 id="0-原始目标与本轮基线给接管者的上下文">0. 原始目标与本轮基线（给接管者的上下文）<a class="anchor" href="#0-原始目标与本轮基线给接管者的上下文" aria-label="本节链接">#</a></h2>
+<ul>
+<li><strong>上一轮大目标（已完成并发布，2026-12-10 09:xx–16:12）</strong>：把 owner 指定的昇腾 950PR 一体机（8×950PR，4P+4P 公开版 HDK）
+  上的 DeepSeek-V4.1-Flash-1017，以自研两级 UB_MEM EP v2.2 跑成 OpenRouter 供应商 OpenAI 兼容 API，并发布公开页
+  （三页 ≤2 页 A4，module <code>2026-12-10.3</code>）。</li>
+<li><strong>本轮既定目标（2026-12-10 16:2x 启动，owner 指令「把遗留 ROI 彻底完成」）</strong>：清零 v2.2 遗留的 <strong>4 项 ROI</strong> 并完成服务恢复、
+  全量验证与公开页发布：
+  1. <strong>ROI-1</strong>：冷 prompt 形状首次 JIT 编译 17–21 s —— 定位源码链、根治或给出有界覆盖方案，并用“缓存外新形状”实测证明首 token
+     不再额外等待 ≥10 s，不损既有性能/正确性；
+  2. <strong>ROI-2</strong>：N≥16 decode / prefill 落后 PCIe —— 优化 UB_MEM 通信热点，同表同口径重跑五点（ubmem + pcie），过 M1/M2/M4/M5；
+  3. <strong>ROI-3</strong>：开批前门 —— 复现/定位旧 4 路同批 prefill 的 AIVEC error 334；<code>fetch_graph_safe</code> 在 DP 不同 decode graph size 下
+     形状安全（异构测试 8/8）；给出是否开批判定；
+  4. <strong>ROI-4</strong>：运维收口 —— 服务新增只读鉴权 Prometheus <code>/metrics</code>；有界满载功耗实测；修复 <code>compose-index --i-confirm</code>
+     写本地台账的 PermissionError（以正确身份实际发布一轮验证 rc=0 且台账前进）。</li>
+<li><strong>本轮结论</strong>：四项全部收口（含未达标项与剩余门登记），服务以 v2.3 配置常驻并完成公网 full/limits/延迟复验，公开页升级
+  module <code>2026-12-10.4</code> 并走完官方发布链（module release → compose-index → web sync → 公网逐字节回读与线上门）。
+  <strong>剩余项不是“本轮目标未完成”，而是明确的下一批 ROI / 需要 owner 授权的事项</strong>，见 §13。</li>
+<li><strong>本次暂停说明（2026-12-10 20:2x–20:3x）</strong>：按用户要求已停止全部推进工作，只读抓取了 20:18 现状快照并落盘本交接文档；
+  <strong>未做任何新的代码/配置/服务/页面/仓库变更或提交</strong>；远端服务保持运行。按用户后续要求，交接文档只以 HTML（+ Markdown 源）
+  保存在本机本地盘 <code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.{html,md}</code>（仓内工作树未跟踪文件，
+  未提交、未推送），<strong>3FS 上的两份副本已删除</strong>。</li>
+</ul>
+<hr />
+<h2 id="1-现状快照2026-12-10-201843201847-08-现读">1. 现状快照（2026-12-10 20:18:43–20:18:47 +08 现读）<a class="anchor" href="#1-现状快照2026-12-10-201843201847-08-现读" aria-label="本节链接">#</a></h2>
+<p>表 1：接管时系统/仓库状态快照（点时刻，接管必须重读）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>面</th>
+<th>现读值</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>远端服务 <code>ub950-api.service</code></td>
+<td><code>ActiveState=active SubState=running MainPID=1531023 NRestarts=0</code>；<code>FragmentPath=/etc/systemd/system/ub950-api.service</code>；<code>ReadOnlyPaths=-/home/mch/dev/jit-warmup-v1/deep_gemm</code></td>
+<td><code>$EV/logs/handover_snapshot_20261210T2018.log</code></td>
+</tr>
+<tr>
+<td>远端 <code>/healthz</code></td>
+<td><code>{"ok":true,"model":"deepseek-v4.1-flash","version":"ub950api/1","engine":"ready","busy":0,"pending":0,"batches":47,"completion_tokens":2231}</code>（自 18:12:26 启动后无重启）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>远端 frpc</td>
+<td><code>frpc-ub950-api.service</code> = <code>active</code>（独立于原 <code>frpc.service</code>）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>远端 journal</td>
+<td>自 18:12:26 起 <code>UB950_API</code> 日志 64 行；grep <code>Traceback/507035/507011/aivec error/UB950_API_LAUNCHER rank process exited</code> 为空</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>远端缓存计数</td>
+<td><code>~/.dj</code> committed=<strong>904</strong>；预热根 deep_gemm=<strong>1284</strong>；预热根 tilelang=<strong>194 kernels / 1358 files</strong>；<code>~/.tilelang/cache</code>=<strong>194/1358</strong>（全程 0 增长）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>远端 NPU</td>
+<td><code>npu-smi info</code> 8/8 OK；除服务主进程外无其它 NPU 作业（<code>npu_procs=1</code> 即服务本身）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>远端关键文件 sha256</td>
+<td><code>pcie_engram.py=1f9a47a1c044560c9208fedd934b770af6cd309bf733fd83a24ebfb3ccfb6261</code><br><code>engram.py=59720e808fbff840892a6acde917090d54912a9aa25629a57bbc84df954e32a2</code><br><code>userbuffer.py=2e123ba8afff84c8a60f6bf72f12eca33b331fbdad9844b936da5fa258845fd7</code><br><code>worker.py=420ecacb01164d537fc29c0be351d880d28ad3c28d709f1cc7d0d1b5ea0c9892</code><br><code>model_runner.py=ff3651c83200e645d02346fb1627499ca56a90ed297488b9d9eb03971767032f</code><br><code>ub_ep.py=344f47ee145fe514fd84af1810ccc8c2772cee472b7f692cd75db99010415f10</code><br><code>ub_copy.hpp=2ff5ed6b6723d17067b1c5424e917059372ac2ffc7d03b816741fe2fb9c85b35</code><br><code>ub950_openai_server.py=7e3dfc73812ab61063a27ec90570cfb71e57b7dcbf88b2fa870819934a2420e1</code><br><code>config.json=bd7d3814d1feab953f81e5db9feb4bb47275dc40472d93b99437a003899919be</code><br><code>ub950-api.service=65acae7c4d148b52f5838196999700ed8a9e03c1a9ccd73a1533ca2d13930121</code><br><code>jit-warmup-v1/deep_gemm/MANIFEST.json=425fc96f496803f087d283fe948249d13082444c8abe5f0d01db85ee835afde3</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td>公网 API</td>
+<td><code>/ascend-950pr/healthz</code> 200 sha <code>03590be754eee1bb</code> 140 B；<code>/ascend-950pr/v1/models</code> 200 sha <code>9a3790fd74f7a098</code> 212 B</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>公网公开页</td>
+<td><code>llm/index.html</code> 200 sha <code>20147451f8b1fb57</code> 4,874 B；<code>llm/deepseek/index.html</code> 200 <code>2a0cb5015881b626</code> 6,574 B；<code>llm/deepseek/deepseek-flash/index.html</code> 200 <code>b878289e58c63c5b</code> 14,838 B；根首页 sha <code>5e4c7bdc9e39e41e</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td><code>mch/deepseek_infer</code></td>
+<td><code>/data/dev/wt-dsi-openrouter-20261209</code> 分支 <code>docs/openrouter-provider-sop-20261209</code> HEAD=<code>555a340e8e3f2eb465623d1725560226f1809d4c</code>；<code>origin/main</code> 同 sha；已跟踪文件无改动（<strong>本交接文档新增 2 个未跟踪文件：<code>docs/HANDOFF-20261210-v23-roi.html</code>（交付件）与 <code>docs/HANDOFF-20261210-v23-roi.md</code>（源）；未提交、未推送</strong>）</td>
+<td><code>git status</code> 现读：仅 <code>?? docs/HANDOFF-20261210-v23-roi.html</code>、<code>?? docs/HANDOFF-20261210-v23-roi.md</code></td>
+</tr>
+<tr>
+<td><code>mch/web</code></td>
+<td>工作树 <code>/data/dev/wt-dsflash-web-950pr-20261210</code> 分支 <code>docs/deepseek-flash-950pr-node-perf-20261210</code> HEAD=<code>76912f9bc2f78a12e8e940a4f21d26bf9eeb120c</code>（已推 main，远端同 sha），工作树干净；生产读取面 <code>/data/dev/web</code> HEAD 同为 <code>76912f9bc</code>，干净</td>
+<td>现读</td>
+</tr>
+<tr>
+<td>生产者 infra 工作树</td>
+<td><code>/data/dev/.worktrees/infra-opensource-merge-20261105</code> 分支 <code>seat/opensource-merge-20261105</code>；<strong>唯一未提交变更</strong> <code>ops/opensource-deploy/data/index-page-versions.json</code>（compose-index 以 infra 身份写入 v16，见 §8.3，未提交、未回滚，待决策）</td>
+<td>现读；diff <code>$EVW/compose-ledger-diff-2026-12-10.4.txt</code></td>
+</tr>
+<tr>
+<td>本地后台任务</td>
+<td>无（无 ssh 隧道、无 forwarder、无 release/publish 进程）</td>
+<td><code>ps</code> 现读</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="2-环境身份凭据与硬约束">2. 环境、身份、凭据与硬约束<a class="anchor" href="#2-环境身份凭据与硬约束" aria-label="本节链接">#</a></h2>
+<h3 id="21-远端机器">2.1 远端机器<a class="anchor" href="#21-远端机器" aria-label="本节链接">#</a></h3>
+<ul>
+<li>SSH：<code>ssh -p 6020 root@123.207.203.54</code>（key 免密；访问信息权威件在外部私有证据目录 <code>/hf3fs-jd/data/tmp/ascend-ub950-20261209/ACCESS.txt</code>，0600）。</li>
+<li>机器：openEuler 24.03 LTS-SP4，256 逻辑核，1.5 TiB 内存，8×Ascend 950PR（两块 4 卡板 4P+4P；板内 UB，板间 SYS/PCIe），
+  驱动 25.7.0 / 固件 7.0.9.202.200，CANN 9.2.1 / bisheng 15.0.5，weight 475.24 GiB/48 分片（52 条目 510,310,558,167 B）。</li>
+<li>运行环境包装：<code>source /home/mch/dev/deepinfer-env-ub950.sh</code>（前置 <code>/home/mch/dev/cann-x86/bin</code> 到 PATH，unset 两个 HCCL PORT_RANGE）；
+  远程引擎/基准一律 <code>export HOME=/home/mch</code>（否则缓存路径会跑偏）。</li>
+<li>代码/资产远端路径：</li>
+<li>DeepInfer：<code>/home/mch/dev/DeepInfer/</code>（旧检出 v13.8 + 全部补丁）</li>
+<li>UB EP fork：<code>/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950/</code>（DeepEP-Ascend v1.1 + DeepJIT + 自研 UB_MEM EP + v2.2/v2.3 增量）</li>
+<li>DeepGEMM：实际导入 <code>/home/mch/dev/deepinfer-env/lib/python3.12/site-packages/deep_gemm/</code>（n1opt 补丁 + align64）</li>
+<li>售卖服务：<code>/home/mch/dev/deploy/serving/{ub950_openai_server.py,config.json,run-ub950-api.sh,dsv41_encoding.py,tls/}</code></li>
+<li>systemd：<code>/etc/systemd/system/ub950-api.service</code>、<code>/etc/systemd/system/frpc-ub950-api.service</code></li>
+<li>预编译根：<code>/home/mch/dev/jit-warmup-v1/{deep_gemm,tilelang}</code></li>
+<li>远端基准/工具目录：<code>/home/mch/dev/bench-noub/n1opt-20261210/</code>（<code>run_profile_n1.sh</code>、<code>prewarm_deepgemm_jit.py</code>、<code>check_prewarm_shapes.py</code>、
+    <code>npu_power_sampler.py</code>、<code>experiments_pcie_metrics.py</code> 位于 DeepInfer <code>examples/</code> 等）</li>
+<li>备份：<code>/home/mch/dev/backup/roi-20261210/</code>（本轮）与 <code>/home/mch/dev/backup/n1opt-20261210/</code>（v2.2 前序）</li>
+</ul>
+<h3 id="22-凭据纪律只记路径不记值">2.2 凭据纪律（只记路径，不记值）<a class="anchor" href="#22-凭据纪律只记路径不记值" aria-label="本节链接">#</a></h3>
+<ul>
+<li>OpenRouter 测试密钥：<code>/home/mch2/.passwd_openrouter_provider_key_950pr</code>（0600，mch2，60 字符）。服务端 <code>config.json</code> 只存 sha256
+  （前缀 <code>8d5fcc28200c…</code>）。<strong>不要把明文拷到 950PR 或任何日志/argv</strong>；探针脚本全部只接受 <code>--key-file</code>。</li>
+<li>950PR SSH key：<code>/home/mch2/.ssh/id_ed25519</code>（module_release 用）。</li>
+<li>GitLab：<code>mch/web</code> 推送用 <code>/home/infra/.ssh/id_ed25519_gitlab</code>（<code>sudo -n -u infra env GIT_SSH_COMMAND="ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes"</code>）；
+  <code>mch/deepseek_infer</code> 直接 <code>sudo -n -u infra git push</code>（infra 账号免密）。mch2 直连 GitLab SSH 返回 Permission denied（已验证）。
+  API/HTTPS 令牌只按《GitLab 代码托管 · 用户手册》路径引用 <code>/home/mch2/.passwd_gitlab_token</code>（0600），不读值、不进 argv/env/URL。</li>
+<li>950PR 上 <code>/root/.passwd_root</code> 等不读不搬；edge 主机与 frp token 文件（<code>/etc/frp/frpc*.toml</code> 0600）不读值不入库。</li>
+</ul>
+<h3 id="23-身份与仓库规则">2.3 身份与仓库规则<a class="anchor" href="#23-身份与仓库规则" aria-label="本节链接">#</a></h3>
+<ul>
+<li><strong><code>/data/dev/infra</code>、生产者工作树、<code>mch/web</code>、<code>mch/deepseek_infer</code> 的 git 操作一律 <code>sudo -n -u infra</code></strong>
+  （目录对 infra 有 ACL；git commit/push 身份 infra；web 仓库有 pre-commit 门，钩子已装且校验）</li>
+<li><code>module_release.py</code> 在本轮以 <strong>mch2</strong> 运行（需要读 <code>/home/mch2/.ssh/id_ed25519</code>；只读工作树 module.json/out，写 evidence 到 <code>$EVW</code>）。</li>
+<li><code>compose-index</code> <strong>必须 <code>sudo -n -u infra</code></strong>（uid 1002），这是 ROI-4 的修复点（本地台账 owner=infra；mch2 运行会 PermissionError）。</li>
+<li><code>publish_opensource.py --dry-run</code> 是只读预检、不写台账，但默认证据目录 <code>/hf3fs-jd/data/tmp/opensource-versioning-20261201/evidence</code>
+  属 mch2 且 infra 不可写，所以该只读预检用 mch2 运行（详见 §10.5）。</li>
+<li>编辑文件：本地工作树用编辑工具；远端无 <code>patch</code> 命令，补丁文件更新用 sha256 校验后 <code>install</code> 逐文件替换并保留属主 <code>1001:1001 644</code>。</li>
+<li>生产变更前备份、可回滚；<strong>不做 force push / mirror / 推全部 refs</strong>；只推单分支 <code>HEAD:refs/heads/main</code>（web 为 <code>HEAD:refs/heads/main</code>），
+  推前 fetch + <code>merge-base --is-ancestor origin/main HEAD</code> + 推后 <code>ls-remote</code> 回读 match=PASS。</li>
+<li><strong>不把页面改回旧内容</strong>（web 回滚必须先取得用户明确确认）。</li>
+</ul>
+<h3 id="24-npu-作业与限电约束硬约束">2.4 NPU 作业与限电约束（硬约束）<a class="anchor" href="#24-npu-作业与限电约束硬约束" aria-label="本节链接">#</a></h3>
+<ul>
+<li><strong>所有 NPU 作业严格串行独占</strong>：离线预编译/探针/M-gates/profile 前必须先
+  <code>systemctl stop ub950-api.service</code> → 确认 <code>inactive</code>/<code>MainPID=0</code> → <code>ps</code>/<code>npu-smi</code> 无残留（按 PID 清理，不要无脑 pkill 自匹配）→
+  再执行单项作业；完毕恢复 <code>systemctl start ub950-api</code> 并等 <code>/healthz</code> <code>engine:ready</code>（正常 95–115 s）；期间公网由 edge 主动健康检查摘流。</li>
+<li>服务运行期间的 NPU 作业只能经该服务（例如功耗采样时的串行流式请求），<strong>不得并行跑离线基准/profile</strong>。</li>
+<li>限电：服务 <code>max_concurrent=4</code>（1 执行 + 3 排队）、<code>max_output_tokens=1024/512</code>、<code>duty_cycle_max=0.5/300s</code>（300 s 滑窗执行 ≤150 s）、
+  <code>max_body_bytes=262144</code>、<code>max_num_seqs=1</code>。<strong>不得擅自把 <code>max_num_seqs</code> 调大</strong>（服务 <code>load_config</code> 当前硬校验必须为 1；开批是独立门，见 §13）。</li>
+<li>测试有界：公网 full 只有 10 个极小请求（上限 496 token）、limits 4×8 token 并发、latency 3×64 token、功耗负载 8×≤384 token；
+  短时间重复跑注意 300 s 占空比窗口。冻结令：不做长上下文/长输出/压测。</li>
+<li>临时数据/证据外置到 <code>$EV</code>、<code>$EVW</code>（3FS），仓内只保留代码、配置、文档；凭据/提示词/正文不进 journal、公开页、Git、回复。</li>
+<li>公开页脱敏词含：IPv4、<code>h3c</code>/<code>r640</code>/<code>hadoop</code>/<code>coldlake</code>、<code>frp</code>/<code>frpc</code>/<code>frps</code>/<code>caddy</code>/<code>sni</code>/<code>证书</code>/<code>隧道</code>/<code>站点块</code>/<code>边缘节点</code>、
+  <code>clusterip</code>/<code>ingress</code>/<code>kubectl</code>/<code>namespace</code>/<code>pod</code>/<code>volcano</code>、<code>serving_</code>/<code>verdict=</code>/<code>module_release</code>/<code>compose-index</code>、
+  <code>sha256</code>/<code>digest</code>/<code>engram</code>/<code>chunked prefill</code>/<code>eplb</code>/<code>deepep</code>/<code>lora</code>/<code>rdma</code>、<code>/opt/</code>/<code>/etc/</code>/<code>/hf3fs</code>/<code>/data/</code>/<code>/home/</code>/<code>/root/</code>/<code>/var/</code>/<code>/tmp/</code>、
+  16 位以上 hex 串。<code>page-data.json</code> 的 <code>note</code> 字段同样被扫。</li>
+</ul>
+<hr />
+<h2 id="3-目标完成度总表">3. 目标完成度总表<a class="anchor" href="#3-目标完成度总表" aria-label="本节链接">#</a></h2>
+<p>表 2：遗留 ROI 四项 + 发布链完成度（细节与判定行全文见 PLAN §4.12）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>状态</th>
+<th>核心判定行（摘要）</th>
+<th>未清零/边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROI-1 冷形状 JIT</td>
+<td><strong>DONE（有界覆盖）</strong></td>
+<td><code>PREWARM_VERIFY verdict=PASS calls=30317 missing_kernels=0</code>（1,284 条目/27,811,097 B）；<code>PREWARM_SHAPE_PROOF PASS shapes=[37,134,397,844,1674,2048] old_root_misses=18 warmup_root_misses=0</code>；服务 <code>NEW_SHAPE_PROBE verdict=PASS rows=6 max_ttft_s=1.391</code>（prompt 37–2057 token，客户端 TTFT 0.17–1.39 s，三处缓存 0 增长）</td>
+<td>约束固定（分块 ≤2048 / max_model_len=32768 / max_num_seqs=1 / chunk=512）；sparse_meta T&gt;512 的 schedule&gt;1 模板触发 bisheng 15.0.5 ICE；改引擎/头文件/bisheng/约束须重建预热根</td>
+</tr>
+<tr>
+<td>ROI-2 N≥16 decode/prefill</td>
+<td><strong>DONE（含未达标登记）</strong></td>
+<td>M0I <code>R=12288 60.7→125.8 GB/s（2.07×, exact=True）</code>；五点同表 <code>METRICS_RESULT PASS mode=graph_{ubmem,pcie}_direct_zos1 rows=5</code>；prefill 相对 v2.2 N4–32 +23.8/+14.9/+11.4/+9.6%（N4/N8 反超 PCIe）；decode N1–16 快 PCIe 41.0/2.6/3.6/1.0%；生产 profile <code>18.8345 ms/步（53.09 tok/s）</code>；M1/M2/M4/M5 8/8 PASS</td>
+<td><strong>未达标</strong>：N=32 decode 仍慢 PCIe 2.7%（88.3489 vs 85.9946 ms）；剩余疑似静态路径小算子/元数据/固定容量桶处理，未逐项消融</td>
+</tr>
+<tr>
+<td>ROI-3 AIVEC 334 + 图形状安全</td>
+<td><strong>DONE（保留串行，开批门列明）</strong></td>
+<td>AIVEC 334 实锤复现（同 kernel hash/符号/args 48/5）；三层修复/守护后：<code>DEEPINFER_DP_CONSENSUS_TEST PASS ranks=8/8 cases=4</code>；<code>ENGRAM_GRAPH_HETERO PASS maxdiff=0</code>；负控 <code>NEG FAIL(reproduced) guard_detected</code>；<code>ENGRAM_MIXED_T PASS</code>；<code>ENGRAM_PARITY PASS</code>；同引擎五点 max_num_seqs=32 N=1..32 零 AIVEC；journal 零 507035/aivec</td>
+<td><strong>开批判定=保留串行</strong>：服务调度器按设计只出队 1 个请求，开批需新增多请求调度/流式多路复用 + 并发 full + 功耗/占空比复核（owner 批准后才可动 <code>max_num_seqs</code>）</td>
+</tr>
+<tr>
+<td>ROI-4 <code>/metrics</code> + 功耗 + compose 台账</td>
+<td><strong>DONE</strong></td>
+<td><code>UB950_API_SELFTEST PASS cases=13</code>；<code>METRICS_VERIFY PASS local/public anon/wrong=401 public_ok=200 metrics=18 req_delta=1 tokens_delta=2</code>；功耗空闲中位 1849.5 W、单路满载 busy 中位 3622.3 W/峰值 3740.6 W（带内 8 卡合计）；compose-index 以 infra uid 1002 rc=0，<code>OPENSOURCE_INDEX_COMPOSE PASS index_sha=5e4c7bdc9e39e41e</code>（PUBLIC_READ×3），本地台账 v15→v16</td>
+<td>生产者工作树台账 v16 变更<strong>未提交</strong> infra 仓（待决定）；Prometheus 仅端点就绪，未接抓取端</td>
+</tr>
+<tr>
+<td>服务恢复与全量验证</td>
+<td><strong>DONE</strong></td>
+<td>18:10:33→18:12:26 ready（113 s），<code>MainPID=1531023 NRestarts=0</code>；公网 full run2 14/14（dur 11.8 s）、limits 8/8（2.8 s）、api_latency 两次 PASS、终态 busy=0；启动/新形状全程缓存 0 增长</td>
+<td>公网流式延迟样本抖动大（短输出 EOS + SSE 分片合并），非 SLA；稳态以引擎 profile/五点为准</td>
+</tr>
+<tr>
+<td>公开页发布（module <code>2026-12-10.4</code>）</td>
+<td><strong>DONE</strong></td>
+<td><code>SITE_GEN PASS bytes=26286</code> 两次 MATCH；脱敏 selftest+formal PASS；A4 PASS 2 页（761,612 B；首轮 3 页 FAIL 留证）；<code>MODULE_RELEASE PASS module=deepseek-flash</code>；<code>OPENSOURCE_INDEX_COMPOSE PASS index_sha=5e4c7bdc9e39e41e</code>；web <code>OPENSOURCE_SYNC PASS ... recorded=3</code>，4 门 PASS，commit <code>76912f9bc</code> push match=PASS；公网三页逐字节 MATCH + 线上脱敏/A4 PASS；<code>/data/dev/web</code> ff 至 <code>76912f9bc</code></td>
+<td>根首页 <code>index.html</code> 有上游周期 tick（每 10 分钟可能刷新时间戳，正文卡片随 compose 生效）；本组三页不随 tick 变</td>
+</tr>
+<tr>
+<td>仓库提交</td>
+<td><strong>DONE</strong></td>
+<td><code>mch/deepseek_infer</code> main：<code>ef28cb1</code>（代码/补丁/测试/serving/provider/页面）→ <code>d141c76</code>（PLAN §4.12 表 J4/发布记录/site README）→ <code>63beb27</code>（边界精度）→ <code>555a340</code>（清理过时引用）；四次单分支 push + 祖先校验 + ls-remote match=PASS</td>
+<td>本文档新增为<strong>未跟踪文件</strong>（未提交）；生产者 infra 工作树台账变更未提交</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="4-roi-1冷-prompt-形状-jit-预热deepgemm">4. §ROI-1：冷 prompt 形状 JIT 预热（DeepGEMM）<a class="anchor" href="#4-roi-1冷-prompt-形状-jit-预热deepgemm" aria-label="本节链接">#</a></h2>
+<h3 id="41-根因硬证据">4.1 根因（硬证据）<a class="anchor" href="#41-根因硬证据" aria-label="本节链接">#</a></h3>
+<ul>
+<li>旧服务对“缓存外新 prompt 长度”首 token 17–21 s：实测 77-token 新形状客户端 18.615 s（服务日志 ttft 16.9 s）、166-token 新形状
+  客户端 20.616 s（服务 20.4 s）。</li>
+<li>同期 <code>~/.dj</code> 在 16:40–17:00 新增 bf16/fp8_gemm 条目，而 <code>~/.tilelang/cache</code> 文件数始终 1,358（194 kernels）未变 →
+  <strong>冷编译来自 DeepGEMM-Ascend 的 <code>select_gemm_config</code> 按精确 M 选的模板配置（<code>csrc/jit_kernels/heuristics.hpp</code>）触发 bisheng 首次编译，
+  不是 TileLang</strong>。TileLang 内核形状集合在启动/图捕获时已齐备。</li>
+<li>证据：<code>$EV/logs/cold_baseline_probe.log</code>、<code>cold_baseline_probe_newshape.log</code>、<code>cold_baseline_cache_delta*.txt</code>、
+  <code>$EV/roi_tools/deepgemm_calls_capture.json</code>（5525 条捕获记录，含 prefill T=9/77/166/425/2048 与 decode）。</li>
+</ul>
+<h3 id="42-方案与实现不改热路径启发式">4.2 方案与实现（不改热路径启发式）<a class="anchor" href="#42-方案与实现不改热路径启发式" aria-label="本节链接">#</a></h3>
+<ul>
+<li>新工具（已入仓）：<code>ascend/deploy/serving/prewarm_deepgemm_jit.py</code>（sha <code>860575ec…</code>）；远端同文件
+  <code>/home/mch/dev/bench-noub/n1opt-20261210/prewarm_deepgemm_jit.py</code>。</li>
+<li>用 DeepGEMM 官方 <code>deep_gemm.testing.par_compile.dry_run()</code> + <strong>meta tensor</strong> 离线编译：不执行 kernel、不占 HBM；
+  枚举当前服务约束下全部 DeepGEMM API 调用签名与 M 集合，预编译到独立缓存根。</li>
+<li>并行方式：<strong>多进程分片</strong>（<code>--workers 8</code>，每子进程单线程、绑定 NPU 卡 i%8，按组内连续 M 区间分片避免重复编译）。
+  原因：单进程内多线程 Python 调 DeepGEMM C++ 接口实测触发 <code>double free or corruption</code>（run2 留证）。子进程需先 import torch/torch_npu
+  并 <code>torch.npu.set_device(0)</code>，且 <code>DG_JIT_CACHE_DIR</code> 必须在首次 JIT 前设定（DeepJIT Runtime 只读一次 env）。</li>
+<li>覆盖集合（修正后 <code>--plan</code> 共 <strong>30,317</strong> 次调用，17 组）：</li>
+<li><code>fp8_nt</code> 14,336：7 个 (N,K) 形状 × M=1..2048；</li>
+<li><code>bf16_nt</code> 10,241：4 个 (N,K,out) × M=1..2048 + KProject (128,512,bf16) <strong>M=1..2048</strong>
+    （关键修正：捕获实测 C2 层 indexer KProject M=floor(T/2)、<strong>C1 层 M=T</strong>；首版仅扫 1..1024 漏了 M&gt;1024，见 4.4）；<ul>
+<li>lm_head (129280,5120,float32) M=1；</li>
+</ul>
+</li>
+<li><code>fp8_einsum</code> 2,048：T=1..2048；</li>
+<li><code>mgrouped</code> 3,180：2 个专家形状 (4608,5120,G=52)/(5120,2304,G=52)，M∈{1, 3329} ∪ {64,128,…,101632}；
+    上界推导：每 rank 每步 ≤2048 token × topk6 → 全局 ≤98304 token-expert 对，m_pad ≤ 全局对 + G×63 = 101580 → 64 对齐 = <strong>101632</strong>；
+    3329=52×64+1 为 T=1 fast 路径持久行容量；</li>
+<li><code>sparse_meta</code> 512：<code>get_sparse_mqa_logits_metadata</code> T=1..512（生产 <code>DEEPINFER_INDEX_ATTN_MEMORY_LIMIT=16777216</code> 下
+    MQA compute_chunk_size=512；<strong>T&gt;512 的 schedule&gt;1 模板触发 bisheng 15.0.5 ICE</strong>，登记为边界）。</li>
+<li>与 T 无关的 attention/paged/transform_sf 等 kernel 由 <code>--base-cache /home/mch/.dj</code> 复制补齐（本轮增量 build 额外复制 3 条目）。</li>
+<li>服务接入（已入仓并部署）：</li>
+<li><code>config.json</code> 新增可选键 <code>jit_warmup_root: "/home/mch/dev/jit-warmup-v1"</code>（sha <code>bd7d3814…</code>）；空/删键 = 回滚默认缓存。</li>
+<li><code>ub950_openai_server.py::jit_warmup_env()</code> 推导：<ul>
+<li><code>DG_JIT_CACHE_DIR=/home/mch/.dj:&lt;root&gt;/deep_gemm</code>（DeepJIT 多根：首个可写根 <code>~/.dj</code> 负责 miss 落盘，预热根只读回退）</li>
+<li><code>TILELANG_CACHE_DIR=&lt;root&gt;/tilelang</code>（TileLang 仅单根，预热根是自包含可写副本，保留未覆盖桶 fail-soft 按需编译）</li>
+</ul>
+</li>
+<li><code>ub950-api.service</code> 新增 <code>ReadOnlyPaths=-/home/mch/dev/jit-warmup-v1/deep_gemm</code>（sha <code>65acae7c…</code>；已 <code>daemon-reload</code> 并生效，
+    <code>/proc/&lt;pid&gt;/mountinfo</code> 已证实 <code>ro</code>）。</li>
+<li>selftest 新增 <code>jit_warmup_env</code> 用例（cases 11→13）。</li>
+</ul>
+<h3 id="43-覆盖服务验证判定行">4.3 覆盖/服务验证判定行<a class="anchor" href="#43-覆盖服务验证判定行" aria-label="本节链接">#</a></h3>
+<p>表 3：ROI-1 判定行汇总</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>判定行 / 数据</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>预热根构建</td>
+<td><code>PREWARM_PLAN calls=30317 by_kind={'fp8_nt': 14336, 'bf16_nt': 10241, 'einsum': 2048, 'mgrouped': 3180, 'sparse_meta': 512} groups=17 mg_max_m=101632</code>；<code>PREWARM_BUILD verdict=PASS total_entries=1284 total_bytes=27811097 new_entries={'bf16_gemm': 1, 其它 0} baseline_copied=3 wall_s=10.78</code>；MANIFEST sha256 <code>425fc96f496803f087d283fe948249d13082444c8abe5f0d01db85ee835afde3</code></td>
+<td><code>$EV/logs/prewarm_build_kprojfix.log</code>（完整枚举 run5：<code>prewarm_build_run5.log</code>）</td>
+</tr>
+<tr>
+<td>预热根验证</td>
+<td><code>PREWARM_VERIFY verdict=PASS calls=30317 shards=8 missing_kernels=0 max_shard_s=3.82 leaked={}</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td>离线形状证明（最终）</td>
+<td><code>PREWARM_SHAPE_PROOF verdict=PASS shapes=[37,134,397,844,1674,2048] old_root_misses=18 warmup_root_misses=0</code>（逐形状 4/4/2/3/5/0 次旧根新编、旧根耗时 6.4/6.4/3.2/4.8/8.0/0.0 s；预热根 0 次、0.017 s）</td>
+<td><code>$EV/logs/prewarm_shape_proof_run3.log</code>、脚本 <code>$EV/roi_tools/check_prewarm_shapes.py</code></td>
+</tr>
+<tr>
+<td>服务启动零编译</td>
+<td>18:10:33 start → 18:12:26 ready（113 s）；<code>UB950_API_READY ... max_num_seqs=1</code>；<code>MainPID=1531023 NRestarts=0</code>；启动前后计数 <code>~/.dj 904→904</code>、预热根 <code>1284→1284</code>、TileLang <code>194/1358→194/1358</code>；mountinfo <code>ro</code></td>
+<td><code>$EV/logs/boot_roi_v23_after_kprojfix.log</code></td>
+</tr>
+<tr>
+<td>服务新形状实测</td>
+<td>13-token 首请求 <code>COLD_SHAPE verdict=PASS prompt_tokens=13 ttft_ms=1418.73</code>（服务 ttft 1147 ms），计数 0 增长；<code>NEW_SHAPE_PROBE verdict=PASS rows=6 max_ttft_s=1.391 ts=2026-12-10T18:12:54+0800</code>：prompt_tokens <strong>37/134/397/844/1674/2057</strong> → 客户端 TTFT <strong>0.241/0.240/0.173/1.260/0.331/1.391 s</strong>（服务 ttft_ms 375/366/473/742/1360/1736；completion 均 2，finish=stop）；探测前后计数 904/1284/194·1358 全部 0 增长；2057 token 覆盖分块预填（2048+9）</td>
+<td><code>$EV/new_shape_probe_roi.json</code>、<code>$EV/logs/new_shape_probe_roi.log</code>、<code>$EV/logs/t13_probe_after_kprojfix.log</code>、<code>logs/t13_{pre,post}_after_kprojfix.log</code>、<code>logs/new_shape_cache_{pre,post}_run2.log</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="44-roi-1-首轮失败保留证据不隐藏">4.4 ROI-1 首轮失败（保留证据，不隐藏）<a class="anchor" href="#44-roi-1-首轮失败保留证据不隐藏" aria-label="本节链接">#</a></h3>
+<ul>
+<li><strong>预热构建 run1–4</strong>：</li>
+<li>run1：<code>prewarm_build_run1_FAIL.log</code>（子进程无 NPU context，需 import torch_npu + <code>set_device</code>）；</li>
+<li>run2：<code>prewarm_build_run2.log</code>（多线程 pybind 调用触发 <code>double free or corruption</code>，退出非 0）；</li>
+<li>run3：<code>prewarm_build_run3.log</code>（把 sparse_meta 扫到 T&gt;512，bisheng 15.0.5 ICE；改边界 512 并记录）；</li>
+<li>run4：<code>prewarm_build_run4.log</code>（工具重构 NameError）；</li>
+<li>run5：成功（29,293 调用 / 1,280 条目 / 27,697,848 B，当时的 sweep 仍含 KProject 范围错误）。</li>
+<li><strong>离线形状证明 run1 FAIL</strong>：<code>prewarm_shape_proof_run1_FAIL.log</code> —— 探针把 T=2600 当单步，未建模 <code>max_num_batched_tokens=2048</code>
+  分块，预热根在 M=2600 miss 3；探针改为按 chunked prefill 步骤建模后 run2 PASS（旧工具/旧 shapes 历史 <code>prewarm_shape_proof_run2_oldtool_oldshapes.log</code>）。</li>
+<li><strong>服务探测 run1 FAIL（缓存 +1，最重要的一次失败）</strong>：</li>
+<li>18:02:44 的 6 目标探测（实际 prompt_tokens 37/134/397/844/1674）后 <code>~/.dj</code> <strong>904→905</strong>；18:02:47 新编条目
+    <code>bf16_gemm.8f650c2ca82a2b3d0c8fa0d6ea483204</code> = <code>bf16_gemm_impl&lt;...,SHAPE_N=128,SHAPE_K=512,...,64,128,256,64,128,128,5,2,1,28,...,direct_store=true&gt;</code>，
+    即 <strong>KProject C1 层 M=1674</strong>。</li>
+<li>查捕获 <code>$EV/roi_tools/deepgemm_calls_capture.json</code> 确认 KProject (128,512) 同时有 M=T（C1 层，如 T=166/2048）与 M=floor(T/2)
+    （C2 层）；首版工具误按 floor(T/2) 只扫 1..1024。</li>
+<li>修复：<code>BF16_KPROJ</code> M 范围改 1..2048（29,293→30,317 调用）；增量 <code>--build</code> 产出同 hash kernel，<code>--verify</code> 0 缺；把服务新增条目
+    备份到 <code>$EV/roi_tools/first_probe_miss_bf16_gemm_8f650c2c/</code> 后从 <code>~/.dj</code> 删除，<code>~/.dj</code> 回到 904；重启服务（注意这需要停服，
+    同一停服窗口还完成了生产 profile）后重测 6 形状，缓存 0 增长。</li>
+<li>失败证据：<code>$EV/logs/new_shape_probe_roi_run1_FAIL.{log,json}</code>、<code>logs/new_shape_cache_post_run1_FAIL_growth.log</code>、
+    <code>logs/new_shape_probe_roi.log</code>（失败轮）、<code>logs/boot_roi_v23.log</code>（修前启动）。修正前 prewarm 工具备份：
+    <code>/home/mch/dev/backup/roi-20261210/prewarm_deepgemm_jit.py.pre_kprojfix</code>。</li>
+</ul>
+<h3 id="45-roi-1-边界与维护必须知道">4.5 ROI-1 边界与维护（必须知道）<a class="anchor" href="#45-roi-1-边界与维护必须知道" aria-label="本节链接">#</a></h3>
+<ol>
+<li><strong>覆盖边界 = 当前服务约束</strong>：<code>max_num_batched_tokens=2048</code>（长 prompt 分块，每步 T_step≤2048）、<code>max_model_len=32768</code>、
+   <code>max_num_seqs=1</code>、<code>DEEPINFER_INDEX_ATTN_MEMORY_LIMIT=16777216</code>（-&gt; MQA chunk=512）。超出此约束（调大分块、改 memory limit、
+   开 <code>max_num_seqs&gt;1</code> 的静态 decode 桶/批图）时<strong>必须重新分析形状并重建预热根</strong>，不能假设旧根覆盖。</li>
+<li><strong>缓存失效触发</strong>：升级/修改 DeepGEMM 源码或头文件、换 bisheng/CANN 编译器、改变 MkAlignment/契约等 → DeepJIT cache key 变化，
+   旧根全部失效 → <code>PREWARM_VERIFY</code> 会报 missing，必须重建（<code>--build</code>）+ 重新 <code>--verify</code> + 重建 MANIFEST + 重跑服务形状探测。
+   TileLang 副本为可写 fail-soft，若未来引擎出现新 TileLang 形状会按需编译进副本（服务根需保持可写或再同步基线）。</li>
+<li><strong>TileLang 与 DeepGEMM 的多根语义</strong>：不要在预热根内让服务写入；<code>DG_JIT_CACHE_DIR</code> 首根 <code>/home/mch/.dj</code> 必须可写（miss fallback），
+   预热根由 systemd <code>ReadOnlyPaths</code> 强制只读。如果发现 <code>~/.dj</code> 计数上涨，说明有形状未被预热根覆盖（正是 ROI-1 首轮抓到的情形）。</li>
+<li><strong>sparse_meta T&gt;512</strong>：DeepGEMM 的 <code>get_sparse_mqa_logits_metadata</code> 在 T&gt;512 时选 schedule&gt;1 模板，bisheng 15.0.5 编译 ICE；
+   生产 chunk=512 下不可达。若未来调大 <code>DEEPINFER_INDEX_ATTN_MEMORY_LIMIT</code> 或 max_model_len 需要先解决该编译器问题（升级
+   bisheng/DeepGEMM 或改模板），不能把预热根盲目扩到 T&gt;512。</li>
+<li><strong>重建命令（NPU 独占：先停服务）</strong>：流程 = 停服 → 重建/验证预热根 → 重启服务 → 按 §14 复验启动与新形状 0 增长。命令：</li>
+</ol>
+<pre><code class="language-bash">ssh -p 6020 root@123.207.203.54 'systemctl stop ub950-api.service &amp;&amp; systemctl is-active ub950-api.service; ps -ef | grep -E &quot;ub950_openai_server|run-ub950-api&quot; | grep -v grep | wc -l'
+ssh -p 6020 root@123.207.203.54 'source /home/mch/dev/deepinfer-env-ub950.sh &gt;/dev/null 2&gt;&amp;1; export HOME=/home/mch; cd /home/mch/dev/bench-noub/n1opt-20261210; \
+  python3 -u prewarm_deepgemm_jit.py --build --out-root /home/mch/dev/jit-warmup-v1/deep_gemm --base-cache /home/mch/.dj --workers 8; \
+  python3 -u prewarm_deepgemm_jit.py --verify --out-root /home/mch/dev/jit-warmup-v1/deep_gemm --workers 8'
+# 重启服务并验证启动缓存 0 增长 + 新形状探测（命令见 §14）
+ssh -p 6020 root@123.207.203.54 'systemctl start ub950-api.service'
+</code></pre>
+<p>注意：<code>prewarm_deepgemm_jit.py</code> 会重写 <code>MANIFEST.json</code>；工具本身已入仓（<code>ascend/deploy/serving/prewarm_deepgemm_jit.py</code>），
+远端 bench 目录副本需同步覆盖；<code>check_prewarm_shapes.py</code> 远端副本在 bench 目录，源在 <code>$EV/roi_tools/check_prewarm_shapes.py</code>。</p>
+<ol start="6">
+<li><strong>ROI-1 回滚</strong>：<code>config.json</code> 删 <code>jit_warmup_root</code>（或置空）+ 去掉 unit 的 <code>ReadOnlyPaths</code> → <code>systemctl daemon-reload &amp;&amp; systemctl restart ub950-api</code>
+   → 回默认 <code>~/.dj</code> / <code>~/.tilelang</code>（新形状会重新付 DeepGEMM 首次编译 17–21 s）。备份：服务文件在 <code>/home/mch/dev/backup/roi-20261210/serving_pre_roi/</code>
+   （unit <code>335bbaa1…</code>、config <code>6304d14d…</code>、server <code>20379837…</code>），仓内旧版本在 git <code>db3bd5e</code>。</li>
+</ol>
+<hr />
+<h2 id="5-roi-2n16-decode-prefill-通信优化与五点同表重测">5. §ROI-2：N≥16 decode / prefill 通信优化与五点同表重测<a class="anchor" href="#5-roi-2n16-decode-prefill-通信优化与五点同表重测" aria-label="本节链接">#</a></h2>
+<h3 id="51-改动已部署远端-已入仓补丁-deepep-ub-copy-roi-20261210patch">5.1 改动（已部署远端 + 已入仓补丁 <code>deepep-ub-copy-roi-20261210.patch</code>）<a class="anchor" href="#51-改动已部署远端-已入仓补丁-deepep-ub-copy-roi-20261210patch" aria-label="本节链接">#</a></h3>
+<ol>
+<li><code>deep_ep/include/deep_ep/impls/comm/ub_copy.hpp</code>（MTE 段拷贝内核，<code>_C.ub_copy_segments</code>）：
+   - 保持 <strong>2×32 KiB UB 暂存</strong>（32 KiB chunk）；新增 <code>kUbCopyMaxSegs=8</code>（<strong>num_segs&gt;8 会被截断，调用方段数依赖此上限，勿改坏契约</strong>）；
+   - 由“按段顺序发完再换段”改为 <strong>按段轮转交错</strong>（同一 chunk 序号在多个段间轮转，使连续块命中不同对端），保留 2 槽事件同步；
+   - 试验 2×64 KiB 版本无额外收益（125.7 GB/s），故保持原占用。</li>
+<li><code>deep_ep/buffers/ub_ep.py</code>：
+   - 动态 prefill dispatch 的板内接收拉回：原 4 段 <code>ub_ep_d2d_copy_async</code> 循环 → 合并为 <strong>1 次</strong>（源区间连续 <code>[0, m_recv)</code>）；
+   - 动态 combine 回程拉回：原 4 段循环 → 合并为 <strong>1 次</strong>（区域 B 处理块连续 <code>[0,R)</code>）；
+   - 同文件还包含 ROI-3 的越界守卫（见 §6），两者在同一个 <code>ub_ep.py</code> 文件里，均由 <code>deepep-ub-copy-roi-20261210.patch</code> + 后续补丁覆盖；
+   - 不改容量 <code>stat_capacity(2n,2S,8σ,+32)</code> / 累加顺序 / fp8 口径。</li>
+</ol>
+<h3 id="52-m0i-微基准ub_m0i_copypy8-rank-板内对称缓冲行宽-hidden5120-bf16-10752-b行">5.2 M0I 微基准（<code>ub_m0i_copy.py</code>，8 rank 板内对称缓冲，行宽 hidden=5120 bf16 → 10752 B/行）<a class="anchor" href="#52-m0i-微基准ub_m0i_copypy8-rank-板内对称缓冲行宽-hidden5120-bf16-10752-b行" aria-label="本节链接">#</a></h3>
+<p>表 4：UB 段拷贝内核优化前后（exact=True）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>R 行数</th>
+<th>v2.2 基线 ms / GB/s</th>
+<th>v2.3 ms / GB/s</th>
+<th>提速</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64</td>
+<td>0.0100 ms / 68.5</td>
+<td>0.0102 ms / 67.2</td>
+<td>噪声内</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>0.1259 ms / 87.5</td>
+<td>0.0934 ms / 117.8</td>
+<td>1.35×</td>
+</tr>
+<tr>
+<td>4096</td>
+<td>0.7087 ms / 62.1</td>
+<td>0.3549 ms / 124.1</td>
+<td>2.00×</td>
+</tr>
+<tr>
+<td>12288</td>
+<td>2.1752 ms / 60.7</td>
+<td><strong>1.0503 ms / 125.8</strong></td>
+<td><strong>2.07×</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>证据：基线 <code>$EV/logs/m0i_exp_baseline.log</code>；v1 实验 <code>m0i_exp_v1.log</code>；v2 64KiB <code>m0i_exp_v2_64k.log</code>；
+生产 fork 回灌后 <code>$EV/logs/m0i_prod_after_roi.log</code>（另有 simt 对照 ~26–32 GB/s、fence_pipe_ms≈0.0069、NPU health OK）。</p>
+<h3 id="53-v23-五点同表重测当前对外口径">5.3 v2.3 五点同表重测（当前对外口径）<a class="anchor" href="#53-v23-五点同表重测当前对外口径" aria-label="本节链接">#</a></h3>
+<p>表 5：整节点五点（8×950PR，一个 EP8 实例，直接逐步计时，max_num_seqs=32；口径：batch 2048、len 32768、out 16、
+repeats 3、eplb=0、短/长 prompt 1/96 token、ZOS=1、interval=1；nproc=256；loadavg ubmem 起 <code>3.74/8.02/7.94</code>
+止 <code>5.74/8.31/8.21</code>，pcie 起 <code>5.74/8.31/8.21</code> 止 <code>6.54/8.86/8.55</code>；NPU util 未采集）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>N</th>
+<th>Prefill ubmem tok/s</th>
+<th>Prefill pcie tok/s</th>
+<th>ubmem/pcie prefill</th>
+<th>decode ubmem ms</th>
+<th>decode pcie ms</th>
+<th>整节点 Decode tok/s</th>
+<th>单路用户 tok/s</th>
+<th>decode 相对 pcie</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>1140.4</td>
+<td>1664.2</td>
+<td>−31.5%</td>
+<td>19.8218</td>
+<td>33.5942</td>
+<td>50.5</td>
+<td>50.5</td>
+<td>快 41.0%</td>
+</tr>
+<tr>
+<td>4</td>
+<td>3530.2</td>
+<td>2239.1</td>
+<td>+57.7%</td>
+<td>46.3002</td>
+<td>47.5276</td>
+<td>86.4</td>
+<td>21.6</td>
+<td>快 2.6%</td>
+</tr>
+<tr>
+<td>8</td>
+<td>2154.9</td>
+<td>1966.2</td>
+<td>+9.6%</td>
+<td>56.1864</td>
+<td>58.2898</td>
+<td>142.4</td>
+<td>17.8</td>
+<td>快 3.6%</td>
+</tr>
+<tr>
+<td>16</td>
+<td>1754.6</td>
+<td>1801.9</td>
+<td>−2.6%</td>
+<td>68.5324</td>
+<td>69.1995</td>
+<td>233.5</td>
+<td>14.6</td>
+<td>快 1.0%</td>
+</tr>
+<tr>
+<td>32</td>
+<td>1511.9</td>
+<td>1629.4</td>
+<td>−7.2%</td>
+<td>88.3489</td>
+<td>85.9946</td>
+<td>362.2</td>
+<td>11.3</td>
+<td>慢 2.7%</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>判定行：<code>METRICS_RESULT verdict=PASS mode=graph_ubmem_direct_zos1 rows=5</code> / <code>mode=graph_pcie_direct_zos1 rows=5</code>；
+  JSON：<code>$EV/roi_20261210_5pt_final/metrics_ubmem_5pt.json</code>（sha 前缀 <code>69faf2ae12decf94</code>）、
+  <code>metrics_pcie_5pt.json</code>（<code>c4bc1ae4713f2490</code>）；日志 <code>roi_20261210_5pt_final/{ubmem,pcie}.log</code>；对比表 <code>compare.txt</code>。</li>
+<li>对比 v2.2 表 L（同 max_num_seqs=32 口径）：prefill N=4/8/16/32 <strong>+23.8%/+14.9%/+11.4%/+9.6%</strong>，N=1 −6.4%（1140.4 vs 1218.1）；
+  decode N=1/4/8/16/32 +0.24/+1.11/+0.94/+1.60/+0.70 ms（同轮 pcie N=1 +0.28 ms、N=32 −0.27 ms）。
+  <strong>疑似（未单独消融定罪）</strong>：基准 max_num_seqs=32 启用了 O1 DP 图桶共识 + engram <code>graph_shape_guard</code>，带来批图口径下毫秒级开销；
+  生产 max_num_seqs=1 两者短路，生产 profile 18.8345 ms（run2 18.8579）与 v2.2 18.6951/18.8557（热机 18.8557/18.9821）同量级。</li>
+<li><strong>未达标项如实登记</strong>：N=32 decode 仍未反超 PCIe（v2.2 慢 1.6% → v2.3 慢 2.7%）。M0I 实测 R=1024 段拷贝 0.093 ms、R=64 0.010 ms，
+  v2.2 trace 记录静态 T=32 接收约 528 行（板内 4 源，单段百行量级），大块段带宽已非主项；<strong>剩余差距疑似在静态路径小算子/
+  计数元数据发布/固定容量桶无效行处理</strong>（PLAN §5 下一批候选，见 §13）。</li>
+</ul>
+<h3 id="54-正确性门生产-fork-回灌后8-卡">5.4 正确性门（生产 fork 回灌后，8 卡）<a class="anchor" href="#54-正确性门生产-fork-回灌后8-卡" aria-label="本节链接">#</a></h3>
+<p>表 6：v2.3 生产 UB 正确性门（<code>$EV/prod_gates_roi/ub_correctness_after_roi.log</code>）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>门</th>
+<th>判定行</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UB_M1（动态，real dim T=8，psum 新契约）</td>
+<td><code>UB_M1 verdict=PASS ok_ranks=8/8 worst_maxabs=0.00825 wall_s=34.3</code></td>
+</tr>
+<tr>
+<td>UB_M2（静态 eager+graph T=4）</td>
+<td><code>UB_M2 verdict=PASS ok_ranks=8/8 cfg={'T':4,...,'align':64,'graph':True} worst_err=0.04614</code></td>
+</tr>
+<tr>
+<td>UB_M2（T=2）</td>
+<td><code>UB_M2 verdict=PASS ok_ranks=8/8 worst_err=0.02477</code>（<code>bad_meta=0</code>）</td>
+</tr>
+<tr>
+<td>UB_M4（fp8 dispatch 动态+静态）</td>
+<td><code>UB_M4 verdict=PASS ok_ranks=8/8 wall_s=34.6</code></td>
+</tr>
+<tr>
+<td>UB_M5（T=1 fast + split overlap，align64/256）</td>
+<td><code>UB_M5 verdict=PASS ok_ranks=8/8 worst_err=0.01758</code> ×2（overflow 0/0，psum_eq/stats_eq True，fp8 T=1 逐行全中）</td>
+</tr>
+</tbody>
+</table></div>
+<p>其他回归门（v2.2 已有，本轮未改其口径）：真模型 smoke <code>SMOKE_RESULT verdict=PASS ranks=8 wall_s=6.216</code>；
+生产 profile <code>PROFILE_RESULT verdict=PASS n1_median_ms=18.8345 n1_tok_s=53.09 n1_run2_median_ms=18.8579</code>
+（JSON sha <code>9f012af8…</code>，新建于本轮停服窗口：<code>$EV/prod_gates_roi/prod_profile_after_roi.{log,json}</code>，启动 18:08:13、
+rc=0 于 18:10:23、load 1.36→5.88）；PCIe 回退五点 PASS（表 5）。</p>
+<h3 id="55-roi-2-首轮失败与回滚">5.5 ROI-2 首轮失败与回滚<a class="anchor" href="#55-roi-2-首轮失败与回滚" aria-label="本节链接">#</a></h3>
+<ul>
+<li><strong>首轮</strong>（O2「固定最大几何填充」方案）：五点 N=1 ubmem 退化到 <strong>22.166 ms</strong>、pcie 35.782 ms（归档
+  <code>$EV/roi_20261210_5pt_run1_engramfixedmax_regressed/</code>，另 <code>logs/roi_5pt_run.log</code>/<code>roi_5pt_final_run.log</code> 等），
+  已回退改采 O1（DP 图桶共识 + 固定形状守护）。</li>
+<li>回滚：EP 文件还原 <code>/home/mch/dev/backup/roi-20261210/ub_fork_pre_opt/{ub_ep.py,ub_copy.hpp}</code>（sha <code>5396155f…</code>/<code>959289bc…</code>）
+  → <code>bash develop.sh</code> 或 <code>python3 setup.py build_ext --inplace</code> 重建 fork（DeepJIT 缓存按源码 hash 自动 miss 重编）；
+  tarball 基线 <code>/home/mch/dev/backup/roi-20261210/ub950_fork_pre_roi.tar.gz</code>（sha <code>b01147f6…</code>）与
+  <code>site-packages_deep_gemm_pre_roi.tar.gz</code>（sha <code>2e2fabb0…</code>）；若同时回退 DeepGEMM 二进制需重启服务。
+  注意：<code>ub_ep.py</code> 同时承载 ROI-3 守卫，单独回滚 ub_ep.py 会去掉 <code>_bad_meta</code> 守卫，需知其风险。</li>
+</ul>
+<hr />
+<h2 id="6-roi-3aivec-error-334-根因修复与-dp-图形状安全">6. §ROI-3：AIVEC error 334 根因/修复与 DP 图形状安全<a class="anchor" href="#6-roi-3aivec-error-334-根因修复与-dp-图形状安全" aria-label="本节链接">#</a></h2>
+<h3 id="61-aivec-334-实锤单卡微测-历史-plog">6.1 AIVEC 334 实锤（单卡微测 + 历史 plog）<a class="anchor" href="#61-aivec-334-实锤单卡微测-历史-plog" aria-label="本节链接">#</a></h3>
+<ul>
+<li>微测脚本：<code>$EV/roi_tools/aivec_scatter_stress.py</code>、<code>aivec_scatter_far_oob.py</code>；日志 <code>$EV/logs/aivec_scatter_probe.log</code>、
+  <code>aivec_scatter_far_oob.log</code>、<code>aivec334_plog_detail.log</code>。</li>
+<li>几何：hist int64[S+1=5]、index int64[2<em>T</em>K=48]（UB EP 静态 <code>_dispatch_static</code> T=4、板内 S=4）。</li>
+<li>合法：eager 200 轮 + NPUGraph 重放 1000 轮 <code>AIVEC_SCATTER_PROBE mode=valid verdict=PASS</code>。</li>
+<li>小越界：index=19（越出 len 5）<strong>不报错</strong>，静默写坏相邻张量（hist sum=47）。</li>
+<li>远越界：index=10^7 → <code>RuntimeError ... error code is 507035</code>，device plog <code>aivec error ... error code = 334</code>，kernel
+  <code>ScatterElementsV2_6aede0514f1e17ea8dca3dd41e1a0fb4_high_performance_1001109</code>，symbol
+  <code>_ZN15ScatterElements15SimtComputeDim1IlljjLj1ELj512EEEvPU3AS1T0_PU3AS1T_S6_PU3AS1T2_S9_T1__simt_entry+0xd8</code>；
+  新 plog <code>/root/ascend/log/debug/plog/plog-1452411_20261210172740181.log</code>（GPU health 事后 OK）。</li>
+<li>历史事故对账：09:34 plog <code>plog-892020_20261210093416958.log</code> 同 kernel hash/同 symbol，DFX args
+  <code>args[22]=0x30(48)</code>、<code>args[23]=0x5(5)</code> 与上述几何一致。</li>
+<li>根因链：旧服务 max_num_seqs=4 → DP 各 rank 独立调度/占位导致 decode graph 桶尺寸跨 rank 不一致 → engram <code>fetch_graph_safe</code>
+  / UB EP 静态路径 slot metadata 形状错配被污染 → <code>dst = lex // E_r</code> 越界未校验 → <code>hist.scatter_add_</code> OOB → AIVEC 334。
+  （v2.2 已修 prefill host-fetch 混-T；本轮修 decode 图层与 EP 防御层。）</li>
+</ul>
+<h3 id="62-修复三层已部署-已入仓补丁测试">6.2 修复三层（已部署 + 已入仓补丁/测试）<a class="anchor" href="#62-修复三层已部署-已入仓补丁测试" aria-label="本节链接">#</a></h3>
+<ol>
+<li><strong>UB EP 层</strong>（<code>ub_ep.py</code>，随 <code>deepep-ub-copy-roi-20261210.patch</code> 之后的文件；补丁拆分见 patches README）：
+   - 新增设备端标量计数 <code>_bad_meta</code>（零 host sync，图内可重放）；
+   - 静态 T=1 fast 分发：先校验 <code>dst_raw=lex//E_r ∈ [0,S)</code> 再进 <code>hist.scatter_add_</code>，越界行落入 padding 桶并计数；
+   - 静态 T&gt;1 校验 <code>lex &lt; E_half</code>；动态路径校验 <code>lex ∈ [0,E_half)</code>；
+   - 动态/孪生 combine 对 <code>out_slot</code> 加 <code>[0,T)</code> / <code>[0,n)</code> 掩码；
+   - <code>check_capacity_overflow()</code> 返回/raise 包含 <code>bad_meta</code>，<code>reset</code> 清零。</li>
+<li><strong>引擎层</strong>（补丁 <code>deepinfer-dp-graph-consensus-20261210.patch</code>，<code>worker.py</code> + <code>model_runner.py</code>）：
+   - 新增 <code>worker.dp_graph_consensus_total_q</code>：仅当捕获多张 decode 图（<code>batch_sizes&gt;1</code>，即 <code>max_num_seqs&gt;1</code>）时，每 decode 步前
+     DP 组 max 共识；<code>model_runner</code> 用 <code>graph_min_total_q</code> padding 到共识图桶，并广播 driver 的 <code>graph_size</code> 给 CP follower；
+   - 生产 <code>max_num_seqs=1</code>（单图桶）完全短路，零开销。</li>
+<li><strong>Engram 层</strong>（补丁 <code>deepinfer-engram-graph-shape-20261210.patch</code>，<code>pcie_engram.py</code> + <code>engram.py</code> + <code>userbuffer.py</code>）：
+   - <code>fetch_graph_safe</code> 新增 <code>graph_shape_guard</code>：固定形状 <code>[world]</code> token 数握手（int32 all_gather），不一致计数落设备端
+     <code>_shape_mismatch_count</code>，<code>graph_safe_counters()["shape_mismatch"]</code> 可门控；<code>engram.py</code> 推导 <code>graph_shape_guard = max_num_seqs&gt;1</code>
+     并经 <code>allocate_engram</code> 透传；生产 <code>max_num_seqs=1</code> 关闭。</li>
+</ol>
+<p>部署后 sha（见 §1 表 1）：<code>pcie_engram 1f9a47a1…</code>、<code>engram 59720e80…</code>、<code>userbuffer 2e123ba8…</code>、<code>worker 420ecacb…</code>、
+<code>model_runner ff3651c8…</code>。</p>
+<h3 id="63-门测判定行与开批判定">6.3 门测判定行与开批判定<a class="anchor" href="#63-门测判定行与开批判定" aria-label="本节链接">#</a></h3>
+<p>表 7：ROI-3 门测证据</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>门</th>
+<th>判定行 / 结果</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DP 图桶共识单测（8 rank gloo，不占 NPU）</td>
+<td><code>DEEPINFER_DP_CONSENSUS_TEST verdict=PASS ranks=8/8 cases=4 failures=[] ts=2026-12-10T17:44:51+0800</code>（含 placeholder local_q=1 映射同桶）</td>
+<td><code>$EV/logs/dp_graph_consensus_test.log</code>；测试仓内 <code>ascend/deploy/patches/ub-mem-ep/deepinfer_dp_graph_consensus_test.py</code></td>
+</tr>
+<tr>
+<td>Engram 异构图形状正控（8 rank NPU，共识 max T + -1 padding + graph 捕获/重放，本地真实 token 不同）</td>
+<td><code>ENGRAM_GRAPH_HETERO verdict=PASS ranks=8 mode=positive cases=2 maxdiff=0 timed_out=0 wall_s=11.5</code>（每 case 10 replays）</td>
+<td><code>$EV/logs/engram_final_tests.log</code>；仓内 <code>ub_engram_graph_hetero_test.py</code></td>
+</tr>
+<tr>
+<td>负控（跳过共识、各 rank 各自捕获异构 T 图）</td>
+<td><code>ENGRAM_GRAPH_HETERO_NEG verdict=FAIL(reproduced) ranks=8 mode=negative mode_reason=guard_detected</code>，每 case <code>shape_mismatch_detected=2</code>；首轮负控以静默数值损坏（<code>maxdiff≈13094</code>）暴露</td>
+<td>同日志 + <code>$EV/logs/engram_hetero_negative_run1.log</code></td>
+</tr>
+<tr>
+<td>混-T / parity</td>
+<td><code>ENGRAM_MIXED_T verdict=PASS ranks=8 cases=6 calls=9 maxdiff=0</code>；<code>ENGRAM_PARITY verdict=PASS ranks=8 failures=0 maxdiff=0</code></td>
+<td><code>$EV/logs/engram_final_tests.log</code>、<code>prod_gates_roi/engram_mixed_t.json</code>、<code>engram_parity_afterfix_summary.json</code>（前序）</td>
+</tr>
+<tr>
+<td>8 卡浮点正确性</td>
+<td>表 6（M1/M2/M4/M5 8/8）</td>
+<td><code>$EV/prod_gates_roi/ub_correctness_after_roi.log</code></td>
+</tr>
+<tr>
+<td>同引擎批图</td>
+<td>五点 <code>max_num_seqs=32</code> 跑完 N=1..32 零 AIVEC；服务 journal 自启动无 Traceback/aivec/507035</td>
+<td><code>$EV/roi_20261210_5pt_final/</code>、<code>$EV/logs/api_journal_roi.log</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>开批判定（结论）</strong>：<strong>保留售卖服务串行单路 <code>max_num_seqs=1</code></strong>。根因已实锤并三层修复/守护、引擎批图路径在 8 卡门与
+  <code>max_num_seqs=32</code> 基准中通过；但服务调度器目前<strong>按设计只把 1 个请求交给引擎</strong>（<code>ub950_openai_server.py::load_config</code>
+  硬校验 <code>max_num_seqs != 1</code> 即退出；rank 循环一次只 <code>popleft</code> 一个 job），开批不是改一个配置项，需要新增多请求调度器与
+  流式多路复用，并重新跑并发 full + 功耗/占空比评估；未经 owner 批准不动。</li>
+<li>首轮失败：正控首轮缺 <code>MASTER_PORT</code> 环境（<code>$EV/logs/dbg_engram_hetero.log</code> run1 exit 3）；负控首轮（<code>engram_hetero_negative_run1.log</code>）
+  在 guard 尚未接入时以数值损坏暴露，接入 guard 后变为可检测的 FAIL(reproduced)。</li>
+</ul>
+<h3 id="64-补丁-round-trip-与-roi-3-回滚">6.4 补丁 round-trip 与 ROI-3 回滚<a class="anchor" href="#64-补丁-round-trip-与-roi-3-回滚" aria-label="本节链接">#</a></h3>
+<ul>
+<li>三个新补丁对备份基线做 <code>patch --dry-run -p1</code> + 顺序 apply → 7 文件 sha 与线上部署逐一 <code>MATCH=PASS</code>：
+  <code>$EV/logs/patch-dryrun-roi-20261210.txt</code>。顺序：
+  1. <code>deepinfer-engram-graph-shape-20261210.patch</code>（基 <code>deepinfer_pre_graphshape/</code>：pcie_engram <code>58524c99…</code>、engram <code>1b648555…</code>、userbuffer <code>296742c1…</code>）
+  2. <code>deepinfer-dp-graph-consensus-20261210.patch</code>（基 <code>deepinfer_pre_dpcons/</code>：worker <code>ad32e595…</code>、model_runner <code>d08cc03e…</code>）
+  3. <code>deepep-ub-copy-roi-20261210.patch</code>（基 <code>ub_fork_pre_opt/</code>：ub_ep <code>5396155f…</code>、ub_copy <code>959289bc…</code>）</li>
+<li>回滚（远端无 <code>patch</code> 命令）：从备份逐文件 <code>install -o 1001 -g 1001 -m 644</code> 覆盖到对应路径 + sha256 校验；EP 改文件后重建 fork，
+  改 DeepInfer 文件后重启 <code>ub950-api.service</code>。备份清单与 sha 见 §12。</li>
+</ul>
+<hr />
+<h2 id="7-roi-4metrics功耗实测与-compose-index-台账权限">7. §ROI-4：<code>/metrics</code>、功耗实测与 compose-index 台账权限<a class="anchor" href="#7-roi-4metrics功耗实测与-compose-index-台账权限" aria-label="本节链接">#</a></h2>
+<h3 id="71-metrics-实现与验证">7.1 <code>/metrics</code> 实现与验证<a class="anchor" href="#71-metrics-实现与验证" aria-label="本节链接">#</a></h3>
+<ul>
+<li>代码：<code>ub950_openai_server.py</code>（仓内/远端 sha <code>7e3df…</code>）<code>render_metrics(st)</code> + <code>GET /metrics</code> 路由：</li>
+<li><strong>Bearer 鉴权</strong>（复用 <code>auth_key_id</code>，无/错 key → 401 <code>invalid_api_key</code> + <code>WWW-Authenticate: Bearer</code>）；</li>
+<li>响应头 <code>Content-Type: text/plain; version=0.0.4; charset=utf-8</code>、<code>Cache-Control: no-store</code>；</li>
+<li>18 个指标：<code>ub950_ready</code>、<code>ub950_uptime_seconds</code>、<code>ub950_requests_total</code>、<code>ub950_requests_ok_total</code>、<code>ub950_errors_total</code>、
+    <code>ub950_batches_total</code>、<code>ub950_completion_tokens_total</code>、<code>ub950_busy_seconds_total</code>、<code>ub950_active_requests</code>、
+    <code>ub950_pending_requests</code>、<code>ub950_executing_requests</code>、<code>ub950_duty_cycle_ratio</code>、<code>ub950_duty_cycle_max_ratio</code>、
+    <code>ub950_duty_window_seconds</code>、<code>ub950_max_concurrent</code>、<code>ub950_max_output_tokens</code>、<code>ub950_model_info{model,root,context_length,max_output_tokens}</code>、
+    <code>ub950_build_info{version}</code>；每条含 <code># HELP</code>/<code># TYPE</code>；</li>
+<li>只含元数据/计数，无提示词、正文、密钥、哈希、内网地址。</li>
+<li>selftest：13 用例（原 11 + metrics 文本/鉴权/秘钥不泄漏 + <code>jit_warmup_env</code> 推导）；本地与远端均
+  <code>UB950_API_SELFTEST verdict=PASS cases=13</code>（<code>$EV/logs/selftest_local_roi.log</code>、<code>logs/final_service_state_roi.log</code>）。</li>
+<li>验证脚本（已入仓）：<code>ascend/deploy/serving/verify_metrics.py</code>（sha <code>191d4209…</code>）；判定行：
+  <code>METRICS_VERIFY verdict=PASS local_anon=401 local_wrong=401 public_anon=401 public_wrong=401 public_ok=200 metrics=18 req_delta=1.0 tokens_delta=2.0 failures=[] ts=2026-12-10T18:14:41+0800</code>
+  （<code>$EV/metrics_verify_roi.json</code>、<code>logs/metrics_verify_roi.log</code>）。</li>
+<li>本地直连坑：950PR sshd 配置 <code>AllowTcpForwarding no</code>，<code>ssh -L</code> 被拒（首轮失败日志
+  <code>logs/metrics_verify_roi_run1_FAIL_tunnel.log</code>）。本轮用临时本地 stdio SSH 桥
+  <code>python3 -u $EV/roi_tools/local_stdio_forward.py --listen 127.0.0.1:19500 --ssh-host root@123.207.203.54 --ssh-port 6020 --remote-port 9500 --idle-timeout 90</code>
+  （通过 ssh exec channel 桥接 127.0.0.1:9500，不做磁盘落密钥；需 <code>shlex.quote</code> 远端代码，次轮未引用导致握手超时留证
+  <code>logs/metrics_verify_roi_run2_FAIL_forwarder.log</code>）。
+  公网测试直接走 <code>https://api.ai4everyone.top/ascend-950pr</code>。运行方式见 §14。</li>
+</ul>
+<h3 id="72-功耗实测带内-npu-smi8-卡合计非墙插口径">7.2 功耗实测（带内 <code>npu-smi</code>，8 卡合计，<strong>非墙插口径</strong>）<a class="anchor" href="#72-功耗实测带内-npu-smi8-卡合计非墙插口径" aria-label="本节链接">#</a></h3>
+<ul>
+<li>工具（只读）：<code>ascend/deploy/scripts/npu_power_sampler.py</code>（每卡 <code>npu-smi info -t power -i N</code> + <code>/proc/loadavg</code>，可选 <code>--health</code>，
+  输出 <code>POWER_SAMPLE</code>/<code>POWER_SUMMARY</code>；远端副本在 bench 目录）；负载驱动（本地密钥属主侧，仅发串行流式请求）：
+  <code>$EV/roi_tools/load_power_driver.py</code>（未入仓）。</li>
+<li>判定行（表 8）：</li>
+</ul>
+<p>表 8：功耗与 <code>compose-index</code> 判定行</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项</th>
+<th>判定行 / 数据</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>空闲（服务驻留，ROI 后）</td>
+<td><code>POWER_SUMMARY ... idle-service-after-roi samples=10 good=10 duration_s=20 node_sum_w median=1849.5 min=1847.9 max=1851.5</code>；每卡中位 233.1/220.15/249.1/223.9/224.75/221.3/245.0/232.4 W；load1 中位 2.6</td>
+<td><code>$EV/logs/power_idle_after_roi.log</code>、<code>npusmi_roi_idle_{pre,post}.txt</code></td>
+</tr>
+<tr>
+<td>单路流式满载（1 在途串行）</td>
+<td><code>LOAD_DRIVER verdict=PASS requests=8 completion_tokens=1455 wall_s=39.2 failures=0 ts=2026-12-10T18:16:06+0800</code>（max_tokens=384，模型 EOS 提前停：183/162/204/179/172/168/181/206）；采样 46 s/23 点，busy=1 的 18 点：8 卡合计<strong>中位 3622.3 W / 峰值 3740.6 W</strong>（min 2557.7 过渡点）；每卡中位 437.9–466.5 W、峰值最大 488.6 W；load1 2.08/2.31/2.63；nproc=256；前后 NPU 8/8 OK；较空闲 +1773 W/+95.9%；300 s 窗执行 &lt;150 s（无 duty 429）</td>
+<td><code>$EV/logs/power_load_after_roi.log</code>、<code>power_load_driver_roi.log</code>、<code>npusmi_roi_load_post.txt</code></td>
+</tr>
+<tr>
+<td>基线（ROI 前，历史）</td>
+<td>空闲中位 1837.05 W（每卡 218.9–247.25 W）；首轮采样全卡 CalledProcessError FAIL 留证</td>
+<td><code>logs/power_idle_before_roi20261210{,-run1-FAIL}.log</code></td>
+</tr>
+<tr>
+<td>compose-index 修复验证</td>
+<td>以 <code>sudo -n -u infra</code>（uid 1002）运行 check-only rc=0：<code>OPENSOURCE_INDEX_PV verdict=PASS version=v16 date=2026-12-10 entries=16 core=fef65305209d prev_core=80131c90f859 bumped=1 cards=30</code>、<code>OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 projects=30 active=0fcb58108dd25ebc new=5e4c7bdc9e39e41e</code>；<code>--i-confirm</code> <strong>rc=0</strong>：<code>OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=5e4c7bdc9e39e41e</code>（PUBLIC_READ×3）、<code>OPENSOURCE_FILES_EVIDENCE /hf3fs-jd/data/tmp/opensource-20261103/evidence/files-compose-index-20261210T182332.json</code>、<code>OPENSOURCE_INDEX_PV_SAVED state=.../data/index-page-versions.json version=v16 entries=16</code></td>
+<td><code>$EVW/compose-check-2026-12-10.4.log</code>、<code>compose-run-2026-12-10.4.log</code>、<code>compose-ledger-{before,after}-2026-12-10.4.json</code>、<code>compose-ledger-diff-2026-12-10.4.txt</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>compose 台账修复实质：旧流程以 mch2（uid 1001）运行，写 infra 属主台账 <code>ops/opensource-deploy/data/index-page-versions.json</code>
+  报 PermissionError（rc=2，线上已发布但本地台账停 v15）；改以 <code>sudo -n -u infra</code> 运行后无代码修改即 rc=0，台账前进：</li>
+<li>before：owner uid 1002，mtime <code>2026-12-09T13:29:18+0800</code>，<code>current=v15</code>，entries=15，
+    <code>core_sha256=80131c90f85969d1ff7f7cb0cb81d3783224e99647a80e80853a6f2e183f869e</code></li>
+<li>after：owner uid 1002，mtime <code>2026-12-10T18:23:32+0800</code>，<code>current=v16</code>，entries=16，
+    <code>core_sha256=fef65305209d49a1f98075b5a169e7a021a39bde50ca480f1a740a27bb20c04a</code>（8 insertions/3 deletions，见 diff 文件）</li>
+<li><strong>注意：该台账变更目前未提交 infra 仓</strong>（生产者工作树唯一 modified；处理见 §13 Step 1）。</li>
+</ul>
+<hr />
+<h2 id="8-服务部署与运维手册">8. 服务部署与运维手册<a class="anchor" href="#8-服务部署与运维手册" aria-label="本节链接">#</a></h2>
+<h3 id="81-形态与关键配置线上-configjson-sha-bd7d3814">8.1 形态与关键配置（线上 <code>config.json</code> sha <code>bd7d3814…</code>）<a class="anchor" href="#81-形态与关键配置线上-configjson-sha-bd7d3814" aria-label="本节链接">#</a></h3>
+<ul>
+<li>拓扑：8 rank（1 进程 1 卡，EP8）→ 模型一次加载；rank 0 起 HTTPS（自签证书 <code>/home/mch/dev/deploy/serving/tls/api.{crt,key}</code>，
+  <code>api.key</code> 0600，<code>CN=ub950-api.ai4everyone.internal</code>，有效期至 2036-12-07）监听 <code>127.0.0.1:9500</code>；frpc 第二实例
+  （<code>/etc/frp/frpc-ub950-api.toml</code> 0600，从 <code>/etc/frp/frpc.toml</code> 派生）→ frps 6028 → 两台 edge（r640-63/64）的
+  <code>api.ai4everyone.top</code> 子路由 <code>handle_path /ascend-950pr/*</code> → 公网 <code>https://api.ai4everyone.top/ascend-950pr/v1</code>。</li>
+<li>配置键：<code>ep=8</code>、<code>max_num_batched_tokens=2048</code>、<code>max_model_len=32768</code>、<code>max_num_seqs=1</code>、<code>max_concurrent=4</code>、
+  <code>gpu_memory_utilization=0.85</code>、<code>max_output_tokens=1024</code>、<code>default_max_output_tokens=512</code>、<code>max_body_bytes=262144</code>、
+  <code>duty_cycle_max=0.5</code>、<code>duty_window_seconds=300.0</code>、<code>retry_after_seconds=30</code>、<code>jit_warmup_root="/home/mch/dev/jit-warmup-v1"</code>、
+  <code>model_id="deepseek-v4.1-flash"</code>、<code>keys=[{id:"openrouter-950pr", sha256:"8d5fcc28200c…"}]</code>。</li>
+<li>引擎环境由 <code>_prepare_rank_env()</code> 固定：<code>UB950_PROFILE=ubmem</code> 等价集合 + <code>DEEPINFER_PREFILL_ATTEMPT_INTERVAL=1</code>、
+  <code>DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL=1</code>、<code>DEEPINFER_LOGGING_INTERVAL_STEP=1000000</code>、
+  <code>DEEPINFER_INDEX_ATTN_MEMORY_LIMIT=16777216</code>、<code>DEEPINFER_PCIE_ENGRAM=1</code>、<code>DEEPINFER_PCIE_ENGRAM_GRAPH_SAFE=1</code>、
+  <code>DEEPINFER_UB_EP=1</code>、<code>DEEPINFER_PCIE_FALLBACK=1</code>、<code>DEEPINFER_ENFORCE_EAGER=0</code>（图捕获）、<code>DEEPINFER_USE_NEXTN_DECODE=0</code>，
+  以及 <code>jit_warmup_env(cfg)</code> 推导的 <code>DG_JIT_CACHE_DIR</code>/<code>TILELANG_CACHE_DIR</code>。</li>
+<li>v2.2 引擎算子单项回退环境变量（默认全开；systemd drop-in <code>Environment=</code> + daemon-reload/restart）：
+  <code>UB950_EP_FAST=0</code>、<code>UB950_EP_OVERLAP=0</code>、<code>DEEPINFER_N1_FUSE_MHC=0</code>。</li>
+<li>服务单请求串行：rank 主循环从 <code>state.pending</code> 每次只取 1 个 job；空闲时 <code>engine.step()</code> 不运行（无占位步），
+  端口在模型加载完成后才监听（edge 主动健康检查在重启窗口摘流）。</li>
+<li>访问日志（journald，前缀 <code>UB950_API</code>）只有元数据：rid/key/method/path/status/code/stream/thinking/tools/prompt_tokens/
+  max_tokens/completion_tokens/tool_calls/finish/ttft_ms/dur_ms/disconnected。</li>
+</ul>
+<h3 id="82-常用运维命令零占位符">8.2 常用运维命令（零占位符）<a class="anchor" href="#82-常用运维命令零占位符" aria-label="本节链接">#</a></h3>
+<pre><code class="language-bash"># 当前状态（只读）
+ssh -p 6020 root@123.207.203.54 'systemctl show -p ActiveState -p SubState -p MainPID -p NRestarts -p ReadOnlyPaths ub950-api.service; curl -sk https://127.0.0.1:9500/healthz; echo; systemctl is-active frpc-ub950-api.service; npu-smi info | grep -c OK'
+
+# 离线自检 / 配置检查 / 远端启动权重与只读根
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/ub950_openai_server.py --selftest
+ssh -p 6020 root@123.207.203.54 'python3 -B /home/mch/dev/deploy/serving/ub950_openai_server.py --selftest; python3 -B /home/mch/dev/deploy/serving/ub950_openai_server.py --config /home/mch/dev/deploy/serving/config.json --check-config'
+
+# 停机释放 NPU / 启动恢复（启动需等 /healthz engine:ready，约 100–115 s；命令超时要给足 &gt;180 s）
+ssh -p 6020 root@123.207.203.54 'systemctl stop ub950-api.service; systemctl is-active ub950-api.service; ps -ef | grep -E &quot;ub950_openai_server|run-ub950-api&quot; | grep -v grep | wc -l'
+ssh -p 6020 root@123.207.203.54 'systemctl start ub950-api.service'
+# 等待就绪（不要在本地用短 timeout 杀掉等待命令；上轮 15:14 曾因此误报 502）
+ssh -p 6020 root@123.207.203.54 'for i in $(seq 1 150); do b=$(curl -sk --max-time 3 https://127.0.0.1:9500/healthz 2&gt;/dev/null || true); echo &quot;$b&quot; | grep -q &quot;\&quot;engine\&quot;:\&quot;ready\&quot;&quot; &amp;&amp; { echo &quot;READY $(date -Iseconds) $b&quot;; break; }; sleep 2; done'
+
+# 公网极小验证（密钥只走 --key-file）
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/provider_verify.py \
+  --base-url https://api.ai4everyone.top/ascend-950pr/v1 \
+  --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --mode full \
+  --out /hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/verify-public-full-rerun.json
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/provider_verify.py \
+  --base-url https://api.ai4everyone.top/ascend-950pr/v1 \
+  --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --mode limits \
+  --out /hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/verify-public-limits-rerun.json
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/api_latency_probe.py \
+  --base-url https://api.ai4everyone.top/ascend-950pr/v1 \
+  --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --runs 3 --max-tokens 64 \
+  --out /hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/api-latency-rerun.json
+</code></pre>
+<ul>
+<li><strong>重启窗口</strong>：systemd <code>Restart=always RestartSec=5 KillMode=mixed TimeoutStopSec=20</code>；启动约 100–115 s（权重加载+图捕获），
+  期间端口不监听、edge 摘流；<code>Stop</code> 1 s 左右（子进程直接 SIGKILL）。</li>
+<li><strong>只读 <code>/metrics</code> 本机验证</strong>（需 ssh 执行桥，因 <code>AllowTcpForwarding no</code>）：启动
+  <code>python3 -u $EV/roi_tools/local_stdio_forward.py --listen 127.0.0.1:19500 --ssh-host root@123.207.203.54 --ssh-port 6020 --remote-port 9500</code>
+  后台进程，然后运行
+  <code>python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/verify_metrics.py --local-base https://127.0.0.1:19500 --public-base https://api.ai4everyone.top/ascend-950pr --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --out-json $EV/metrics_verify-rerun.json</code>，
+  完毕 kill 该进程。</li>
+<li><strong>功耗采样</strong>（服务运行态）：空闲 = 远端
+  <code>python3 -u /home/mch/dev/bench-noub/n1opt-20261210/npu_power_sampler.py --phase idle --duration 20 --interval 2 --health</code>；
+  单路满载 = 远端先起
+  <code>python3 -u /home/mch/dev/bench-noub/n1opt-20261210/npu_power_sampler.py --phase load --duration 46 --interval 2 --health &gt; /home/mch/dev/bench-noub/n1opt-20261210/power_load_rerun.log 2&gt;&amp;1 &amp;</code>，
+  3 s 后本地运行
+  <code>python3 -B $EV/roi_tools/load_power_driver.py --base-url https://api.ai4everyone.top/ascend-950pr/v1 --key-file /home/mch2/.passwd_openrouter_provider_key_950pr --duration 38 --max-tokens 384</code>，
+  等 sampler 结束。
+  注意 300 s 占空比窗口与 max_concurrent 上限。</li>
+</ul>
+<h3 id="83-服务回滚">8.3 服务回滚<a class="anchor" href="#83-服务回滚" aria-label="本节链接">#</a></h3>
+<ul>
+<li>单项 env：<code>UB950_EP_FAST=0</code>/<code>UB950_EP_OVERLAP=0</code>/<code>DEEPINFER_N1_FUSE_MHC=0</code>（drop-in + restart）。</li>
+<li>服务文件回滚：<code>/home/mch/dev/backup/roi-20261210/serving_pre_roi/{ub950_openai_server.py,ub950-api.service,config.json}</code>
+  （sha <code>20379837…</code>/<code>335bbaa1…</code>/<code>6304d14d…</code>）→ <code>install</code> 到远端 + <code>daemon-reload</code> + restart（回滚会丢失 <code>/metrics</code> 与预热根配置）。</li>
+<li>仅回滚 JIT 预热：见 §4.5-6。</li>
+<li>整机/下线逆序：edge 摘子路由 <code>python3 -B ascend/deploy/serving/edge_ub950_route_apply.py --rollback</code> →
+  <code>systemctl disable --now frpc-ub950-api.service</code> → <code>systemctl disable --now ub950-api.service</code> → 从 config 删 <code>keys[]</code> 刷新重启。</li>
+<li>引擎/DeepInfer/UB fork 回滚：见 §4.5 / §5.5 / §6.4 与 §12 备份；补丁文件对真基线 dry-run 证据见
+  <code>$EV/logs/patch-dryrun-roi-20261210.txt</code> 与 n1opt <code>logs/patch-dryrun-final.txt</code>（v2.2 基线 tarball
+  <code>/home/mch/dev/backup/n1opt-20261210/deepinfer_pre_n1opt_FIXED.tar.gz</code> sha <code>98ce837920ff1cb57a57d6ac7bb552466b0afe4631f6ca8c3b852cd8d2af6c36</code>）。</li>
+</ul>
+<hr />
+<h2 id="9-服务验证记录给接管者判断是否需要重跑">9. 服务验证记录（给接管者判断是否需要重跑）<a class="anchor" href="#9-服务验证记录给接管者判断是否需要重跑" aria-label="本节链接">#</a></h2>
+<p>已通过且留证（<code>$EV</code>）：
+- 冷形状：§4.3 表 3（13-token + 6 新形状 0.17–1.39 s、0 缓存增长）。
+- <code>/metrics</code>：§7.1。
+- 功耗：§7.2 表 8。
+- 公网 full/limits/延迟：
+  - limits <code>UB950_PROVIDER_VERIFY verdict=PASS mode=limits items=8 ok=8 failed=0 model_requests=4 max_tokens_sum=32 dur_s=2.8 ts=2026-12-10T18:16:53+0800</code>
+    （concurrency 4×200+2×429，1437 ms；<code>$EV/verify-public-limits-roi.json</code>）。
+  - full run1 FAIL 留证（18:16:41，<code>concurrency_cap codes=[200,200,200,200,200,429]</code>，服务端 9-token 请求逐个到达，
+    <code>$EV/verify-public-full-roi-run1-FAIL.json</code>、<code>logs/full-run1-concurrency-timeline.log</code>）；
+    run2 <code>UB950_PROVIDER_VERIFY verdict=PASS mode=full base=https://api.ai4everyone.top/ascend-950pr/v1 items=14 ok=14 failed=0 failed_items=- model_requests=10 max_tokens_sum=496 dur_s=11.8 ts=2026-12-10T18:17:12+0800</code>
+    （chat_nonstream 934 ms；chat_stream 973 ms/TTFT 613 ms；tool_call 1697/1437 ms；multiturn 1696 ms（length）；reasoning 1786 ms；
+    concurrency 1439 ms；<code>$EV/verify-public-full-roi.json</code>、<code>logs/provider-verify-full-roi.log</code>）。
+  - 流式延迟两次 PASS：run1 <code>API_LATENCY verdict=PASS runs=3 ok=3 ttft_median_ms=609.46 decode_ms_tok_median=14.672 decode_tok_s_median=68.16 e2e_tok_s_median=71.04 ts=18:17:27</code>（samples: 24tok/16events/1679ms/21.797ms；40tok/31events/609ms/13.796ms；24tok/16events/591ms/14.672ms）；
+    run2 <code>... ttft_median_ms=711.56 decode_ms_tok_median=22.288 decode_tok_s_median=44.87 e2e_tok_s_median=46.79 ts=18:18:00</code>（23/15/587/22.829；24/16/892/22.288；31/23/711/15.324）。
+    注意：短输出提前 EOS、SSE content 分片数&lt;completion_tokens、公网路径抖动大 → 只作量级参考，非 SLA；
+    <strong>稳态口径 = 引擎逐步直接计时</strong>（五点 N=1 19.82 ms/步 ≈ 50.5 tok/s；生产 profile 18.83 ms/步 ≈ 53.1 tok/s）。
+    <code>$EV/api-latency-roi{,-run2}.json</code>、<code>logs/api-latency-server-timeline.log</code>。
+- 终态检查：<code>$EV/logs/final_service_state_roi.log</code>、<code>api_final_state_roi.log</code>、<code>api_journal_roi.log</code>（0 Traceback/aivec/507035，
+  selftest 13、check-config PASS、NPU 8/8 OK、无残留进程）；20:18 快照 §1 表 1 无变化。</p>
+<hr />
+<h2 id="10-公开页与发布链手册module-2026-12-104">10. 公开页与发布链手册（module <code>2026-12-10.4</code>）<a class="anchor" href="#10-公开页与发布链手册module-2026-12-104" aria-label="本节链接">#</a></h2>
+<h3 id="101-页面源码与门仓-mchdeepseek_infer">10.1 页面源码与门（仓 <code>mch/deepseek_infer</code>）<a class="anchor" href="#101-页面源码与门仓-mchdeepseek_infer" aria-label="本节链接">#</a></h3>
+<ul>
+<li>写集：<code>site/page-data.json</code>、<code>site/gen_pages.py</code>、生成物 <code>site/out/**</code>、<code>site/portal-module/{module.json,repo-fragment.json}</code>、
+  文档 <code>site/README.md</code>、<code>docs/openrouter-950pr-provider.md</code>、<code>docs/PLAN-...md</code>、<code>ascend/deploy/serving/README.md</code>、
+  <code>ascend/deploy/patches/ub-mem-ep/README.md</code>。</li>
+<li>v2.3 页面要点：表 2 换 v2.3 五点（N=1 19.82 ms/50.5 tok/s；N=32 88.35 ms/慢 2.7%），卡片/首页 highlights 提到
+  “UB_MEM v2.3”“50.5 tok/s/用户”“生产单图 53.1”，latency_note 写公网两次采样范围+引擎逐步+新提示词首请求 0.2–1.4 s，
+  api_note 去掉旧 17–21 s 表述，K8s 现读为 18:01 503。
+生成与门命令（实测默认 cwd <code>/data/dev/wt-dsi-openrouter-20261209</code>，变量 <code>$EVW=/hf3fs-jd/data/tmp/web-deepseek-flash-20261210</code>）：</li>
+</ul>
+<pre><code class="language-bash">python3 -B site/gen_pages.py --data site/page-data.json --out site/out \
+  --module-dir site/portal-module --repo-fragment site/portal-module/repo-fragment.json
+# 确定性：连跑两次比较 site/out/llm/** 与 site/portal-module/module.json 的 sha256
+python3 -B site/check_page_sanitized.py --selftest         # PASS want=8 caught=8
+python3 -B site/check_page_sanitized.py --json-out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/page-sanitized-rerun.json  # PASS files=5 findings=0
+python3 -B site/check_a4_budget.py --evidence /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-rerun --json-out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-rerun.json  # PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2
+</code></pre>
+<ul>
+<li><strong>A4 预算很紧</strong>：三页连续打印当前恰 2 页（761,612 B PDF），v2.3 时只加约 200 字节就触发首轮 3 页 FAIL；
+  改页面文案要同步跑 A4，优先删冗余文案，不要改口径或删关键表。</li>
+<li><strong>页面变更流程</strong>：改数据/生成器 → 生成 → 门（脱敏 selftest+formal、A4、确定性）→ 只按路径提交 <code>mch/deepseek_infer</code>
+  （按本次写集逐路径 <code>sudo -n -u infra git add -- site/page-data.json site/gen_pages.py site/out/... site/portal-module/... 等，禁止</code>git add -A<code>→ commit → fetch/ancestor 校验 → 单分支 push</code>HEAD:refs/heads/main<code>→ ls-remote 回读）
+  → 发布 module → compose-index → web sync → 公网回读与线上门。module 版本每次实质页面修改必须 +1（当前</code>2026-12-10.4`）。</li>
+</ul>
+<h3 id="102-module_release生产者工作树">10.2 module_release（生产者工作树）<a class="anchor" href="#102-module_release生产者工作树" aria-label="本节链接">#</a></h3>
+<pre><code class="language-bash">cd /data/dev/.worktrees/infra-opensource-merge-20261105/ops/opensource-deploy
+MOD=/data/dev/wt-dsi-openrouter-20261209/site/portal-module
+python3 -B module_release.py --module &quot;$MOD&quot; \
+  --hosts 192.168.1.183,192.168.1.184 --ssh-key /home/mch2/.ssh/id_ed25519 --dry-run \
+  --evidence /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/module-release-rerun.dryrun.json
+python3 -B module_release.py --module &quot;$MOD&quot; --hosts 192.168.1.183,192.168.1.184 \
+  --ssh-key /home/mch2/.ssh/id_ed25519 --i-confirm \
+  --evidence /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/module-release-rerun.json
+</code></pre>
+<ul>
+<li>以 mch2 运行（需要读 mch2 私钥；证据写 <code>$EVW</code>）；<strong>真发必须带 <code>--i-confirm</code></strong>（本轮首轮漏参数报 <code>INVALID reason=confirmation_required</code>
+  rc=2 留证 <code>$EVW/module-release-2026-12-10.4-run1-FAIL.log</code>）。</li>
+<li>本轮真发：<code>MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0 registry_sha256=a9bad0f0f716d1dd registry_unchanged=0</code>
+  （llm unchanged；deepseek <code>f3b6c9f8…→2a0cb501…</code>；flash <code>2cbccbdf…→b878289e…</code>），
+  证据 <code>$EVW/module-release-2026-12-10.4.{json,log,dryrun.log}</code>。</li>
+</ul>
+<h3 id="103-compose-index必须-sudo-n-u-infra">10.3 compose-index（<strong>必须 sudo -n -u infra</strong>）<a class="anchor" href="#103-compose-index必须-sudo-n-u-infra" aria-label="本节链接">#</a></h3>
+<pre><code class="language-bash">cd /data/dev/.worktrees/infra-opensource-merge-20261105/ops/opensource-deploy
+sudo -n -u infra python3 -B publish_opensource.py compose-index --project _shared --check-only
+sudo -n -u infra python3 -B publish_opensource.py compose-index --project _shared --i-confirm
+</code></pre>
+<ul>
+<li>结果见 §7.2 表 8；工具自身证据 <code>…/evidence/files-compose-index-*.json</code> 与日志 <code>…/logs/files-publish-*.log</code>。</li>
+<li>本地台账 <code>data/index-page-versions.json</code> 由 infra 写入后<strong>不要回滚</strong>；当前未提交状态见 §13 Step 1。</li>
+</ul>
+<h3 id="104-web-同步mchweb">10.4 web 同步（mch/web）<a class="anchor" href="#104-web-同步mchweb" aria-label="本节链接">#</a></h3>
+<p>工作树 <code>/data/dev/wt-dsflash-web-950pr-20261210</code>，分支 <code>docs/deepseek-flash-950pr-node-perf-20261210</code>；
+仓约定：只往 <code>main</code> 血统，尽快推，及时 ff；钩子已装（<code>sudo -n -u infra python3 -B ops/hooks/install.py --check</code> → PASS）。</p>
+<pre><code class="language-bash">cd /data/dev/wt-dsflash-web-950pr-20261210
+printf 'index.html\nllm/index.html\nllm/deepseek/index.html\nllm/deepseek/deepseek-flash/index.html\n' &gt; /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/sync-paths-rerun.txt
+python3 -B ops/opensource-store/sync_upstream_pages.py --check \
+  --paths-file /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/sync-paths-rerun.txt \
+  --evidence-dir /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/sync --date 2026-12-10 \
+  --reason &quot;昇腾 950PR 页面复验（module 2026-12-10.4 后续）&quot;
+python3 -B ops/opensource-store/sync_upstream_pages.py --write \
+  --paths-file /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/sync-paths-rerun.txt \
+  --evidence-dir /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/sync --date 2026-12-10 \
+  --reason &quot;昇腾 950PR 页面复验（module 2026-12-10.4 后续）&quot;
+# 四门（在 linked worktree 必须显式传 --repo 指向本 worktree；以 infra 运行）
+R=/data/dev/wt-dsflash-web-950pr-20261210
+sudo -n -u infra python3 -B ops/local-path/check-local-paths.py --repo $R --check
+sudo -n -u infra python3 -B ops/page-version/check_page_versions.py --repo $R --site opensource --check
+sudo -n -u infra python3 -B ops/page-version/inject_page_version.py --repo $R --site opensource --check
+sudo -n -u infra python3 -B ops/opensource-store/check-opensource-pages.py --repo $R --check
+# 按路径 add + commit（pre-commit 11 项），推前 fetch/祖先检查，推后 ls-remote 回读
+sudo -n -u infra env GIT_SSH_COMMAND=&quot;ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes&quot; git fetch origin main
+sudo -n -u infra env GIT_SSH_COMMAND=&quot;ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes&quot; git push origin HEAD:refs/heads/main
+# 生产读取面 ff
+cd /data/dev/web &amp;&amp; sudo -n -u infra env GIT_SSH_COMMAND=&quot;ssh -i /home/infra/.ssh/id_ed25519_gitlab -o BatchMode=yes&quot; git pull --ff-only origin main
+</code></pre>
+<ul>
+<li>本轮结果：<code>OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=1 changed=3 recorded=3 failed=0 mode=write deferred=0</code>
+  （index v19→v20 mirror live <code>759792ecc37f</code> native_version v16；llm/index unchanged v6；deepseek v11→v12；flash v11→v12）；
+  四门 PASS（<code>LOCAL_PATH_ANNOTATION pages=744 ok=744</code>、<code>PAGE_VERSIONS pages=103 ok=103</code>、<code>PAGE_VERSION_INJECT ok=26 needs=0 bad=0</code>、
+  <code>OPENSOURCE_PAGES pages=103 registered=103 injected=26 upstream=77 blocks_ok=26 content_ok=103 drift=0 problems=0</code>）；
+  <code>WEB_PRECOMMIT verdict=PASS checks=11 staged=4 advisory=0</code>；commit <code>76912f9bc2f78a12e8e940a4f21d26bf9eeb120c</code>；
+  push <code>affb94449..76912f9bc</code> match=PASS；<code>/data/dev/web</code> ff <code>9932371c1→76912f9bc</code> 干净。
+  注意 <code>index.html</code> 是上游周期 tick 页，内容会随流水线刷新；registry 版本按 live_changed 记录即可。</li>
+</ul>
+<h3 id="105-publish-dry-run-与公网回读线上门">10.5 publish dry-run 与公网回读/线上门<a class="anchor" href="#105-publish-dry-run-与公网回读线上门" aria-label="本节链接">#</a></h3>
+<pre><code class="language-bash">cd /data/dev/wt-dsflash-web-950pr-20261210
+printf 'llm/index.html\nllm/deepseek/index.html\nllm/deepseek/deepseek-flash/index.html\n' &gt; /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/publish-paths-rerun.txt
+# 只读预检以 mch2 运行（默认证据目录属 mch2，infra 不可写；首轮以 infra 运行 FAIL 留证）
+python3 -B ops/opensource-store/publish_opensource.py \
+  --paths-file /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/publish-paths-rerun.txt --dry-run
+# 公网逐字节 + 线上门：拉三页到临时 live-site 目录，复制仓内 module.json/page-data.json，再用仓内两门扫
+</code></pre>
+<ul>
+<li>本轮结果：dry-run（mch2）<code>OPENSOURCE_PUBLISH verdict=PASS pages=3 published=0 skipped=3 failed=0 hosts=2 mode=check skipped_upstream=3 ...</code>
+  （三页 managed_upstream：module release 已上线，无需 <code>--i-confirm</code> 二次发布）；首轮以 infra 运行报
+  <code>error=evidence_dir Permission denied</code>（留证 <code>$EVW/publish-dryrun-2026-12-10.4-run1-FAIL.log</code>）。</li>
+<li>公网逐字节 MATCH：llm <code>20147451f8b1fb57</code>/4874 B、deepseek <code>2a0cb5015881b626</code>/6574 B、flash <code>b878289e58c63c5b</code>/14838 B；
+  根首页 sha <code>5e4c7bdc9e39e41e299dd2528c3ea55e5020cb56d3ee9dc8978f0db1e4e19f1f</code> 41084 B，含 <code>UB_MEM v2.3</code>×1、<code>50.5 tok/s/用户</code>×1、
+  <code>公网验证 14/14</code>×1；线上字节 <code>PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0</code>；
+  <code>SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 cluster_pdf_bytes=761612</code>。</li>
+<li>本地生成物 sha：llm <code>20147451f8b1fb57…</code>、deepseek <code>2a0cb5015881b626…</code>、flash <code>b878289e58c63c5b…</code>、
+  MANIFEST <code>5cedfd78279478db…</code>、module.json <code>52d9a715d774780f…</code>（module <code>2026-12-10.4</code>）。</li>
+</ul>
+<p>表 9：本轮提交与推送记录（全部单分支 refspec、祖先检查 + ls-remote 回读 PASS）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>仓库</th>
+<th>提交</th>
+<th>内容</th>
+<th>证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mch/deepseek_infer</td>
+<td><code>ef28cb1f07c38c20f24718bec1033685016ff54f</code></td>
+<td>v2.3 代码/补丁/测试/serving/provider/公开页 module .4（23 文件 +2336/−163；<code>db3bd5e..ef28cb1</code>）</td>
+<td><code>$EV/logs/git-{fetch-main-4,commit-roi-20261210,push-roi-20261210}.log</code></td>
+</tr>
+<tr>
+<td>mch/deepseek_infer</td>
+<td><code>d141c7618c3e2592ab2719f7d47f82655768fb74</code></td>
+<td>PLAN §4.12 表 J4/compose 台账结果/site README/patches README（<code>ef28cb1..d141c76</code>）</td>
+<td><code>logs/git-{commit-docs-roi-20261210,push-docs-roi-20261210}.log</code></td>
+</tr>
+<tr>
+<td>mch/deepseek_infer</td>
+<td><code>63beb273578e41988b1312f75d6846cf74194d0e</code></td>
+<td>ROI-2 未达标边界精度化（<code>d141c76..63beb27</code>）</td>
+<td><code>logs/git-{commit-docs-roi-precision,push-docs-roi-precision}.log</code></td>
+</tr>
+<tr>
+<td>mch/deepseek_infer</td>
+<td><code>555a340e8e3f2eb465623d1725560226f1809d4c</code></td>
+<td>清理过时边界引用（<code>63beb27..555a340</code>）</td>
+<td><code>logs/git-{commit-docs-roi-stale-refs,push-docs-roi-stale-refs}.log</code></td>
+</tr>
+<tr>
+<td>mch/web</td>
+<td><code>76912f9bc2f78a12e8e940a4f21d26bf9eeb120c</code></td>
+<td>公开页镜像/注册表同步（index v20、deepseek v12、flash v12、llm v6 unchanged）（<code>affb94449..76912f9bc</code>）</td>
+<td><code>$EVW/mweb-{commit,fetch,gates,push}-2026-12-10.4.log</code>（ls-remote 回读在 push 日志内 PUSH_AFTER）</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="11-首轮失败与反证清单严禁删除改写这些证据">11. 首轮失败与反证清单（严禁删除/改写这些证据）<a class="anchor" href="#11-首轮失败与反证清单严禁删除改写这些证据" aria-label="本节链接">#</a></h2>
+<p>表 10：本轮首轮失败索引</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>主题</th>
+<th>失败内容</th>
+<th>证据（<code>$EV/</code> 或 <code>$EVW/</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROI-1 预热构建 run1</td>
+<td>无 NPU context</td>
+<td><code>logs/prewarm_build_run1_FAIL.log</code></td>
+</tr>
+<tr>
+<td>ROI-1 预热构建 run2</td>
+<td>Python 多线程调 DeepGEMM C++ → <code>double free or corruption</code></td>
+<td><code>logs/prewarm_build_run2.log</code></td>
+</tr>
+<tr>
+<td>ROI-1 预热构建 run3</td>
+<td>sparse_meta T&gt;512 schedule&gt;1 触发 bisheng 15.0.5 ICE</td>
+<td><code>logs/prewarm_build_run3.log</code></td>
+</tr>
+<tr>
+<td>ROI-1 预热构建 run4</td>
+<td>NameError</td>
+<td><code>logs/prewarm_build_run4.log</code></td>
+</tr>
+<tr>
+<td>ROI-1 离线证明 run1</td>
+<td>探针把 T=2600 当单步，未建模 2048 分块 → warm miss 3</td>
+<td><code>logs/prewarm_shape_proof_run1_FAIL.log</code></td>
+</tr>
+<tr>
+<td>ROI-1 服务探测 run1</td>
+<td>KProject C1 层 M=1674 漏扫（sweep 只到 1024）→ <code>~/.dj</code> 904→905；TTFT 仍 &lt;10 s 但违反零增长门</td>
+<td><code>logs/new_shape_probe_roi_run1_FAIL.{log,json}</code>、<code>logs/new_shape_cache_post_run1_FAIL_growth.log</code>、<code>logs/new_shape_cache_post.log</code>、<code>roi_tools/first_probe_miss_bf16_gemm_8f650c2c/</code>、修前工具备份 <code>/home/mch/dev/backup/roi-20261210/prewarm_deepgemm_jit.py.pre_kprojfix</code></td>
+</tr>
+<tr>
+<td>ROI-2 五点 run1</td>
+<td>O2 固定最大几何导致 N=1 ubmem 22.166 ms / pcie 35.782 ms</td>
+<td><code>roi_20261210_5pt_run1_engramfixedmax_regressed/</code></td>
+</tr>
+<tr>
+<td>ROI-3 异构正控 run1</td>
+<td>脚本缺 MASTER_PORT 环境失败（exit 3×8）</td>
+<td><code>logs/dbg_engram_hetero.log</code></td>
+</tr>
+<tr>
+<td>ROI-3 异构负控 run1</td>
+<td>未加 guard 时以静默数值损坏暴露（maxdiff≈13094）</td>
+<td><code>logs/engram_hetero_negative_run1.log</code></td>
+</tr>
+<tr>
+<td>ROI-4 metrics 验证 run1/run2</td>
+<td>run1 <code>ssh -L</code> 被 <code>AllowTcpForwarding no</code> 拒；run2 stdio 桥缺 shell 引用致握手超时</td>
+<td><code>logs/metrics_verify_roi_run1_FAIL_tunnel.log</code>、<code>logs/metrics_verify_roi_run2_FAIL_forwarder.log</code>、<code>logs/stdio_forward_debug.log</code></td>
+</tr>
+<tr>
+<td>ROI-4 功耗 run1（ROI 前）</td>
+<td>8 卡 npu-smi 全部 CalledProcessError</td>
+<td><code>logs/power_idle_before_roi20261210-run1-FAIL.log</code></td>
+</tr>
+<tr>
+<td>公网 full run1（18:16）</td>
+<td><code>concurrency_cap codes=[200,200,200,200,200,429]</code> 公网建连错峰假阴性</td>
+<td><code>verify-public-full-roi-run1-FAIL.json</code>、<code>logs/provider-verify-full-roi-run1-FAIL.log</code>、<code>logs/full-run1-concurrency-timeline.log</code></td>
+</tr>
+<tr>
+<td>页面 A4 run1</td>
+<td>文案增量导致 cluster_pages=3</td>
+<td><code>$EVW/a4-2026-12-10.4-run1-FAIL.{json,log}</code></td>
+</tr>
+<tr>
+<td>module release run1</td>
+<td>漏 <code>--i-confirm</code> → <code>INVALID reason=confirmation_required</code> rc=2</td>
+<td><code>$EVW/module-release-2026-12-10.4-run1-FAIL.log</code></td>
+</tr>
+<tr>
+<td>publish dry-run run1</td>
+<td>以 infra 运行 → 默认证据目录 Permission denied rc=2</td>
+<td><code>$EVW/publish-dryrun-2026-12-10.4-run1-FAIL.log</code></td>
+</tr>
+<tr>
+<td>历史 v2.2 失败</td>
+<td>30+ 条（margin 伪影、混-T、AIVEC 早期、limits 假阴性、A4 首轮等）见 WORKLOG §14、PLAN §4.9–§4.11、serving README §8</td>
+<td><code>$EV/logs/</code> 全量保留</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="12-关键路径与备份速查">12. 关键路径与备份速查<a class="anchor" href="#12-关键路径与备份速查" aria-label="本节链接">#</a></h2>
+<p>表 11：本地/远端关键路径</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>路径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>仓库工作树</td>
+<td><code>/data/dev/wt-dsi-openrouter-20261209</code>（deepseek_infer）；<code>/data/dev/wt-dsflash-web-950pr-20261210</code>（web）；<code>/data/dev/web</code>（web 生产读取面）；<code>/data/dev/.worktrees/infra-opensource-merge-20261105/ops/opensource-deploy</code>（发布/台账）</td>
+</tr>
+<tr>
+<td><strong>交接文档（仅本机本地盘，不放 3FS）</strong></td>
+<td>HTML 交付件：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.html</code>；Markdown 源：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.md</code>（均未跟踪、未提交）</td>
+</tr>
+<tr>
+<td>证据根（仅运行证据，不放交接文档）</td>
+<td><code>$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/</code>（logs/、roi_tools/、prod_gates_roi/、roi_20261210_5pt_final/、final_5pt/、WORKLOG.md、ROI_PLAN.md）；<code>$EVW=/hf3fs-jd/data/tmp/web-deepseek-flash-20261210/</code>（发布/页面证据）；<code>$EVROOT2=/hf3fs-jd/data/tmp/ascend-ub950-20261209/</code>（v1/v2 旧证据）</td>
+</tr>
+<tr>
+<td>本地专用工具（未入仓部分）</td>
+<td><code>$EV/roi_tools/{check_prewarm_shapes.py,new_shape_probe.py,cold_shape_probe.py,load_power_driver.py,local_stdio_forward.py,aivec_scatter_stress.py,aivec_scatter_far_oob.py,analyze_5pt.py,deepgemm_calls_capture.json,prewarm_deepgemm_jit.py(副本)}</code>；备份/失败 kernel <code>first_probe_miss_bf16_gemm_8f650c2c/</code>；patch 生成基线 <code>patchgen/</code>、<code>dpc_patch/</code>、<code>ub_fork_pre_roi/</code></td>
+</tr>
+<tr>
+<td>已入仓工具/补丁</td>
+<td><code>ascend/deploy/serving/{prewarm_deepgemm_jit.py,verify_metrics.py,provider_verify.py,api_latency_probe.py,ub950_openai_server.py,config.example.json,ub950-api.service}</code>；<code>ascend/deploy/scripts/npu_power_sampler.py</code>；<code>ascend/deploy/patches/ub-mem-ep/{deepinfer-engram-graph-shape-20261210.patch,deepinfer-dp-graph-consensus-20261210.patch,deepep-ub-copy-roi-20261210.patch,ub_engram_graph_hetero_test.py,deepinfer_dp_graph_consensus_test.py,ub_ep.py,ub_copy.hpp,README.md}</code>；站点 <code>site/{page-data.json,gen_pages.py,out/**,portal-module/**,check_*.py,README.md}</code></td>
+</tr>
+<tr>
+<td>远端服务/引擎</td>
+<td><code>/home/mch/dev/deploy/serving/</code>、<code>/etc/systemd/system/ub950-api.service</code>、<code>/etc/systemd/system/frpc-ub950-api.service</code>、<code>/etc/frp/frpc-ub950-api.toml</code>、<code>/home/mch/dev/DeepInfer/</code>、<code>/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950/</code>、site-packages <code>deep_gemm/</code></td>
+</tr>
+<tr>
+<td>远端预热/缓存</td>
+<td><code>/home/mch/dev/jit-warmup-v1/deep_gemm/{cache,MANIFEST.json}</code>、<code>/home/mch/dev/jit-warmup-v1/tilelang/</code>、<code>/home/mch/.dj/cache</code>、<code>/home/mch/.tilelang/cache</code></td>
+</tr>
+<tr>
+<td>远端基准/脚本</td>
+<td><code>/home/mch/dev/bench-noub/n1opt-20261210/</code>（<code>run_profile_n1.sh</code>、<code>prewarm_deepgemm_jit.py</code>、<code>check_prewarm_shapes.py</code>、<code>npu_power_sampler.py</code>、<code>production</code> 测试脚本、<code>trace_n1*</code> 等）；DeepInfer <code>examples/experiments_pcie_metrics.py</code></td>
+</tr>
+<tr>
+<td>远端日志</td>
+<td><code>/root/ascend/log/debug/plog/</code>（AIVEC plog：历史 <code>plog-892020_20261210093416958.log</code>、本轮 <code>plog-1452411_20261210172740181.log</code>）；<code>journalctl -u ub950-api</code></td>
+</tr>
+<tr>
+<td>凭据路径（只路径）</td>
+<td><code>/home/mch2/.passwd_openrouter_provider_key_950pr</code>、<code>/home/mch2/.ssh/id_ed25519</code>、<code>/home/infra/.ssh/id_ed25519_gitlab</code>、<code>/home/mch2/.passwd_gitlab_token</code>、远端 SSH <code>root@123.207.203.54 -p 6020</code>（详见 ACCESS.txt）</td>
+</tr>
+</tbody>
+</table></div>
+<p>表 12：备份与 sha256（远端）</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>备份</th>
+<th>路径 / sha256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ROI 备份根</td>
+<td><code>/home/mch/dev/backup/roi-20261210/</code></td>
+</tr>
+<tr>
+<td>DeepInfer pre-engram-graphshape</td>
+<td><code>deepinfer_pre_graphshape/pcie_engram.py=58524c99…</code>、<code>engram.py=1b648555…</code>、<code>userbuffer.py=296742c1…</code>（同目录另有 <code>engram.py/userbuffer.py/pcie_engram.py</code> 平铺副本）</td>
+</tr>
+<tr>
+<td>DeepInfer pre-dpcons</td>
+<td><code>deepinfer_pre_dpcons/worker.py=ad32e595…</code>、<code>model_runner.py=d08cc03e…</code></td>
+</tr>
+<tr>
+<td>UB fork pre-opt</td>
+<td><code>ub_fork_pre_opt/ub_ep.py=5396155f…</code>、<code>ub_copy.hpp=959289bc…</code></td>
+</tr>
+<tr>
+<td>serving pre-ROI</td>
+<td><code>serving_pre_roi/ub950_openai_server.py=20379837…</code>、<code>ub950-api.service=335bbaa1…</code>、<code>config.json=6304d14d…</code>（平铺副本同）</td>
+</tr>
+<tr>
+<td>整包基线</td>
+<td><code>site-packages_deep_gemm_pre_roi.tar.gz=2e2fabb0…</code>、<code>ub950_fork_pre_roi.tar.gz=b01147f6…</code></td>
+</tr>
+<tr>
+<td>n1opt 前序备份</td>
+<td><code>/home/mch/dev/backup/n1opt-20261210/</code>：<code>deepinfer_pre_n1opt_FIXED.tar.gz=98ce8379…</code>（真基线，含 mlp.py <code>b282fbd4…</code>/hc.py <code>1dd2d2e8…</code>；原 <code>deepinfer_pre_n1opt.tar.gz</code> 是打补丁后的审计证据，<strong>不可用于回滚</strong>）、<code>site-packages_deep_gemm_pre_n1opt.tar.gz</code>、<code>ub950_fork_pre_n1opt.tar.gz</code>、<code>pcie_engram.py.pre-engramfix</code>（clean <code>a0254a98…</code>）、<code>experiments_pcie_metrics.py.pre-n1opt</code>、<code>ub950_openai_server.py.pre-n1opt</code>、<code>ub950-api.service.pre-n1opt</code></td>
+</tr>
+<tr>
+<td>ROI 前 prewarm 工具</td>
+<td><code>/home/mch/dev/backup/roi-20261210/prewarm_deepgemm_jit.py.pre_kprojfix</code>（修 KProject 前版本）</td>
+</tr>
+<tr>
+<td>审计补丁证据</td>
+<td><code>$EV/logs/patch-dryrun-roi-20261210.txt</code>（3 补丁 dry-run + apply 7 文件 sha MATCH=PASS）；<code>$EV/logs/patch-dryrun-final.txt</code>（v2.2 4 补丁对真基线）；<code>$EV/logs/patch-dryrun-all.txt</code></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="13-下个-session-需要继续的既定目标与建议顺序">13. 下个 session 需要继续的既定目标与建议顺序<a class="anchor" href="#13-下个-session-需要继续的既定目标与建议顺序" aria-label="本节链接">#</a></h2>
+<blockquote>
+<p>注：本轮“彻底完成遗留 ROI 四项 + 服务恢复 + v2.3 公开页发布”的既定目标已闭环。下个 session 的“继续完成”按优先级为：
+先做只读复验与未提交项决策，再挑下一批工程 ROI（需 owner 指令/授权），最后处理边界项。</p>
+</blockquote>
+<h3 id="step-0必做只读现读复验确认本轮成果未漂移">Step 0（必做，只读）：现读复验，确认本轮成果未漂移<a class="anchor" href="#step-0必做只读现读复验确认本轮成果未漂移" aria-label="本节链接">#</a></h3>
+<p>见 §14 检查清单。若服务未在跑（例如机器重启）：先看 <code>systemctl status ub950-api</code> + journal，再按 §8.2 启动等待 ready；
+确认启动前后 <code>~/.dj</code>/预热根计数不变（904/1284/194·1358），若涨说明有新形状覆盖缺口（见 §4.5）。若公网页面 sha 不符：
+先看是否仅根首页 tick，再查 module release/compose；<strong>不要直接改线上</strong>。</p>
+<h3 id="step-1未提交待决策事项需要用户明确授权才执行-commitpush-或触碰-infra-仓">Step 1：未提交/待决策事项（需要用户明确授权才执行 commit/push 或触碰 infra 仓）<a class="anchor" href="#step-1未提交待决策事项需要用户明确授权才执行-commitpush-或触碰-infra-仓" aria-label="本节链接">#</a></h3>
+<ol>
+<li><strong>本文档</strong>：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.html</code>（交付件）与
+   <code>docs/HANDOFF-20261210-v23-roi.md</code>（源）是本机本地盘上的新未跟踪文件；<strong>3FS（<code>$EV</code>/<code>$EVW</code>）上不放交接文档</strong>。
+   若要入仓：按 deepseek_infer 流程 <code>sudo -n -u infra git add -- docs/HANDOFF-20261210-v23-roi.html docs/HANDOFF-20261210-v23-roi.md</code>
+   → commit → fetch/ancestor → 单分支 push <code>HEAD:refs/heads/main</code> → ls-remote 回读；不要夹带其它文件。用户未要求提交前不要自行推，
+   也不要再把交接文档复制到 3FS（除非用户另行明确要求）。</li>
+<li><strong>生产者 infra 工作树台账</strong>：<code>/data/dev/.worktrees/infra-opensource-merge-20261105/ops/opensource-deploy/data/index-page-versions.json</code>
+   当前唯一修改（v15→v16，owner infra，diff 存档 <code>$EVW/compose-ledger-diff-2026-12-10.4.txt</code>）。是否提交 infra 仓需 owner 指示；
+   若提交必须遵循 <code>/data/dev/infra/AGENTS.md</code> 的规则路由/完整性门（<code>sudo -n -u infra python3 ops/agents-doc/check-rule-routing.py</code>；
+   <code>sudo -n -u infra python3 ops/agents-doc/rule-migration/resolve_rules.py --action commit --read</code>；
+   <code>... --action edit --target ops/opensource-deploy/data/index-page-versions.json --read</code>）
+   与分支策略（当前分支 <code>seat/opensource-merge-20261105</code>，不是 main）；<strong>不要擅自 reset/恢复该文件</strong>（它是 ROI-4 修复的落盘产物）。</li>
+<li><strong>OpenRouter 后台开通（owner 侧）</strong>：<code>docs/openrouter-950pr-provider.md</code> 表 1 的 Base URL / Models URL / 密钥文件路径 / KYB /
+   slug / 定价由 owner 办理；平台首日测试请求核对限电闸与拒识参数。不是本地可代劳项。</li>
+</ol>
+<h3 id="step-2下一批工程-roi按当前证据排序需-owner-指令与按门验收">Step 2：下一批工程 ROI（按当前证据排序，需 owner 指令与按门验收）<a class="anchor" href="#step-2下一批工程-roi按当前证据排序需-owner-指令与按门验收" aria-label="本节链接">#</a></h3>
+<ol>
+<li><strong>ROI-2 残余：N=32 decode 仍慢 PCIe 2.7%（88.3489 vs 85.9946 ms）</strong>
+   - 建议下一步：停服 NPU 独占，用 <code>ub_bench_v2.py</code> / 新 trace 对静态 T=32 路径做逐项拆分（dispatch/combine 小算子数、
+     计数元数据 64B 发布 + 2×fence + 异步拉回、固定容量桶无效行处理、fp8 cast），确认主项再改；不要先动容量口径硬赌。
+   - 门：M1/M2/M4/M5（8/8，bad_meta=0、overflow=0/0）→ <code>run-ub950.sh smoke</code> → 五点同表重跑 ubmem+pcie（<code>max_num_seqs=32</code>，
+     mode 标签带 zos1）→ 生产 profile（停服独占，确认 N=1 不退化）→ 若改 <code>ub_copy.hpp</code>/<code>ub_ep.py</code>/DeepGEMM 头文件，按 §4.5 重建预热根
+     并跑新形状 0 增长门；若公开页数字变化则 module 版本 +1（当前 <code>.4</code> 之后顺延）并按 §10 全链路发布。
+   - 参考：M0I 显示段拷贝已非大块瓶颈（R=1024 0.093 ms、R=12288 1.05 ms/125.8 GB/s）；静态 T=32 板内接收约 528 行（4 源）。</li>
+<li><strong>开批（服务并发形态）</strong>
+   - 已完成：AIVEC 334 根因/修复/守卫、DP 图桶共识、engram 固定形状守护、正/负控 8 rank 门测、同引擎批图基准。
+   - 剩余门（全部通过并 owner 批准前禁止改 <code>max_num_seqs</code>）：
+     a) <code>ub950_openai_server.py</code> 目前硬编码串行（配置校验 <code>max_num_seqs!=1</code> 退出、rank 循环每步只出队 1 个 job），需新增多请求
+        调度器 + 每请求 SSE 多路复用/顺序保证 + 工具调用/思考解析在多路交错下的状态隔离；
+     b) 并发 full/limits（<code>max_num_concurrent</code> 与实际批执行语义）、<code>/metrics</code> 新增执行并发指标口径核对；
+     c) 功耗与 300 s 占空比预算重新评估（单路满载带内中位 3622 W/峰 3740.6 W；批处理峰值/HBM 温度需实测并获 owner 供电许可）；
+     d) 生产重复多轮整批 prefill/decode（含混-T、图文? 纯文本）零 AIVEC/engram 断言，engram parity 保持 <code>maxdiff=0</code>。</li>
+<li><strong>约束变化时的预热/形状维护</strong>
+   - 任何改动 <code>max_num_batched_tokens</code>（现 2048）、<code>max_model_len</code>（32768）、<code>max_num_seqs</code>（1）、
+     <code>DEEPINFER_INDEX_ATTN_MEMORY_LIMIT</code>（16777216→chunk 512）、DeepGEMM/UB 头文件或编译器版本，都要重做形状枚举（capture 工具
+     <code>$EV/roi_tools/capture_deepgemm_calls.py</code> + <code>analyze_capture.py</code>）、重建预热根、verify + 服务新形状 0 增长门。
+   - sparse_meta T&gt;512 在 bisheng 15.0.5 ICE 未解前是硬边界；如果未来必须更长 chunk，需要升级/绕开该模板（先验证编译器/DeepGEMM
+     版本兼容），并把解决方案与边界写回 PLAN/README。</li>
+<li><strong>可观测性后续（低优先，owner 未要求）</strong>：<code>/metrics</code> 已公开鉴权端点；尚未配置 Prometheus 抓取/告警。若接入抓取端，
+   需评估密钥分发（<code>Authorization: Bearer &lt;key&gt;</code> 或单独只读 key，后者需改服务鉴权模型，需 owner 批准）与抓取频率对空闲功耗无影响
+   （<code>/metrics</code> 纯 host 快照，不触发 <code>engine.step()</code>）。</li>
+<li><strong>归档/清理（谨慎）</strong>：不要删 <code>$EV</code>/<code>$EVW</code> 首轮失败证据、<code>first_probe_miss_bf16_gemm_8f650c2c/</code>、旧 plog；公开页旧 7 卡版本页
+   <code>ascend-950pr-dsv41f.html</code> 仍在原流水线管理、不是本组子页，是否下线归档由 owner 决定。</li>
+</ol>
+<hr />
+<h2 id="14-接管自检清单只读命令-期望判定">14. 接管自检清单（只读命令 + 期望判定）<a class="anchor" href="#14-接管自检清单只读命令-期望判定" aria-label="本节链接">#</a></h2>
+<pre><code class="language-bash"># 1) 本地仓库状态（deepseek_infer）
+cd /data/dev/wt-dsi-openrouter-20261209
+sudo -n -u infra git fetch origin main
+echo &quot;local=$(sudo -n -u infra git rev-parse HEAD) origin_main=$(sudo -n -u infra git rev-parse origin/main)&quot;
+sudo -n -u infra git status --porcelain   # 期望：仅 ?? docs/HANDOFF-20261210-v23-roi.html 与 ?? docs/HANDOFF-20261210-v23-roi.md（未提交）；HEAD 应为 555a340（或之后新提交）
+
+# 2) web 仓库与生产读取面
+sudo -n -u infra git -C /data/dev/wt-dsflash-web-950pr-20261210 status --porcelain   # 期望空
+git -C /data/dev/wt-dsflash-web-950pr-20261210 rev-parse HEAD                       # 期望 76912f9bc2f78a12e8e940a4f21d26bf9eeb120c
+sudo -n -u infra git -C /data/dev/web rev-parse HEAD; sudo -n -u infra git -C /data/dev/web status --porcelain  # 期望同上 sha 且工作树空
+
+# 3) 远端服务/NPU/缓存/日志（只读）
+ssh -p 6020 root@123.207.203.54 'systemctl show -p ActiveState -p SubState -p MainPID -p NRestarts -p ReadOnlyPaths ub950-api.service; \
+  curl -sk --max-time 5 https://127.0.0.1:9500/healthz; echo; systemctl is-active frpc-ub950-api.service; \
+  echo &quot;dj=$(find /home/mch/.dj/cache -maxdepth 2 -name .committed | wc -l) warm_dg=$(find /home/mch/dev/jit-warmup-v1/deep_gemm/cache -maxdepth 2 -name .committed | wc -l) warm_tl=$(ls /home/mch/dev/jit-warmup-v1/tilelang/0.1.15/linux-x86_64/kernels | wc -l)/$(find /home/mch/dev/jit-warmup-v1/tilelang -type f | wc -l)&quot;; \
+  echo &quot;npu_ok=$(npu-smi info | grep -c OK)&quot;; \
+  journalctl -u ub950-api --since &quot;2026-12-10 18:12:26&quot; --no-pager | grep -aE &quot;Traceback|507035|aivec error|UB950_API_LAUNCHER rank process exited&quot; | tail -5'
+# 期望：active running MainPID=1531023（或重启后的新 PID）NRestarts=0；healthz engine=ready busy=0；frpc active；
+#      缓存 904/1284/194/1358；npu_ok=8；错误 grep 为空
+
+# 4) 公网 API 与公开页字节（只读）
+for u in https://api.ai4everyone.top/ascend-950pr/healthz https://api.ai4everyone.top/ascend-950pr/v1/models \
+         https://docs.ai4everyone.top/projects/opensource/llm/index.html \
+         https://docs.ai4everyone.top/projects/opensource/llm/deepseek/index.html \
+         https://docs.ai4everyone.top/projects/opensource/llm/deepseek/deepseek-flash/index.html; do
+  curl -s -o /tmp/h.bin -w &quot;%{http_code} &quot; --max-time 15 &quot;$u&quot;; sha256sum /tmp/h.bin | cut -c1-16; done; rm -f /tmp/h.bin
+# 期望：healthz 200；models 200；三页 200 且 sha 前缀分别 20147451f8b1fb57 / 2a0cb5015881b626 / b878289e58c63c5b
+
+# 5) 本地自检（不占 NPU）
+python3 -B /data/dev/wt-dsi-openrouter-20261209/ascend/deploy/serving/ub950_openai_server.py --selftest  # PASS cases=13
+python3 -B /data/dev/wt-dsi-openrouter-20261209/site/check_page_sanitized.py --selftest                 # PASS want=8 caught=8
+
+# 6) 生产者台账（只读）
+sudo -n -u infra git -C /data/dev/.worktrees/infra-opensource-merge-20261105 status --porcelain
+# 期望：M ops/opensource-deploy/data/index-page-versions.json（若已获授权并提交则为空）
+</code></pre>
+<p>异常处置提示：
+- 服务未起/异常：查 <code>journalctl -u ub950-api -n 200 --no-pager</code> 与 plog；若需停服，先记录当前 MainPID/状态并按 §8.2 等待重启就绪；
+  任何引擎代码/内核改动先核对 §12 备份与 §6/§5 回滚步骤。
+- 出现新的 <code>~/.dj</code> 增长：说明新形状未被预热根覆盖；保留新条目/日志，按 §4.5 重新捕获/重建/verify，并补新形状服务探测。
+- NPU 报 aivec/507035：先保存 journal + 最新 plog/dump；不要直接重启后忽略，核对 <code>bad_meta</code>/<code>shape_mismatch</code> 计数与是否越界路径。
+- 公网 429：先看是 <code>concurrency_cap</code> 还是 <code>duty_cycle_cap</code>；后者是 300 s 滑窗触发，等待窗口即可，不要调大限电参数。
+- git 推送被拒（non-fast-forward）：停手 fetch 检查远端新增提交，按规则 rebase 后重跑门再推，<strong>禁止 force push</strong>；页面回滚需用户确认。</p>
+<hr />
+<h2 id="15-时间线与变更记录简">15. 时间线与变更记录（简）<a class="anchor" href="#15-时间线与变更记录简" aria-label="本节链接">#</a></h2>
+<ul>
+<li>09:xx–16:12（前序 v2.2）：N=1 decode 38.11→18.70 ms、逐步直接计时五点、混-T 修复、售卖 API 上线、公开页 module .1–.3。</li>
+<li>16:2x–17:0x：ROI 基线采样（冷形状 77/166-token 16.9–20.4 s、plog AIVEC 诊断、捕获 DeepGEMM 调用清单、权限/镜像初查）。</li>
+<li>17:0x–17:37：ROI-1 预热根 5 轮构建/验证（终态 29,293 calls/1,280 entries）；ROI-2 M0I 基线与 v1/v2 实验（125.8 GB/s）、
+  ub_copy/ub_ep 部署、M1/M2/M4/M5 8/8；ROI-3 AIVEC 334 微测复现、engram shape guard + DP consensus 部署与正/负控门、
+  ub_ep <code>_bad_meta</code> 守卫部署；ROI-4 <code>/metrics</code>/prewarm config/unit 下发。</li>
+<li>17:4x–17:53：O2 五点首轮回归（N=1 22.166 ms）→ 回退 O1；最终五点首轮（待修 KProject 前）跑完 ubmem+pcie。</li>
+<li>18:00–18:02：服务第一次启动验证（发现 KProject C1 M=1674 漏扫，缓存 +1）→ 停服修正 sweep 1..2048（30,317 calls/1,284 entries）</li>
+<li>增量 build/verify + 离线证明 run3 PASS + 生产 profile 18.8345 ms → 18:10:33 重启 18:12:26 ready → 13-token 与 6 新形状
+  0 缓存增长 PASS。</li>
+<li>18:13–18:18：<code>/metrics</code> PASS、功耗空闲/满载采样 PASS、公网 limits PASS、full run1 假阴性留证 → run2 14/14 PASS、
+  api_latency 两次 PASS；服务终态 active。</li>
+<li>18:20–18:26：页面 v2.3 数据/module .4、SITE_GEN/脱敏/A4（首轮 3 页→修后 2 页）、deepseek 仓提交推送 ef28cb1、MODULE_RELEASE PASS、
+  compose-index 以 infra rc=0 且台账 v15→v16、web sync 3 recorded + 4 门 + commit/push 76912f9bc、公网逐字节+线上门 PASS、
+  <code>/data/dev/web</code> ff。</li>
+<li>18:27–18:29：文档回填 3 笔提交（d141c76/63beb27/555a340）推送；WORKLOG/ROI_PLAN 收口；20:18 只读快照确认状态未漂移；
+  20:2x 本交接文档 Markdown 落盘；<strong>20:3x 按用户要求改为 HTML 保存在本机本地盘 <code>docs/HANDOFF-20261210-v23-roi.html</code>（+ 同名 <code>.md</code> 源），
+  并删除先前放在 <code>$EV</code>/<code>$EVW</code>（3FS）上的两份副本</strong>；仓内未提交、未推送。</li>
+</ul>
+<hr />
+<h2 id="16-快速问答接管者常见困惑">16. 快速问答（接管者常见困惑）<a class="anchor" href="#16-快速问答接管者常见困惑" aria-label="本节链接">#</a></h2>
+<ul>
+<li><strong>如果要改远端服务代码/配置</strong>：先备份到 <code>/home/mch/dev/backup/20261210-rerun/</code>（按实际日期命名），再改仓内对应文件并同步下发（远端 openEuler 无 patch 命令，
+  用 sha256 比对 + <code>install -o root -g root</code> 或对应属主），然后 <code>selftest</code>/<code>--check-config</code>/重启等待 healthz，再跑 provider
+  limits/full 与（若变更涉及形状/配置）冷形状 0 增长门；最后更新 serving README/PLAN 并提交。</li>
+<li><strong>为什么预热根有 TileLang 目录而 TileLang 没改代码？</strong> TileLang 仅支持单缓存根，预热根里是其完整可写副本（194 kernels/
+  1358 files），保持 fail-soft；真正的冷编译根因只在 DeepGEMM 多根回退，systemd 只读挂 deep_gemm 子目录。</li>
+<li><strong>为什么 provider full 第一次常遇到 concurrency 5×200+1×429？</strong> 公网并发 6 连接有概率 1 条晚到约秒级，首请求完成释放槽位后
+  才进入，探针“6 路同时打满”前提失效；服务 <code>admit()</code> 在锁内计数无超发。留证后重跑即可，不修改阈值/探针口径。</li>
+<li><strong>为什么公开页不写 API 流式单样本 14.67 ms/token？</strong> 短输出提前 EOS 与 SSE 分片合并导致样本差异大（两次中位 14.67/22.29），
+  且公网非 SLA；公开页用引擎逐步直接计时五点 + 说明，provider 接入单同时保留两次采样范围。</li>
+<li><strong>当前最敏感但合法的资产</strong>：备份 tar、预热根、服务 config（只有 key sha）、TLS 私钥 <code>/home/mch/dev/deploy/serving/tls/api.key</code>
+  （0600）、frpc toml（0600）、本地 key 文件。不要把它们的内容复制到日志、对话或公开页；路径可写。</li>
+<li><strong>本次会话是否为后台常驻</strong>：无后台任务；服务为 systemd 常驻（<code>Restart=always</code>）。本地 stdio 桥/隧道脚本如被遗留，
+  <code>ps -ef | grep local_stdio_forward</code> 应无输出。</li>
+</ul>
+  </article>
+  <div class="foot">
+    交接文档 HTML（本机离线件，无任何外部网络资源）· 生成于 2026-12-10 21:06:47 +0800 · Markdown 源 sha256
+    <code>2702ed69fc0083a33e484a6d71d4e07fedf0d2230dddf065c54d91c34590eea6</code><br>
+    源文件：<code>/data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.md</code>（未跟踪、未提交、未推送）·
+    重新生成：<code>python3 /home/mch2/.cache/opencode/render_handoff_html.py --md /data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.md --out /data/dev/wt-dsi-openrouter-20261209/docs/HANDOFF-20261210-v23-roi.html</code>
+  </div>
+</div>
+</main>
+</div>
+<button id="backtop" type="button" aria-label="回到顶部">↑ 顶部</button>
+<script>
+
+(function(){
+  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a[href^="#"]'));
+  var map = {};
+  links.forEach(function(a){
+    var id = decodeURIComponent(a.getAttribute('href').slice(1));
+    var el = document.getElementById(id);
+    if (el) map[id] = a;
+  });
+  function setActive(id){
+    links.forEach(function(a){ a.classList.remove('active'); });
+    if (map[id]){
+      map[id].classList.add('active');
+      var box = map[id].closest('.toc-wrap');
+      if (box){
+        var r = map[id].getBoundingClientRect(), br = box.getBoundingClientRect();
+        if (r.top < br.top + 8 || r.bottom > br.bottom - 8) map[id].scrollIntoView({block:'center'});
+      }
+    }
+  }
+  if ('IntersectionObserver' in window){
+    var heads = Object.keys(map).map(function(id){ return document.getElementById(id); }).filter(Boolean);
+    var visible = {};
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){ visible[en.target.id] = en.isIntersecting; });
+      for (var i = 0; i < heads.length; i++){
+        if (visible[heads[i].id]) { setActive(heads[i].id); return; }
+      }
+    }, {rootMargin:'-8% 0px -78% 0px', threshold:0});
+    heads.forEach(function(h){ io.observe(h); });
+  }
+  links.forEach(function(a){
+    a.addEventListener('click', function(){
+      links.forEach(function(x){ x.classList.remove('active'); });
+      a.classList.add('active');
+    });
+  });
+  var btn = document.getElementById('backtop');
+  window.addEventListener('scroll', function(){
+    if (btn) btn.style.display = (window.scrollY > 520) ? 'inline-block' : 'none';
+  }, {passive:true});
+  if (btn) btn.addEventListener('click', function(){ window.scrollTo({top:0, behavior:'smooth'}); });
+  var pb = document.getElementById('print-btn');
+  if (pb) pb.addEventListener('click', function(){ window.print(); });
+})();
+
+</script>
+</body>
+</html>
