@@ -58,7 +58,24 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
   `PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；**A4 首轮 FAIL**（cluster_pages=3，留证 `a4_v24.json`）与
   **二次 FAIL**（仅 flash 页脚溢出到第 3 页，留证 `a4_v24_r2.json`）→ 文案精简后第三次
   `SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 cluster_pdf_bytes=749246`。
-- 发布收口：待执行后回填（module_release → compose-index → web sync → 公网逐字节回读/线上脱敏+A4 → 页面链 `CHAIN_CHECK`）。
+- 发布收口（22:38–22:45 +08，证据 `EVN/site_evidence/`、`EVN/web_evidence/`）：
+  `mch/deepseek_infer@2c61cc58a0c3047ca5c86fc6e322c245823468f5`（`76d0284..2c61cc5`，祖先检查 + `ls-remote` 回读
+  `PUSH_VERIFY=PASS`）→ `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0
+  registry_sha256=87827aa3336c0c6c`（dry-run PASS；三页 update 为 `e63c3fdc`/`af024050`/`5e807572`）→
+  `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1 index_sha=2021ab8d7c2d42e6`（PUBLIC_READ×3；
+  infra 身份 rc=0，台账 v16→v17）→ `OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=0 changed=4 recorded=4
+  repaired=0 skipped_non_upstream=0 failed=0 mode=write deferred=0`（mch/web `445b7773a7df8a8016bd6301c89c8307e9b144aa`：
+  index v20→v21 镜像 live `96468487cf47`（上游原生 v17）、llm/index v6→v7、deepseek v12→v13、flash v12→v13；门
+  `LOCAL_PATH_ANNOTATION PASS pages=745`、`PAGE_VERSIONS PASS pages=103`、`PAGE_VERSION_INJECT PASS ok=26 needs=0`、
+  `OPENSOURCE_PAGES PASS live drift=0 problems=0`（`upstream_drift=7` 非本组单列）；`WEB_PRECOMMIT verdict=PASS checks=11
+  staged=5`；push `6ea61dcaa..445b7773a` `PUSH_VERIFY=PASS`；`/data/dev/web` ff 至 445b7773a 且干净）
+  → `OPENSOURCE_PUBLISH verdict=PASS pages=3 published=0 skipped=3 failed=0 … skipped_upstream=3 helper_ok=2
+  helper_layout=live-v1`（dry-run 预检，三页均 managed_upstream）→ 公网三页匿名逐字节 MATCH（llm `e63c3fdccbef99ec`、
+  deepseek `af024050616743c6`、flash `5e807572e7ea915d`），根首页 sha `2021ab8d7c2d42e6`（41,329 B）断言「UB_MEM v2.4」
+  「N=4 decode 30.4 ms/步（−34.5%）」「单路 50.8 tok/s/用户」各 ×1、旧 v2.3 值 0；线上字节
+  `PAGE_SANITIZED verdict=PASS files=5 findings=0`、`SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2
+  cluster_pdf_bytes=749245`；infra 页面链 `CHAIN_CHECK verdict=PASS`。首轮失败留证：A4 run1/run2 FAIL、`LIVE_VERIFY`
+  首轮断言字串笔误、web hook install cwd 误报、发布 dry-run 首轮误用 infra 版参数（详见 PLAN §4.14 / EVN 台账）。
 
 ## 2026-12-10 首轮记录
 

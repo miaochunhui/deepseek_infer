@@ -748,8 +748,32 @@ TTFT ≈−20%——Pareto 不回退。与同表 PCIe 比：decode 全 N 领先�
 | 服务端闸与本地直连 | 本地 stdio 中继 3/3 `4×200+2×429`；公网探针 FAIL 留证（edge→frp 建连长尾 0.65–1.39 s，判据不改） | `local_conc_relay_postfix_v24.log`、`public_path_probe_postfix_v24.log`、`conc_timing_probe_postfix_v24.log` |
 | 终态服务 | `active mainpid=1763493 nrestarts=0 npu_ok=8`；`/healthz` ready busy=0；缓存 969/1284/1358；四文件 sha 一致；`--selftest PASS cases=13`、`--check-config PASS`；启动以来 journal 0 Traceback/507035/aivec/ERROR；公网 healthz/models 200 | `final_service_state_v24.log`、`public_{healthz,models}_v24.txt` |
 
+**公开页发布收口（module `2026-12-12.1`，2026-12-12T22:38–22:45 +08；证据 `EVN/site_evidence/`、`EVN/web_evidence/`）**：
+`mch/deepseek_infer@2c61cc58a0c3047ca5c86fc6e322c245823468f5`（17 文件 +1068/−138，C2/serving/文档/站点）→ HTTPS
+askpass 单分支非强制推送 `76d0284..2c61cc5 HEAD -> main`（推前祖先检查 + 推后 `ls-remote` 回读 `PUSH_VERIFY=PASS`；
+C12 凭据扫描精确 key/token 命中 0，唯一 `sk-…` 命中为既有 selftest 固定字面量）→ 生成门 `SITE_GEN PASS pages=3
+bytes=26099`（llm/deepseek/flash `e63c3fdc…`/`af024050…`/`5e807572…`）、两次生成 MATCH、脱敏
+`PAGE_SANITIZED PASS files=5 findings=0`、A4 run1/run2 FAIL 留证后 run3 `SITE_A4_BUDGET PASS cluster_pages=2
+per_page=llm:1,deepseek:1,flash:2` → `MODULE_RELEASE verdict=PASS module=deepseek-flash pages=3 skipped=0
+registry_sha256=87827aa3…`（dry-run PASS）→ `OPENSOURCE_INDEX_COMPOSE verdict=PASS changed=1 layout=live-v1
+index_sha=2021ab8d7c2d42e6`（`sudo -n -u infra` rc=0；`OPENSOURCE_WORK_ROOT` 指 EVN 规避 3FS 未挂载；台账 v16→v17，
+前次未提交 v16 变更保留、仍不提交 infra 仓）→ mch/web fetch+ff `6ea61dcaa`、hooks check/install PASS、
+`OPENSOURCE_SYNC verdict=PASS upstream=77 checked=4 unchanged=0 changed=4 recorded=4 … mode=write deferred=0`（index
+v20→v21 镜像 live `96468487cf47` 上游原生 v17、llm/index v6→v7、deepseek v12→v13、flash v12→v13）、四门
+`LOCAL_PATH_ANNOTATION PASS pages=745`/`PAGE_VERSIONS PASS pages=103`/`PAGE_VERSION_INJECT PASS ok=26`/
+`OPENSOURCE_PAGES PASS live drift=0 problems=0`（upstream_drift=7 非本组单列）→ 提交 `mch/web@445b7773a7df8a8016bd6301c89c8307e9b144aa`
+（`WEB_PRECOMMIT PASS checks=11 staged=5`）→ 推前 fetch 祖先检查 PASS → push `6ea61dcaa..445b7773a` `PUSH_VERIFY=PASS`
+→ `/data/dev/web` ff 至 445b7773a 且干净 → `OPENSOURCE_PUBLISH --dry-run PASS pages=3 published=0 skipped=3
+skipped_upstream=3 helper_ok=2 mode=check` → 公网三页匿名逐字节 MATCH、根首页 sha `2021ab8d7c2d42e6`（41,329 B）断言
+`UB_MEM v2.4`/`N=4 decode 30.4 ms/步（−34.5%）`/`单路 50.8 tok/s/用户` 各 ×1 且旧值 0、flash 页正/负断言全过（首轮
+断言字串笔误 FAIL 留证后 r2 PASS）、线上脱敏 `PAGE_SANITIZED PASS files=5 findings=0`、线上 A4
+`SITE_A4_BUDGET PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`、`sop_gpu_dev_chain_check.py` →
+`CHAIN_CHECK verdict=PASS`。首轮失败留证补充：web hook install cwd 误报 source_missing、发布 dry-run 首轮误用
+infra 版 `--log-dir` 参数，均已改正复跑。
+
 **首轮失败留证**：见 EVN 台账 `EVN/PLAN_N4OPT.md` §4（C1 见 §4.13：缺 MASTER_PORT、rw 判据收敛、UB950_UB_FORK 缺设；
-C2 门零失败；服务验收失败均保留原始 JSON/log）。
+C2 门零失败；服务验收 r1 ssh 转发拒绝、stdio 中继缓冲、concurrency_cap 多层根因与 full 首轮/retry1/2 FAIL→retry3 PASS；
+公开页 A4 run1/run2、live_verify r1 断言字串笔误、web hook cwd、发布 dry-run 参数误用；全部原始 JSON/log 保留）。
 
 ### 4.3 一键资产与复现
 
@@ -766,7 +790,7 @@ C2 门零失败；服务验收失败均保留原始 JSON/log）。
    - (b) **OpenRouter 后台开通（owner 侧）**：按 `docs/openrouter-950pr-provider.md` 表 1 填两个 URL 与密钥文件路径，KYB/slug/定价由 owner 办理；首日用平台测试请求核对限电闸与拒识参数行为。
    - (c) ~~观测缺口~~ **DONE（§4.12 表 Q）**：鉴权只读 `GET /metrics`（Prometheus 0.0.4，selftest 13，本机+公网 401/200、计数增量、零泄漏验证 PASS）。
    - (d) ~~功耗实测~~ **DONE（§4.12 表 Q）**：带内 8 卡合计空闲中位 1849.5 W、单路流式满载（busy 采样）中位 3622.3 W / 峰值 3740.6 W（非墙插口径；+1773 W）。
-   - (e) ~~公开页 v2.2 收口~~ **DONE（表 J/J2/J3）**；v2.3 修订 module `2026-12-10.4` 见 §4.12 表 J4。~~compose-index 台账 PermissionError~~ **DONE（§4.12 表 Q，以 infra 身份运行）**。旧 7 卡版本页（`ascend-950pr-dsv41f.html`）不再是本组页面的子页/链接目标，其字节仍由原流水线管理，建议 owner 决定是否下线归档。
+   - (e) ~~公开页 v2.2 收口~~ **DONE（表 J/J2/J3）**；v2.3 修订 module `2026-12-10.4` 见 §4.12 表 J4；v2.4 修订 module `2026-12-12.1` 见 §4.14（2026-12-12T22:44 发布收口，index v17 `2021ab8d7c2d42e6`、web `445b7773a`、`CHAIN_CHECK verdict=PASS`；台账 v16→v17 变更按既有约定未提交 infra 仓）。~~compose-index 台账 PermissionError~~ **DONE（§4.12 表 Q，以 infra 身份运行）**。旧 7 卡版本页（`ascend-950pr-dsv41f.html`）不再是本组页面的子页/链接目标，其字节仍由原流水线管理，建议 owner 决定是否下线归档。
    - (f) **冷形状 JIT** ~~17–21 s~~ **DONE（§4.12 表 N）**：`prewarm_deepgemm_jit.py` 有界预编译根 + 只读回退（30,317 调用 / 1,284 条目）覆盖服务全部允许形状；新形状首 token 0.17–1.39 s、缓存零增长；边界（改引擎/编译器/约束需重建；sparse_meta T>512 ICE）已登记。
 0. **v2.1 自研 UB_MEM EP 后续性能项（按 ROI 排序；v2.2 完成 N=1 专项与逐步直接计时口径纠正；v2.3 ROI-2 见 §4.12 表 O——剩余项如下）**：
    - ~~decode N≥16 落后 PCIe~~ **v2.3 状态**：decode N=4/8/16 已快 2.6%/3.6%/1.0%，N=32 仍慢 2.7%（未转正）；M0I 证明 MTE 段拷贝带宽已由 60.7 提到 125.8 GB/s（2.07×）不再是静态 T=32 瓶颈，下一步重点为：a) 静态路径小算子/计数元数据发布精简（如把计数写进 scatter 尾部或与 signal 合并）、b) 静态接收固定桶容量下调/按 expert 布局裁剪无效行、c) pack/where/scatter 链融合为单个 Ascend C 内核；先跑 `ub_bench_v2.py` 静态 T=16/32 分层计时确认主项再动。
