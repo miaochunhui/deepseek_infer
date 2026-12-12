@@ -1,13 +1,13 @@
 {
  "schema": "deepseek-flash-site/1",
- "captured_at": "2026-12-10T18:20+08:00",
- "edited_at": "2026-12-10",
- "module_version": "2026-12-10.4",
- "note": "Volatile facts only; static narrative lives in gen_pages.py. 三页（LLM部署 / deepseek / deepseek flash）2026-12-10 起为「≤2 页 A4」精简版；module 2026-12-10.4 按 v2.3 逐步直接计时五点同表重测（含同节点 PCIe 对照）替换 v2.2 行，并更新预编译覆盖新提示词形状、生产单图 profile 18.83 ms/步与公网复验（2026-12-10 18:17 14/14、11.8 s；流式两次采样差异大另记非 SLA）。脱敏政策不变：本文件、module.json 与 out/ 不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、内部组件术语与长哈希串；门 = site/check_page_sanitized.py + site/check_a4_budget.py。b300 只放公开规格与规划值，不放任何实测数字。",
+ "captured_at": "2026-12-12T22:35+08:00",
+ "edited_at": "2026-12-12",
+ "module_version": "2026-12-12.1",
+ "note": "Volatile facts only; static narrative lives in gen_pages.py. 三页（LLM部署 / deepseek / deepseek flash）2026-12-10 起为「≤2 页 A4」精简版；module 2026-12-12.1 按 v2.4 同窗口基线/候选/同节点 PCIe 五点重测替换 v2.3 行（N=4 decode 30.42 ms −34.5%、prefill 边际 +281.2%、TTFT −19.5%，N=1/8/16/32 不回退），并更新生产单图 profile 18.76 ms/步、冷形状首请求 0.7–1.3 s 缓存零增长与公网复验（2026-12-12 22:34 14/14、17.9 s；流式/并发样本差异另记非 SLA）。脱敏政策不变：本文件、module.json 与 out/ 不得出现网络地址、集群与节点名、内部路径、基础设施细节、集群对象名、工单式判定码、镜像摘要、运行时开关、内部组件术语与长哈希串；门 = site/check_page_sanitized.py + site/check_a4_budget.py。b300 只放公开规格与规划值，不放任何实测数字。",
  "card": {
-  "ascend_pill": {"label": "已验收 · 现为售卖 API 主上游", "level": "ok", "note": "8×950PR（4P+4P）自研 UB_MEM 两级 EP v2.3，decode 图捕获；整节点 N=1 逐步直接计时 19.82 ms/token ≈ 50.5 tok/s/用户（生产单图 18.83 ms ≈ 53.1）；新提示词形状首次 0.2–1.4 s"},
+  "ascend_pill": {"label": "已验收 · 现为售卖 API 主上游", "level": "ok", "note": "8×950PR 自研 UB_MEM EP v2.4，decode 图捕获；整节点单路 19.69 ms/步 ≈ 50.8 tok/s/用户（生产单图 18.76 ms ≈ 53.3）；N=4 decode 30.42 ms/步（−34.5%）"},
   "deepseek_row": {"label": "已上线 · 单组非 HA", "level": "live", "note": "4 节点 × 6 卡 TP24；两次验收已过；12-10 18:01 公网探针 503（未在服务）；不发布性能"},
-  "index_highlights": ["昇腾 950PR × 8：UB_MEM v2.3 图捕获，单路 50.5 tok/s/用户（引擎逐步；生产单图 53.1 tok/s）", "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14", "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"]
+  "index_highlights": ["昇腾 950PR × 8：UB_MEM v2.4，N=4 decode 30.4 ms/步（−34.5%），单路 50.8 tok/s/用户（生产单图 53.3）", "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14", "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"]
  },
  "k8s": {
   "online_at": "2026-12-08",
@@ -25,20 +25,20 @@
   }
  },
  "ascend": {
-  "ep_version": "v2.3",
-  "form": "单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.3：板内 4 卡经 UB 内存通道由段拷贝内核直写对端对称缓冲，跨板孪生卡经 8 卡显式拆分集合通信交换；decode 走 NPU 图捕获；v2.3 段拷贝按段轮转交错（带宽约翻倍）、动态拉回合并单次，并加固 DP 图尺寸一致性与异常元数据守卫；prefill 走动态精确计数路径",
-  "correctness": "真实维度（专家数 416 / 隐层 5120 / 路由 6 / 对齐 64）独立参考对拍：M1 动态、M2 静态（eager + 图重放，T=2/4）、M4 fp8 分发逐行反量化、M5 T=1 融合路径（eager + 图重放换路由、bf16/fp8、多流重叠）全部 8/8 通过，容量与异常元数据计数 0；DP 图尺寸异构正控/负控、混-T 与图路径对拍、真模型图捕获冒烟均 8 卡通过",
+  "ep_version": "v2.4",
+  "form": "单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.4：板内 4 卡 UB 内存通道段拷贝直写、跨板孪生卡 8 卡集合通信；decode 图捕获（v2.4 批 2…32 设备端融合）；prefill 动态精确计数（v2.4 同步/计数/常量融合 + 多流重叠）。",
+  "correctness": "真实维度（专家 416 / 隐层 5120 / 路由 6 / 对齐 64）参考对拍：M1 动态、M2 静态（eager+图重放）、M4 fp8 逐行反量化、M5 T=1 融合（图重放换路由、bf16/fp8、多流重叠）全部 8/8；v2.4 动态多形状/混-T（T=16/96/384、bf16/fp8、偏置）与静态批 2…32 专项对拍均 8/8；容量/异常元数据计数 0；DP 图形状异构正负控、混-T、真模型冒烟均 8 卡通过",
   "equivalence_note": "不作模型级等价声明：教师强制对数概率对照跨形态 mean|Δ|≈1.52、top1 68%，而同一回退形态自身两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 数值抖动影响无效",
   "perf_unit": "8×Ascend 950PR 整节点（一个 EP8 实例）",
   "perf_headers": ["并发 N", "整节点 Prefill（tok/s）", "decode 每步（ms）", "整节点 Decode（tok/s）", "单路用户（tok/s）", "decode 相对 PCIe 基线"],
   "perf_rows": [
-   ["1", "1140.4", "19.82", "50.5", "50.5", "快 41.0%"],
-   ["4", "3530.2", "46.30", "86.4", "21.6", "快 2.6%"],
-   ["8", "2154.9", "56.19", "142.4", "17.8", "快 3.6%"],
-   ["16", "1754.6", "68.53", "233.5", "14.6", "快 1.0%"],
-   ["32", "1511.9", "88.35", "362.2", "11.3", "慢 2.7%"]
+   ["1", "1214.3", "19.69", "50.8", "50.8", "快 41.0%"],
+   ["4", "13260.3", "30.42", "131.5", "32.9", "快 36.1%"],
+   ["8", "3407.5", "41.21", "194.1", "24.3", "快 28.9%"],
+   ["16", "2409.0", "55.81", "286.7", "17.9", "快 19.2%"],
+   ["32", "1955.4", "80.99", "395.1", "12.4", "快 5.5%"]
   ],
-  "perf_note": "整节点口径：8×950PR（一个 EP8 实例，同引擎并发配置至 N=32）同时服务 N 路请求，直接驱动引擎逐步计时中位数（v2.3 同表重跑）。Prefill = 批内 N 路合计新 token 吞吐；Decode = N 路合计吐字（N ÷ 每步）；单路用户 = 1 ÷ 每步；对照为同一节点 PCIe 回退同口径重测。8 卡协同同一批请求，不是 8 个独立副本——不按单卡折算也不乘以 8。配置：batch 2048、len 32768、专家重排关闭、out 16、repeats 3；NPU 利用率未采集；历史不可混比",
+  "perf_note": "整节点口径：8×950PR（一个 EP8 实例，并发配置至 N=32）同时服务 N 路请求，直接驱动引擎逐步计时中位（v2.4 与同窗口 v2.3 基线、同节点 PCIe 交替重测）。Prefill = 短/长提示词（1/96 token）增量边际吞吐 (Δtoken×N)/Δ墙钟；Decode = N 路合计吐字；TTFT = 长提示词引擎侧预填充总墙钟（不含网络，非 SLA）；单路 = 1/每步；对照为同窗口同节点 PCIe 回退。8 卡协同一个实例，不按单卡折算或乘 8。配置：batch 2048、len 32768、专家重排关闭、out 16、repeats 3；NPU 利用率未采集；历史不可混比",
   "api_note": "对外售卖按并发 1 的单路串行形态运行（1 路执行 + 3 路排队，其余已接纳请求逐个执行）；服务以预编译覆盖允许的提示词形状，新长度首 token 不再付十秒级编译等待；公网实测与非 SLA 说明见表 4"
  },
  "openrouter": {
@@ -46,14 +46,14 @@
   "ascend": {
    "base_url": "https://api.ai4everyone.top/ascend-950pr/v1",
    "models_url": "https://api.ai4everyone.top/ascend-950pr/v1/models",
-   "verified_at": "2026-12-10T18:17:12+08:00",
+   "verified_at": "2026-12-12T22:34:46+08:00",
    "checks_total": 14,
    "checks_failed": 0,
    "model_requests": 10,
    "max_tokens_sum": 496,
-   "verify_seconds": 11.8,
+   "verify_seconds": 17.9,
    "capabilities": "流式（SSE 逐 token）、工具调用（非流式 / 流式 / 多轮结果回填）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）",
-   "latency_note": "公网 2026-12-10 两次 3×64 token 流式复验：首 token 中位 609–712 ms，decode 中位 14.7–22.3 ms/token（采样差异大，受短输出提前结束与分片抖动，非 SLA）；引擎逐步 19.82 ms/步 ≈ 50.5 tok/s/用户（生产单图 18.83 ms/步 ≈ 53.1）；新提示词长度首请求实测 0.2–1.4 s，不再付旧版十秒级编译等待",
+   "latency_note": "公网 2026-12-12 两轮 3×64 token 流式实测：首 token 中位 566.5–808.7 ms，decode 中位 20.35–22.33 ms/token（44.8–49.2 tok/s；样本差异大、非 SLA）；引擎逐步 19.69 ms/步 ≈ 50.8 tok/s/用户（生产单图 18.76 ms ≈ 53.3）；新提示词长度首请求 0.7–1.3 s",
    "not_supported": "n>1、自定义 stop、logprobs、两项 penalty 非 0、json_object / json_schema、tool_choice=required 或指定函数、图片 / 音频（均返回 400）",
    "not_claimed": "并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延",
    "limits": {"max_concurrent": 4, "serial": true, "max_output_tokens": 1024, "default_max_output_tokens": 512, "max_body_kib": 256, "duty_cycle_max": 0.5, "duty_window_seconds": 300, "retry_after_seconds": 30, "max_model_len": 32768}

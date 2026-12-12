@@ -59,6 +59,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
 VERSION = "ub950api/1"
+TLS_HANDSHAKE_TIMEOUT_SECONDS = 15.0
 CANONICAL_MODEL = "deepseek-v4.1-flash"
 MODEL_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+/)?deepseek-v4\.1-flash(?:-1017)?$", re.IGNORECASE)
 
@@ -1098,7 +1099,30 @@ class ApiServer(ThreadingHTTPServer):
 
     def __init__(self, addr: tuple[str, int], state: EngineState):
         self.state = state
+        self.ssl_context: Any = None
         super().__init__(addr, Handler)
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        """TLS handshake per connection thread, not in the single accept loop.
+
+        2026-12-12: wrapping the listening socket with SSLContext.wrap_socket made SSLSocket.accept()
+        run each client TLS handshake synchronously in serve_forever's thread (~0.25-0.3 s per
+        concurrent public connection through the relay), so a burst of N>1 connects reached admit()
+        one-by-one after earlier tiny requests had already finished (concurrency_cap probe flaked to
+        6x200). Handshake now runs here with a bounded timeout; protocol/cert/limits unchanged.
+        """
+        if self.ssl_context is not None:
+            try:
+                request.settimeout(TLS_HANDSHAKE_TIMEOUT_SECONDS)
+                request = self.ssl_context.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except Exception:
+                try:
+                    request.close()
+                except OSError:
+                    pass
+                return
+        super().process_request_thread(request, client_address)
 
 
 # --------------------------------------------------------------------------- #
@@ -1232,7 +1256,7 @@ def rank_main(dp_rank: int, ep: int, cfg: dict[str, Any], conn: Any, peer_conns:
         sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         sslctx.minimum_version = ssl.TLSVersion.TLSv1_2
         sslctx.load_cert_chain(str(cfg["tls_cert"]), str(cfg.get("tls_key") or "") or None)
-        httpd.socket = sslctx.wrap_socket(httpd.socket, server_side=True)
+        httpd.ssl_context = sslctx  # handshake runs in ApiServer.process_request_thread (not accept loop)
         scheme = "https"
     http_thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.2}, name="ub950-http", daemon=True)
     http_thread.start()

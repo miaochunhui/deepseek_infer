@@ -60,14 +60,14 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <nav class="crumbs"><a href="../../index.html">开源项目</a> / <a href="../../llm/index.html">LLM部署</a> / deepseek</nav>
 
 <h1>DeepSeek 推理部署</h1>
-<p class="lead">当前收录 <b>DeepSeek-V4.1-Flash-1017</b>（deepseek flash）：两条已有平台线（K8s 线上、昇腾 950PR）、一条规划线（B300）与 OpenRouter 售卖入口。状态取快照 2026-12-10 18:20（+08） 现读。</p>
+<p class="lead">当前收录 <b>DeepSeek-V4.1-Flash-1017</b>（deepseek flash）：两条已有平台线（K8s 线上、昇腾 950PR）、一条规划线（B300）与 OpenRouter 售卖入口。状态取快照 2026-12-12 22:35（+08） 现读。</p>
 <table><caption>表 1：DeepSeek 推理部署线一览</caption>
 <thead><tr><th>部署线</th><th>形态</th><th>状态</th><th>详见</th></tr></thead>
 <tbody>
 <tr><td><b>① K8s RTX PRO 4500</b></td><td>4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，单组</td><td><span class="pill live">已上线 · 单组非 HA</span><br><span class="small">12-08 两次验收通过；12-10 公网探针 503（未在服务）；不发布性能</span></td><td>flash §1、§4</td></tr>
-<tr><td><b>② 昇腾 950PR × 8</b></td><td>单机 8 卡（4P+4P），自研 UB_MEM 两级 EP v2.3，decode 图捕获</td><td><span class="pill ok">已验收 · 现为售卖 API 主上游</span><br><span class="small">M1 / M2 / M4 / M5 对拍全 8/8；整节点单路 19.82 ms/步 ≈ 50.5 tok/s/用户</span></td><td>flash §2、表 2</td></tr>
+<tr><td><b>② 昇腾 950PR × 8</b></td><td>单机 8 卡（4P+4P），自研 UB_MEM 两级 EP v2.4，decode 图捕获</td><td><span class="pill ok">已验收 · 现为售卖 API 主上游</span><br><span class="small">M1/M2/M4/M5 与动态多形状对拍全 8/8；单路 19.69 ms/步 ≈ 50.8 tok/s</span></td><td>flash §2、表 2</td></tr>
 <tr><td><b>③ B300（NVLink）</b></td><td>规划基线：单机 8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）</td><td><span class="pill build">规划中 · 未实施</span><br><span class="small">只有公开规格与规划值，不给任何实测数字</span></td><td>flash §3、表 3</td></tr>
-<tr><td><b>④ OpenRouter 卖 token</b></td><td>950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（保留，当前 503）</td><td><span class="pill ok">950PR 线已公网验证 14/14</span><br><span class="small">12-10 现读；限电运行；KYB / slug / 定价由 owner 在 OpenRouter 办理</span></td><td>flash §4、表 4</td></tr>
+<tr><td><b>④ OpenRouter 卖 token</b></td><td>950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（保留，当前 503）</td><td><span class="pill ok">950PR 线已公网验证 14/14</span><br><span class="small">12-12 现读；限电运行；KYB / slug / 定价由 owner 在 OpenRouter 办理</span></td><td>flash §4、表 4</td></tr>
 </tbody></table>
 <div class="card">
 <h3>子页 · <a href="deepseek-flash/index.html">deepseek flash</a>：部署整体方案</h3>
@@ -75,7 +75,7 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 </div>
 <p class="small">口径：三条硬件线均非高可用（① 单组四节点丢一节点即停，② 单机，③ 规划为单机 8 卡整机）；昇腾数字口径见《deepseek flash》表 2 及其注；功能验证不等于性能测试；本组三页连续打印合计 ≤2 页 A4。</p>
 
-<footer>ai4everyone 公开页 · deepseek 栏目 · 内容快照 2026-12-10 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
+<footer>ai4everyone 公开页 · deepseek 栏目 · 内容快照 2026-12-12 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
 </div>
 </body>
 </html>

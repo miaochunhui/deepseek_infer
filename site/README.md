@@ -2,8 +2,8 @@
 
 - `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
   `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
-  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测，`2026-12-10.4` 更新 v2.3 五点同表 + 冷形状预编译覆盖）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
-  **8 卡自研 UB_MEM 两级 EP v2.3（decode 图捕获）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为批内 N 路合计 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 改为逐步直接计时同表重测、旧 N=1「12.99 ms/步 ≈ 77 tok/s」差额差分伪影证伪；`2026-12-10.4` 为 v2.3 同表重测：N=1 decode 19.82 ms/步 ≈ 50.5 tok/s/用户（生产单图 18.83 ms/步 ≈ 53.1），同表 PCIe 33.59 ms（快 41.0%），新提示词形状首次 0.2–1.4 s 不再付十秒级编译等待），
+  **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测，`2026-12-10.4` 更新 v2.3 五点同表 + 冷形状预编译覆盖；`2026-12-12.1` 更新 v2.4 五点同窗口重测 + 售卖服务复验）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
+  **8 卡自研 UB_MEM 两级 EP v2.4（decode 图捕获 + 动态 prefill 融合）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为短/长提示词增量边际 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 改为逐步直接计时同表重测、旧 N=1「12.99 ms/步 ≈ 77 tok/s」差额差分伪影证伪；`2026-12-10.4` 为 v2.3 同表重测；`2026-12-12.1` 为 v2.4 同窗口基线/候选/PCIe 交替重测：N=1 decode 19.69 ms/步 ≈ 50.8 tok/s/用户、N=4 decode 30.42 ms/步（较 v2.3 −34.5%）与 prefill 边际 +281.2%、生产单图 18.76 ms/步 ≈ 53.3，同表 PCIe decode 全 N 落后 5.5–41.0%），
   ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
   旧 K8s 线 `/v1` 保留、12-10 现读探针 503）。入口清单、限电口径与能力事实的权威来源是 `docs/openrouter-950pr-provider.md` 与
   `ascend/deploy/serving/README.md`。版式打印优先：表格 7.5pt、正文 8.6pt、A4 9mm 页边距。
@@ -30,11 +30,35 @@ python3 -B site/gen_pages.py --data site/page-data.json --out site/out \
   --module-dir site/portal-module --repo-fragment site/portal-module/repo-fragment.json
 python3 -B site/check_page_sanitized.py            # PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0
 python3 -B site/check_a4_budget.py \
-  --evidence /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-final \
-  --json-out /hf3fs-jd/data/tmp/web-deepseek-flash-20261210/a4-final.json
+  --evidence /data/dev/tmp/ascend-ub950-n4opt-20261211/site_evidence/a4_v24_r3 \
+  --json-out /data/dev/tmp/ascend-ub950-n4opt-20261211/site_evidence/a4_v24_r3.json
 # 确定性：连跑两次，比较三页 sha256 与 out/MANIFEST.json 不变
 python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 ```
+
+> 证据落点：3FS 于 2026-12-11 起不可用，新证据根统一 `/data/dev/tmp/ascend-ub950-n4opt-20261211/`；
+> 2026-12-10 及更早记录中的 `/hf3fs-jd/...` 路径为历史留证，不再要求当前存在。
+
+## 2026-12-12 修订（module `2026-12-12.1`：v2.4 五点同窗口重测 + 售卖服务复验）
+
+- 触发：v2.4（N=4 decode 静态融合 C1 + 动态 prefill/TTFT 融合 C2 + serving TLS 接纳修复）完成部署与服务验收
+  （PLAN §4.14 表 V/W/X/Y）：同窗口官方五点 ubmem N=1/4/8/16/32 decode 19.69/30.42/41.21/55.81/80.99 ms、
+  prefill 1214.3/13260.3/3407.5/2409.0/1955.4 tok/s、TTFT 272.48/319.12/514.08/929.03/1849.73 ms；N=4 decode −34.5%、
+  prefill 边际 +281.2%、TTFT −19.5%，N=1/8/16/32 不回退；同表 PCIe decode 全 N 落后 5.5–41.0%；
+  生产 profile 18.7821/18.7614 ms/步；公网 full 14/14（2026-12-12T22:34:46+08:00，10 请求/上限 496 token，17.9 s）、
+  limits 8/8（22:35:03）、`/metrics` 本机+公网 PASS、新进程冷形状缓存 0 增长、流式两轮 3×64 中位 TTFT 566.5–808.7 ms、
+  decode 20.35–22.33 ms/token（样本差异大、非 SLA）。
+- `page-data.json` 更新：`captured_at=2026-12-12T22:35+08:00`、`module_version=2026-12-12.1`、`ep_version=v2.4`；表 2 换
+  v2.4 同窗口五点（PCIe 对照列全部为「快」5.5–41.0%）；`perf_note` 写明 Prefill 为短/长提示词增量边际口径与同窗口交替重测；
+  卡片/首页 highlights/`openrouter.ascend` 更新为 `verified_at=2026-12-12T22:34:46+08:00`、`latency_note`、能力与限电参数不变；
+  K8s 线现读保持 12-10 18:01 503 记录不变。`gen_pages.py`：KPI ② 与表 1 行 ② 从 `page-data.json` 同源读取 N=1/N=4 步长；
+  ④ 与表 4 状态日期从 `verified_at` 派生；页脚精简一行以留出 A4 预算。脱敏政策不变（无内部组件/路径/设施词/判定码/开关名）。
+- 门（证据 `EVN/site_evidence/`）：`SITE_GEN verdict=PASS pages=3 bytes=26099`（llm `e63c3fdccbef99ec`、deepseek
+  `af024050616743c6`、flash `5e807572e7ea915d`），两次生成 sha256 MATCH；`PAGE_SANITIZED_SELFTEST PASS want=8 caught=8`、
+  `PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`；**A4 首轮 FAIL**（cluster_pages=3，留证 `a4_v24.json`）与
+  **二次 FAIL**（仅 flash 页脚溢出到第 3 页，留证 `a4_v24_r2.json`）→ 文案精简后第三次
+  `SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 cluster_pdf_bytes=749246`。
+- 发布收口：待执行后回填（module_release → compose-index → web sync → 公网逐字节回读/线上脱敏+A4 → 页面链 `CHAIN_CHECK`）。
 
 ## 2026-12-10 首轮记录
 

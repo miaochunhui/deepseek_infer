@@ -11,6 +11,9 @@
 #     kernel，`UB950_EP_FAST=0` 回退旧静态路径）并与 shared expert 多流重叠（`UB950_EP_OVERLAP=0` 回退）；
 #     v2.4 C1（2026-12-12）：T>1 静态 decode 泛化同一套设备端融合（ub_ep_tn.hpp，T<=64/n<=192/m_recv<=576，默认开；
 #     `UB950_EP_FAST_TN=0` 回退旧静态路径、`UB950_EP_OVERLAP_TN=0` 回退侧流重叠、`UB950_EP_FAST=0` 总管关闭）；
+#     v2.4 C2（2026-12-12）：动态 prefill/TTFT 融合（每层 host sync 2→1、去 psum 同步与 zeros 分配、
+#     broadcast-compare 计数、ones/zeros/arange 缓存、动态 combine 侧流与 shared expert 重叠，默认开；
+#     `UB950_EP_DYN=0` 回退旧动态路径、`UB950_EP_OVERLAP_DYN=0` 关动态侧流重叠）；
 #     同轮 DeepGEMM mk_alignment 256→64、m-grouped block_n 上限、DeepInfer mHC T=1 融合核
 #     （`DEEPINFER_N1_FUSE_MHC=0` 回退）；实现在修改版 DeepEP-Ascend v1.1 fork
 #     （/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950，PYTHONPATH 前置）。
