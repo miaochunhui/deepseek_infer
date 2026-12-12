@@ -9,6 +9,8 @@
 #     all_to_all_single 与孪生 rank（r<->r^4）交换；v2 起 decode 静态路径可被 NPU graph 捕获（默认开启），
 #     prefill 走精确计数动态路径；v2.2（2026-12-10）起 T=1 decode 走融合 fast 路径（11 个设备端元数据/拷贝
 #     kernel，`UB950_EP_FAST=0` 回退旧静态路径）并与 shared expert 多流重叠（`UB950_EP_OVERLAP=0` 回退）；
+#     v2.4 C1（2026-12-12）：T>1 静态 decode 泛化同一套设备端融合（ub_ep_tn.hpp，T<=64/n<=192/m_recv<=576，默认开；
+#     `UB950_EP_FAST_TN=0` 回退旧静态路径、`UB950_EP_OVERLAP_TN=0` 回退侧流重叠、`UB950_EP_FAST=0` 总管关闭）；
 #     同轮 DeepGEMM mk_alignment 256→64、m-grouped block_n 上限、DeepInfer mHC T=1 融合核
 #     （`DEEPINFER_N1_FUSE_MHC=0` 回退）；实现在修改版 DeepEP-Ascend v1.1 fork
 #     （/home/mch/dev/ub-ep-dev/DeepEP-Ascend-ub950，PYTHONPATH 前置）。

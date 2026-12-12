@@ -564,6 +564,93 @@ compute_chunk_size=512；T>512 的 schedule>1 模板在 bisheng 15.0.5 触发 IC
 
 **本表首轮失败留证**：A4 首轮 3 页（文案去重后 PASS）；module release 首轮漏 `--i-confirm` rc=2；publish dry-run 首轮以 infra 运行因默认证据目录权限 rc=2（改回只读预检的 mch2 运行，compose-index 台账写入已由 infra 身份解决）。`mch/deepseek_infer` 公开页发布记录与 WEB_PRECOMMIT/推送、公网三页逐字节与线上门全部 PASS；生产者工作树台账 `ops/opensource-deploy/data/index-page-versions.json` 已由 compose-index 以 infra 身份写入 v16（diff 留证，未提交 infra 仓）。
 
+### 4.13 N=4 并发推理优化 C1：UB EP 静态 decode 设备端融合 fast_tn（v2.4 里程碑，2026-12-12）
+
+> 目标：在 v2.3 基础上优化 N=4 并发推理且对 v2.3 形成 Pareto 更优解（N=1 与非目标 N 不退化）。
+> 证据根（3FS 已于 2026-12-11 变动）：`EVN=/data/dev/tmp/ascend-ub950-n4opt-20261211/`；本轮台账 `EVN/PLAN_N4OPT.md`。
+> 状态：C1 代码/补丁/测试已落仓并通过全部门与官方五点；C2（prefill/TTFT）与生产部署/公开页随 v2.4 收口执行。
+
+**基线剖析（Window A，2026-12-12T00:00:48–00:09:50 +08，停服 NPU 独占，nproc=256，loadavg 1.03→6.03，服务恢复
+00:09:50）**：官方五点 `METRICS_RESULT verdict=PASS mode=graph_ubmem_direct_zos1 rows=5`（JSON sha `64e46e6a…`）：
+N=1/4/8/16/32 decode 19.6253/46.7640/56.2704/68.6506/88.5205 ms，prefill 1134.11/3378.78/2134.40/1758.39/1513.45 tok/s，
+TTFT(engine) 285.96/393.81/645.37/1157.33/2307.44 ms（短/长 prompt 实测 1/96 token）。
+N=4 decode rank0 `torch_npu.profiler` 稳态 trace（`EVN/baseline/trace_n4_baseline.kernel_details.csv`，sha `fffd254f…`，
+`PROFILE_TRACE_OK`；窗口 44.67 ms，主 stream busy 40.44 ms）：**UB EP 静态路径 torch 胶水 ≈194 个 aclnn 小核/层**，
+aclnn 合计 21.43 ms（EP 形状命中 20.16 ms；tiny ≤3 µs 核 7137 个/12.9 ms；Sort 160、ScatterElements 81、
+MaskedFill 120、IndexAdd 120 等均 40×k），GEMM 13.3 ms，mHC 1.38 ms，attention 0.55 ms，EP 设备核（wait/copy_segments/
+signal）3.30 ms，主 stream 空闲 2.6 ms——定罪 decode 最大单项为静态路径 torch 胶水。
+
+**实现（C1，补丁 `ascend/deploy/patches/ub-mem-ep/deepep-v11-ub950-fork-n4opt-20261212.patch`）**：新增
+`ub_ep_tn.hpp`（5 个 DeepJIT 核 dispatch_prep/dispatch_meta/recv_meta/combine_prep/combine_final；复用 T=1 既有通用核），
+`ub_ep_probe.hpp` 5 launch + `ub_ep_prewarm_tn()`，`ub_ep.py` fast_tn 缓存/分派与 combine 侧流重叠；`ub_ep_t1.hpp`
+零改动（include-hash 不变，T=1 JIT 缓存全部命中）；适用 `T>1, T<=64, T*K<=192, E_r<=128, S<=8, m_recv<=576,
+m_recv%4==0, H%128==0, align%32==0`；开关 `UB950_EP_FAST_TN`（默认 1）、`UB950_EP_OVERLAP_TN`（默认 1）、
+总管 `UB950_EP_FAST=0`。保持 slot 布局/稳定排序/psum valid-end 契约/`bad_meta`/64B 对齐/图捕获安全；bias 支持
+None/`[1,H]`/`[T,H]`；combine fp32 累加 own→twin→bias 单次 RNE。构建候选 fork `DeepEP-Ascend-ub950-n4opt`
+（`develop.sh` ~60 s；probe sha `2d13fda7…`、ub_ep `b88f7b41…`、tn.hpp `399f7b1a…`；部署主 fork 本轮未动）。
+备份：远端 `/home/mch/dev/backup/n4opt-20261211/`（DeepInfer 9 / UB fork 6 / serving 4 / bench 4 + M1/M2/M4/M5
+测试副本 + SHA256SUMS），本地镜像 `EVN/backup_src/`；补丁 round-trip `git apply --check`/`patch --dry-run` PASS。
+
+表 R：C1 正确性与回归门（8 rank，停服 NPU 独占；服务每次窗口后恢复并等 healthz ready）
+
+| 门 | 判定行 | 证据 |
+|---|---|---|
+| `ub_tn_smoke.py`（新增；T∈{2,4,8,16,32}×align{64,256}×bf16/fp8×eager/overlap×bias×NPUGraph×tp/static 对拍） | `UB_TN_SMOKE verdict=PASS ok_ranks=8/8 worst_err=0.26758 wall_s=54.1` | `EVN/windowB1_r5/tn_smoke_r1.log` |
+| M2 T=2/T=4 真实维度 align64 | `UB_M2 verdict=PASS ok_ranks=8/8 worst_err=0.01562 / 0.01526` | `EVN/windowB1_r5/gate_m2_t{2,4}_realdim.log` |
+| M2 T=16 默认（H1024/E128/align128）、T=32（H1024/E128/align128） | `UB_M2 verdict=PASS 8/8 worst_err=0.01563 / 0.01953` | `EVN/windowB1_r5/gate_m2_t{16_default12,32_h1024e128}.log` |
+| M4（fp8 动态+静态 T=8 真实维度 align256，静态走 fast_tn） | `UB_M4 verdict=PASS ok_ranks=8/8 wall_s=35.2` | `EVN/windowB1_r5/gate_m4_fp8_t8_a256.log` |
+| M5（T=1 fast + split overlap）、M1（动态 bf16） | `UB_M5 verdict=PASS 8/8 worst_err=0.01758`、`UB_M1 verdict=PASS 8/8 worst_maxabs=0.00730` | `EVN/windowB1_r5/gate_m{5_t1,1_dyn}.log` |
+| 默认态复核（smoke/M2 T4/M4/模型 smoke/生产 profile_n1；`default_env_check=0`） | 全 PASS；`SMOKE_RESULT verdict=PASS ranks=8`；`PROFILE_RESULT verdict=PASS n1_median_ms=18.7373/18.7160，run2=18.8046/18.5273`（v2.3 18.8345/18.8579 不退化） | `EVN/windowB3a/` |
+| JIT 缓存 | 首次 5 新核 `~/.dj/cache 944→949`（恰 +5；T=1 核未重编）；此后窗口 `949→949` | `EVN/windowB1.log`、`windowB3a.log` |
+
+表 S：C1 性能 A/B（停服独占，同窗口 2026-12-12 20:55–21:02 +08）
+
+| 项 | 基线 | fast_tn | 降幅 / 说明 |
+|---|---|---|---|
+| ub_bench_v2_n4 static T=4 disp+comb (ms) | 2.0815 | **0.3574** | −82.8% |
+| static T=8 / T=16 / T=32 (ms) | 2.0088 / 2.9205 / 2.1066 | **0.4922 / 0.5449 / 0.9371** | −75.5% / −81.3% / −55.5%（T=2 新路径 0.3114） |
+| profile_n4 N=4 decode16 (ms) | 46.6269 | 31.8728（OV=0）/ **31.0218（OV=1）** | **−31.6% / −33.5%** |
+| profile_n4 N=4 decode33 (ms) | 48.0918 | 32.9298 / **32.1485** | −31.5% / −33.2% |
+| 单路用户 tok/s（decode16） | 21.447 | 31.375 / **32.235** | +46.3% / **+50.3%** |
+
+表 T：fast_tn decode trace 归因（N=4，OV=1，稳态步 ≈30 ms；核行 10418→2458/步）
+
+| 项 | 基线 ms/step | fast_tn ms/step | 说明 |
+|---|---|---|---|
+| UB EP torch 胶水（aclnn） | 15.4 | **0.47** | −97% |
+| DeepGEMM | 13.3 | 13.9 | 权重带宽主导，未动 |
+| tn 设备核合计 | — | ≈2.6 | 最大 recv_meta 39.5 µs×40=1.58 ms |
+| mHC / cast / swiglu / attention / norm | ~4.4 | ~4.7 | 未动（mHC T>1 融合为后续候选） |
+| ub_wait_auto（主 stream） | 1.72 | 3.28 | 80 次×41 µs；含并发口径，combine fence 已被 overlap 隐藏 |
+
+表 U：官方五点 v2.4-C1 vs v2.3（n4opt fork 默认态，2026-12-12 21:16:19–21:22:42 +08；ubmem loadavg 10.35→6.35，
+pcie 6.35→6.60；JSON sha `e864f6be…`/`22e910f9…`；`METRICS_RESULT verdict=PASS`×2）
+
+| N | Prefill ubmem tok/s（v2.4 / v2.3 / δ*） | decode ubmem ms（v2.4 / v2.3 / δ） | TTFT engine ms（v2.4 / 今日基线*） | 整节点 / 单路 tok/s | Prefill pcie | decode pcie ms |
+|---|---|---|---|---|---|---|
+| 1 | 1072.3 / 1140.4 / −6.0%* | 19.9009 / 19.8218 / +0.4%* | 285.70 / 285.96 | 50.2 / 50.25 | 1666.7 | 33.3158 |
+| 4 | 3358.0 / 3530.2 / −4.9%* | **30.5295 / 46.3002 / −34.1%** | 395.20 / 393.81 | **131.0 / 32.76** | 2276.9 | 47.8369 |
+| 8 | 2146.9 / 2154.9 / −0.4% | **40.8035 / 56.1864 / −27.4%** | 645.60 / 645.37 | 196.1 / 24.51 | 1952.3 | 58.2938 |
+| 16 | 1759.0 / 1754.6 / +0.3% | **55.4825 / 68.5324 / −19.0%** | 1158.95 / 1157.33 | 288.4 / 18.02 | 1786.5 | 68.9174 |
+| 32 | 1514.1 / 1511.9 / +0.1% | **81.1494 / 88.3489 / −8.1%** | 2308.64 / 2307.44 | 394.3 / 12.32 | 1584.2 | 85.5828 |
+
+\* C1 未触碰动态 prefill 与 T=1 路径代码；今日早间同机基线（load 1.0→6.0）N=1/N=4 prefill 1134.1/3378.8、
+TTFT 285.96/393.81、N=1 decode 19.6253，跨窗口差异属机器热/负载漂移（本轮多窗口负载 6–30），因此 prefill/TTFT 与
+N=1 decode 的同窗口非回退判定在 v2.4 收口窗口用基线/候选交替五点与生产 profile 复核；C2 负责 prefill tok/s/TTFT 提升。
+N=32 decode 81.15 ms 首次反超 pcie（85.58 ms），消除 v2.3 −2.7% 边界。
+
+**首轮失败留证（均原样保留于 `EVN/`）**：
+1. Window B1 r1：`ub_tn_smoke.py` 漏设 `MASTER_PORT` → `UB_TN_SMOKE verdict=FAIL ok_ranks=0/8`（15.1 s，JIT 未触发；
+   修法 smoke 设默认端口 + 各门独立端口）。
+2. Window B1 r2–r4：smoke `rw` 对拍判据三次收敛（先整张量逐位→误判 T=1 同构持久 `rw_pad` 尾部历史残留；再要求
+   全缓冲非零计数→仍误判；再仅比 static 非零位置→误判 static `m_pad_max` 特殊行 index_copy 陈旧位）；DebugRW 诊断
+   （`ub_tn_rw_debug.py`）同时确认 tn 连跑确定性（此前 hand/own 差异是 `torch.equal` 对 NaN slot 尾的误报），
+   最终判据排除 `idx>=m_pad_max` + 强制 `pos_pad` 全等 + y 容差，复验全 PASS；内核未因此改动。
+3. Window B2 r1：漏设 `UB950_UB_FORK`（`run_profile_n4.sh` 默认主 fork 并前置 PYTHONPATH）→ 两轮 profile 实际加载
+   部署主 fork（`modules.deep_ep` 证据、trace `ub_tn_*`=0），ub_bench 两轮漏 `MASTER_PORT` FAIL；修环境后 r2 PASS。
+4. 预置候选（C2 动态 prefill）将在下一小节继续收口；生产主 fork 部署、serving README 缓存基线（949+5）、公开页
+   module 升级与线上门随最终 v2.4 发布执行。
+
 ### 4.3 一键资产与复现
 
 - 远端：`/home/mch/dev/deploy/scripts/run-ub950.sh smoke|metrics|greedy|parity …`（本仓 `ascend/deploy/patches/ub-mem-ep/run-ub950.sh` 同步；`UB950_PROFILE=pcie|ubmem`，ubmem 默认 `DEEPINFER_ENFORCE_EAGER=0` 图捕获，`UB950_UBMEM_EAGER=1` 回退 eager；`metrics` 调本仓 `ascend/deploy/scripts/experiments_pcie_metrics.py`——v2.2 起为逐步直接计时，显式 ZOS=1/interval=1/整节点口径）；自研 UB_MEM EP 交付归档 `ascend/deploy/patches/ub-mem-ep/`（DeepEP-Ascend v1.1 fork 补丁 `deepep-v11-ub950-fork.patch` + v2.2 增量 `deepep-v11-ub950-fork-n1opt-20261210.patch` + v2.3 ROI-2 增量 `deepep-ub-copy-roi-20261210.patch` + `deepgemm-n1opt-20261210.patch` + `deepinfer-n1opt-20261210.patch` + 生产恢复修复 `deepinfer-engram-fetch-mixedt-20261210.patch` + v2.3 ROI-3 `deepinfer-engram-graph-shape-20261210.patch` / `deepinfer-dp-graph-consensus-20261210.patch` + 探针/测试 `ub_m1..m5`/`ub_engram_fetch_mixed_t_test.py`/`ub_engram_graph_hetero_test.py`/`deepinfer_dp_graph_consensus_test.py`/脚本/README）；售卖服务、`prewarm_deepgemm_jit.py`、`verify_metrics.py`、`api_latency_probe.py` 见 `ascend/deploy/serving/`，只读功率采样 `ascend/deploy/scripts/npu_power_sampler.py`；其余补丁与诊断件 `ascend/deploy/patches/ub950/`；环境包装 `ascend/deploy/env/deepinfer-env-ub950.sh`；权重并行校验 `ascend/deploy/scripts/verify_model_shards_parallel.py`。冷形状预热根构建/验证与回滚见 serving README §5/§7/§9（`jit_warmup_root` 删键即回滚）。

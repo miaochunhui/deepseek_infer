@@ -457,6 +457,57 @@ static void __instantiate_kernel() {{
 )"));
 }
 
+// ---- n4opt (2026-12-12): fused static decode (T > 1) kernels (ub_ep_tn.hpp) ----
+inline auto compile_ub_tn_dispatch_prep() {
+    return jit->compile("ub_tn_dispatch_prep", std::format(R"(
+#define UB_IMPL_TN_DISP_PREP
+#include <deep_ep/impls/comm/ub_ep_tn.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_tn_dispatch_prep_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_tn_dispatch_meta() {
+    return jit->compile("ub_tn_dispatch_meta", std::format(R"(
+#define UB_IMPL_TN_DISP_META
+#include <deep_ep/impls/comm/ub_ep_tn.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_tn_dispatch_meta_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_tn_recv_meta() {
+    return jit->compile("ub_tn_recv_meta", std::format(R"(
+#define UB_IMPL_TN_RECV_META
+#include <deep_ep/impls/comm/ub_ep_tn.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_tn_recv_meta_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_tn_combine_prep() {
+    return jit->compile("ub_tn_combine_prep", std::format(R"(
+#define UB_IMPL_TN_COMB_PREP
+#include <deep_ep/impls/comm/ub_ep_tn.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_tn_combine_prep_kernel);
+}}
+)"));
+}
+
+inline auto compile_ub_tn_combine_final() {
+    return jit->compile("ub_tn_combine_final", std::format(R"(
+#define UB_IMPL_TN_COMB_FINAL
+#include <deep_ep/impls/comm/ub_ep_tn.hpp>
+static void __instantiate_kernel() {{
+    auto ptr = reinterpret_cast<void*>(&ub_tn_combine_final_kernel);
+}}
+)"));
+}
+
 // Compile all kernels used by the UB_MEM EP data plane ahead of any NPU graph capture so that no JIT loading
 // happens inside a capture context.
 static void ub_ep_prewarm() {
@@ -475,6 +526,16 @@ static void ub_ep_prewarm() {
     (void)compile_ub_t1_gather_rows();
     (void)compile_ub_t1_scatter_rows();
     (void)compile_ub_t1_dispatch_push();
+}
+
+// T > 1 static fast-path kernels (prewarmed separately, only when UB950_EP_FAST_TN is enabled, so the
+// T=1-only production deployment does not compile/load unused kernels).
+static void ub_ep_prewarm_tn() {
+    (void)compile_ub_tn_dispatch_prep();
+    (void)compile_ub_tn_dispatch_meta();
+    (void)compile_ub_tn_recv_meta();
+    (void)compile_ub_tn_combine_prep();
+    (void)compile_ub_tn_combine_final();
 }
 
 static void launch_ub_signal_auto(const int64_t& peer_ptrs, const int64_t& flags_base_bytes, const int64_t& my_rank,
@@ -673,6 +734,88 @@ static void launch_ub_t1_combine_final(
                 reinterpret_cast<void*>(y_out), H, M, n, has_bias);
 }
 
+static void launch_ub_tn_dispatch_prep(
+        const int64_t& x, const int64_t& topk_idx, const int64_t& topk_w,
+        const int64_t& hand, const int64_t& own,
+        const int64_t& rem_valid, const int64_t& rem_tok,
+        const int64_t& n, const int64_t& K, const int64_t& T, const int64_t& H, const int64_t& M,
+        const int64_t& E, const int64_t& E_r, const int64_t& E_half,
+        const int64_t& board, const int64_t& S, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_tn_dispatch_prep();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(x), reinterpret_cast<void*>(topk_idx), reinterpret_cast<void*>(topk_w),
+                reinterpret_cast<void*>(hand), reinterpret_cast<void*>(own),
+                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(rem_tok),
+                n, K, T, H, M, E, E_r, E_half, board, S);
+}
+
+static void launch_ub_tn_dispatch_meta(
+        const int64_t& own, const int64_t& recv_hand,
+        const int64_t& rows_order, const int64_t& cum, const int64_t& counts_dst,
+        const int64_t& cap_over, const int64_t& bad_meta,
+        const int64_t& two_n, const int64_t& n, const int64_t& M, const int64_t& H,
+        const int64_t& S, const int64_t& E_r, const int64_t& C) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_tn_dispatch_meta();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(own), reinterpret_cast<void*>(recv_hand),
+                reinterpret_cast<void*>(rows_order), reinterpret_cast<void*>(cum),
+                reinterpret_cast<void*>(counts_dst),
+                reinterpret_cast<void*>(cap_over), reinterpret_cast<void*>(bad_meta),
+                two_n, n, M, H, S, E_r, C);
+}
+
+static void launch_ub_tn_recv_meta(
+        const int64_t& recv_pad, const int64_t& meta_buf, const int64_t& meta_out,
+        const int64_t& rw_pad_out, const int64_t& pad_over,
+        const int64_t& m_recv, const int64_t& S, const int64_t& C, const int64_t& E_r,
+        const int64_t& E_half, const int64_t& brank, const int64_t& align, const int64_t& m_pad_max,
+        const int64_t& H, const int64_t& M) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_tn_recv_meta();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(meta_buf),
+                reinterpret_cast<void*>(meta_out),
+                reinterpret_cast<void*>(rw_pad_out), reinterpret_cast<void*>(pad_over),
+                m_recv, S, C, E_r, E_half, brank, align, m_pad_max, H, M);
+}
+
+static void launch_ub_tn_combine_prep(
+        const int64_t& back_recv, const int64_t& out_pack,
+        const int64_t& rem_valid, const int64_t& rem_tok, const int64_t& bad_meta,
+        const int64_t& m_recv, const int64_t& T, const int64_t& n,
+        const int64_t& H, const int64_t& M) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto kernel = compile_ub_tn_combine_prep();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                reinterpret_cast<void*>(back_recv), reinterpret_cast<void*>(out_pack),
+                reinterpret_cast<void*>(rem_valid), reinterpret_cast<void*>(rem_tok),
+                reinterpret_cast<void*>(bad_meta), m_recv, T, n, H, M);
+}
+
+static void launch_ub_tn_combine_final(
+        const int64_t& back_recv,
+        const int64_t& own_counts, const int64_t& own_offs, const int64_t& own_rows,
+        const int64_t& twin_counts, const int64_t& twin_offs, const int64_t& twin_j,
+        const int64_t& twin_in, const int64_t& bias, const int64_t& y_out,
+        const int64_t& T, const int64_t& n, const int64_t& H, const int64_t& M,
+        const int64_t& m_recv, const int64_t& bias_mode, const int64_t& num_blocks) {
+    const auto stream = c10_npu::getCurrentNPUStream();
+    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
+    const auto kernel = compile_ub_tn_combine_final();
+    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
+                reinterpret_cast<void*>(back_recv),
+                reinterpret_cast<void*>(own_counts), reinterpret_cast<void*>(own_offs),
+                reinterpret_cast<void*>(own_rows),
+                reinterpret_cast<void*>(twin_counts), reinterpret_cast<void*>(twin_offs),
+                reinterpret_cast<void*>(twin_j),
+                reinterpret_cast<void*>(twin_in), reinterpret_cast<void*>(bias),
+                reinterpret_cast<void*>(y_out),
+                T, n, H, M, m_recv, bias_mode);
+}
+
 static void register_ub_ep_host_apis(pybind11::module_& m) {
     m.def("ub_signal", &launch_ub_signal, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
           pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch"));
@@ -755,7 +898,39 @@ static void register_ub_ep_host_apis(pybind11::module_& m) {
           pybind11::arg("src"), pybind11::arg("pos_pad"), pybind11::arg("dst"),
           pybind11::arg("m_recv"), pybind11::arg("payload_bytes"), pybind11::arg("row_limit"),
           pybind11::arg("num_blocks") = 56);
+    m.def("ub_tn_dispatch_prep", &launch_ub_tn_dispatch_prep,
+          pybind11::arg("x"), pybind11::arg("topk_idx"), pybind11::arg("topk_w"),
+          pybind11::arg("hand"), pybind11::arg("own"),
+          pybind11::arg("rem_valid"), pybind11::arg("rem_tok"),
+          pybind11::arg("n"), pybind11::arg("K"), pybind11::arg("T"), pybind11::arg("H"), pybind11::arg("M"),
+          pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("E_half"),
+          pybind11::arg("board"), pybind11::arg("S"), pybind11::arg("num_blocks") = 56);
+    m.def("ub_tn_dispatch_meta", &launch_ub_tn_dispatch_meta,
+          pybind11::arg("own"), pybind11::arg("recv_hand"),
+          pybind11::arg("rows_order"), pybind11::arg("cum"), pybind11::arg("counts_dst"),
+          pybind11::arg("cap_over"), pybind11::arg("bad_meta"),
+          pybind11::arg("two_n"), pybind11::arg("n"), pybind11::arg("M"), pybind11::arg("H"),
+          pybind11::arg("S"), pybind11::arg("E_r"), pybind11::arg("C"));
+    m.def("ub_tn_recv_meta", &launch_ub_tn_recv_meta,
+          pybind11::arg("recv_pad"), pybind11::arg("meta_buf"), pybind11::arg("meta_out"),
+          pybind11::arg("rw_pad_out"), pybind11::arg("pad_over"),
+          pybind11::arg("m_recv"), pybind11::arg("S"), pybind11::arg("C"), pybind11::arg("E_r"),
+          pybind11::arg("E_half"), pybind11::arg("brank"), pybind11::arg("align"), pybind11::arg("m_pad_max"),
+          pybind11::arg("H"), pybind11::arg("M"));
+    m.def("ub_tn_combine_prep", &launch_ub_tn_combine_prep,
+          pybind11::arg("back_recv"), pybind11::arg("out_pack"),
+          pybind11::arg("rem_valid"), pybind11::arg("rem_tok"), pybind11::arg("bad_meta"),
+          pybind11::arg("m_recv"), pybind11::arg("T"), pybind11::arg("n"),
+          pybind11::arg("H"), pybind11::arg("M"));
+    m.def("ub_tn_combine_final", &launch_ub_tn_combine_final,
+          pybind11::arg("back_recv"),
+          pybind11::arg("own_counts"), pybind11::arg("own_offs"), pybind11::arg("own_rows"),
+          pybind11::arg("twin_counts"), pybind11::arg("twin_offs"), pybind11::arg("twin_j"),
+          pybind11::arg("twin_in"), pybind11::arg("bias"), pybind11::arg("y_out"),
+          pybind11::arg("T"), pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"),
+          pybind11::arg("m_recv"), pybind11::arg("bias_mode"), pybind11::arg("num_blocks") = 56);
     m.def("ub_ep_prewarm", &ub_ep_prewarm);
+    m.def("ub_ep_prewarm_tn", &ub_ep_prewarm_tn);
 }
 
 }  // namespace deep_ep::ub_ep_host
