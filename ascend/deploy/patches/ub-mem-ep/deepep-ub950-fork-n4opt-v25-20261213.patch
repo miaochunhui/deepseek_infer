@@ -1,0 +1,277 @@
+--- a/deep_ep/buffers/ub_ep.py
++++ b/deep_ep/buffers/ub_ep.py
+@@ -1130,11 +1130,14 @@
+             # twin_in is written by the HCCL twin a2a on side and read on main after ev_comb wait.
+             y = torch.zeros((T, H), dtype=torch.bfloat16, device=dev)
+             twin_in = torch.empty((int(meta['cnt_mr']), H), dtype=torch.bfloat16, device=dev)
+-            state = {"meta": meta, "ev_comb": ev_comb, "kind": "dyn", "y": y, "twin_in": twin_in}
++            # v2.5 accepted (W3b/W3c): default on (side-stream rem reduction overlaps shared-expert GEMM)
++            side_rem = os.environ.get('UB950_EP_SIDE_REM', '1').lower() not in ('0', 'false', 'no', 'off')
++            state = {"meta": meta, "ev_comb": ev_comb, "kind": "dyn", "y": y, "twin_in": twin_in,
++                     "side_rem": side_rem}
+             ev_routed.record(main)
+             with torch.npu.stream(self._side_stream):
+                 self._side_stream.wait_event(ev_routed)
+-                self._combine_side_dyn(x, meta, y, twin_in)
++                self._combine_side_dyn(x, meta, y, twin_in, side_rem=side_rem)
+                 ev_comb.record(self._side_stream)
+             return state
+         c = meta.get("cache", {})
+@@ -1167,7 +1170,8 @@
+         """Join the side-stream combine work with the main stream (after shared-expert GEMM) and finish reduce."""
+         torch.npu.current_stream().wait_event(state["ev_comb"])
+         if state.get("kind") == "dyn":
+-            return self._combine_final_dyn(state["meta"], state["y"], state["twin_in"], bias)
++            return self._combine_final_dyn(state["meta"], state["y"], state["twin_in"], bias,
++                                           side_rem=bool(state.get("side_rem", False)))
+         if state.get("kind") == "tn":
+             return self._combine_final_tn(state["meta"], bias)
+         return self._combine_final_t1(state["meta"], bias)
+@@ -1244,17 +1248,45 @@
+ 
+         # --- remote handoff to twin (dynamic counts via one tiny full-group a2a + host read)
+         ar_n = self._cached_arange(n, torch.int64, dev) if dyn_fast else torch.arange(n, dtype=torch.int64, device=dev)
++        rem_order_full = own_order_full = cnt_work = None
++        dedup_hand = (dyn_fast
++                      and os.environ.get('UB950_EP_DEDUP_HAND', '0').lower() not in ('0', 'false', 'no', 'off')
++                      and H % 2 == 0 and (M - H) >= 6 * K)
++        # v2.5 accepted (W3c): overlap count a2a with the local stable argsorts (default on; =0 rollback)
++        async_cnt = (dyn_fast and not dedup_hand
++                     and os.environ.get('UB950_EP_DYN_ASYNC_CNT', '1').lower()
++                     not in ('0', 'false', 'no', 'off'))
++        twin_T = T
+         if dyn_fast:
+             rem_sum = rem_mask.sum()
+             own_sum = own_mask.sum()
+-            # n4opt C2: build the twin-count vector on device and merge the two host reads (local rem/own
+-            # counts and twin's count) into a single .cpu().tolist() sync per layer (was 2 syncs).
+-            cnt_vec = torch.zeros(W, dtype=torch.int64, device=dev)
+-            cnt_vec[self.twin_rank] = rem_sum
+-            cnt_out = torch.empty(W, dtype=torch.int64, device=dev)
+-            dist.all_to_all_single(cnt_out, cnt_vec, group=self.group)
+-            cnt_mr, cnt_own, recv_cnt = [
+-                int(v) for v in torch.stack((rem_sum, own_sum, cnt_out[self.twin_rank])).cpu().tolist()]
++            if dedup_hand:
++                # v2.5 staged: exchange [T, rem_sum] with twin so hand can carry all T token rows once
++                # (validated by per-entry metadata in the row tail) instead of one row per remote entry.
++                cnt_vec2 = torch.zeros((2 * W,), dtype=torch.int64, device=dev)
++                cnt_vec2[2 * self.twin_rank] = T
++                cnt_vec2[2 * self.twin_rank + 1] = rem_sum
++                cnt_out2 = torch.empty((2 * W,), dtype=torch.int64, device=dev)
++                dist.all_to_all_single(cnt_out2, cnt_vec2, group=self.group)
++                twin_vals = cnt_out2[2 * self.twin_rank:2 * self.twin_rank + 2]
++                vals = torch.stack((rem_sum, own_sum, twin_vals[0], twin_vals[1])).cpu().tolist()
++                cnt_mr, cnt_own, twin_T, recv_cnt = [int(v) for v in vals]
++            else:
++                # n4opt C2: build the twin-count vector on device and merge the two host reads (local rem/own
++                # counts and twin's count) into a single .cpu().tolist() sync per layer (was 2 syncs).
++                cnt_vec = torch.zeros(W, dtype=torch.int64, device=dev)
++                cnt_vec[self.twin_rank] = rem_sum
++                cnt_out = torch.empty(W, dtype=torch.int64, device=dev)
++                if async_cnt:
++                    cnt_work = dist.all_to_all_single(cnt_out, cnt_vec, group=self.group, async_op=True)
++                    # v2.5 staged: overlap the two full stable argsorts with the HCCL count exchange.
++                    rem_order_full = self._argsort(torch.where(rem_mask, ar_n, ar_n + n), 2 * n)
++                    own_order_full = self._argsort(torch.where(own_mask, ar_n, ar_n + n), 2 * n)
++                    cnt_work.wait()
++                else:
++                    dist.all_to_all_single(cnt_out, cnt_vec, group=self.group)
++                cnt_mr, cnt_own, recv_cnt = [
++                    int(v) for v in torch.stack((rem_sum, own_sum, cnt_out[self.twin_rank])).cpu().tolist()]
+         else:
+             cnt_mr, cnt_own = [int(v) for v in torch.stack((rem_mask.sum(), own_mask.sum())).cpu().tolist()]
+             cnt_vec = torch.zeros(W, dtype=torch.int64, device=dev)
+@@ -1262,30 +1294,69 @@
+             cnt_out = torch.empty(W, dtype=torch.int64, device=dev)
+             dist.all_to_all_single(cnt_out, cnt_vec, group=self.group)
+             recv_cnt = int(cnt_out[self.twin_rank].item())
+-        if cnt_mr > 0:
+-            rem_order = self._argsort(torch.where(rem_mask, ar_n, ar_n + n), 2 * n)[:cnt_mr]
+-            rem_tok = toks.index_select(0, rem_order)
+-            rem_exp = safe.index_select(0, rem_order)
+-            rem_w = wts.index_select(0, rem_order)
+-            hand = self._pack4(x.index_select(0, rem_tok),
+-                               (self._cached_arange(cnt_mr, torch.int64, dev) if dyn_fast else
+-                                torch.arange(cnt_mr, dtype=torch.int64, device=dev)),
+-                               torch.remainder(rem_exp, E_half), rem_w,
+-                               (self._cached_ones(cnt_mr, torch.int32, dev) if dyn_fast else
+-                                torch.ones(cnt_mr, dtype=torch.int32, device=dev)))
++        self._trace('dispatch-dyn: cnt_mr=%d recv_cnt=%d peer_T=%d dedup=%s' % (
++            cnt_mr, recv_cnt, twin_T, dedup_hand))
++        # v2.5 accepted (W3b/W3c): async hand a2a overlapped with own_rows packing (default on; =0 rollback)
++        async_hand = os.environ.get('UB950_EP_DYN_ASYNC_HAND', '1').lower() not in ('0', 'false', 'no', 'off')
++        hand_work = None
++        hand_recv_raw = None
++        if dedup_hand:
++            rem_m2 = rem_mask.view(T, K)
++            tok_m2 = toks.view(T, K)
++            safe_m2 = safe.view(T, K)
++            wts_m2 = wts.view(T, K)
++            rem_tok = tok_m2[rem_m2]
++            # remote entries in the same (token-major, rank) order the baseline rem_order yields
++            # per-(token, route) metadata packed in each token row's unused tail columns:
++            #   int32 [K] rem_valid | [K] lex(-1 if not rem) | [K] weight bits
++            tail = torch.empty((T, 3 * K), dtype=torch.int32, device=dev)
++            tail[:, 0:K] = rem_m2.to(torch.int32)
++            lex_m2 = torch.where(rem_m2, torch.remainder(safe_m2, E_half), torch.full_like(safe_m2, -1))
++            tail[:, K:2 * K] = lex_m2.to(torch.int32)
++            w_m2 = torch.where(rem_m2, wts_m2, torch.zeros_like(wts_m2)).contiguous()
++            tail[:, 2 * K:3 * K] = w_m2.view(torch.int32)
++            hand = torch.empty((T, M), dtype=torch.bfloat16, device=dev)
++            hand[:, :H] = x
++            hand[:, H:H + 6 * K] = tail.view(torch.bfloat16)
++            hand_recv_raw = torch.empty((twin_T, M), dtype=torch.bfloat16, device=dev)
++            in_splits = self._twin_splits(T)
++            out_splits = self._twin_splits(twin_T)
++            if async_hand:
++                hand_work = dist.all_to_all_single(hand_recv_raw, hand, output_split_sizes=out_splits,
++                                                   input_split_sizes=in_splits, group=self.group, async_op=True)
++            else:
++                dist.all_to_all_single(hand_recv_raw, hand, output_split_sizes=out_splits,
++                                       input_split_sizes=in_splits, group=self.group)
+         else:
+-            rem_tok = torch.empty(0, dtype=torch.int64, device=dev)
+-            hand = torch.empty((0, M), dtype=torch.bfloat16, device=dev)
+-        recv_hand = torch.empty((recv_cnt, M), dtype=torch.bfloat16, device=dev)
+-        in_splits = self._twin_splits(cnt_mr)
+-        out_splits = self._twin_splits(recv_cnt)
+-        dist.all_to_all_single(recv_hand, hand, output_split_sizes=out_splits,
+-                               input_split_sizes=in_splits, group=self.group)
+-        self._trace('dispatch-dyn: cnt_mr=%d recv_cnt=%d' % (cnt_mr, recv_cnt))
++            if cnt_mr > 0:
++                rem_order = (rem_order_full[:cnt_mr] if rem_order_full is not None else
++                             self._argsort(torch.where(rem_mask, ar_n, ar_n + n), 2 * n)[:cnt_mr])
++                rem_tok = toks.index_select(0, rem_order)
++                rem_exp = safe.index_select(0, rem_order)
++                rem_w = wts.index_select(0, rem_order)
++                hand = self._pack4(x.index_select(0, rem_tok),
++                                   (self._cached_arange(cnt_mr, torch.int64, dev) if dyn_fast else
++                                    torch.arange(cnt_mr, dtype=torch.int64, device=dev)),
++                                   torch.remainder(rem_exp, E_half), rem_w,
++                                   (self._cached_ones(cnt_mr, torch.int32, dev) if dyn_fast else
++                                    torch.ones(cnt_mr, dtype=torch.int32, device=dev)))
++            else:
++                rem_tok = torch.empty(0, dtype=torch.int64, device=dev)
++                hand = torch.empty((0, M), dtype=torch.bfloat16, device=dev)
++            recv_hand = torch.empty((recv_cnt, M), dtype=torch.bfloat16, device=dev)
++            in_splits = self._twin_splits(cnt_mr)
++            out_splits = self._twin_splits(recv_cnt)
++            if async_hand:
++                hand_work = dist.all_to_all_single(recv_hand, hand, output_split_sizes=out_splits,
++                                                   input_split_sizes=in_splits, group=self.group, async_op=True)
++            else:
++                dist.all_to_all_single(recv_hand, hand, output_split_sizes=out_splits,
++                                       input_split_sizes=in_splits, group=self.group)
+ 
+         # --- own-board entries
+         if cnt_own > 0:
+-            own_order = self._argsort(torch.where(own_mask, ar_n, ar_n + n), 2 * n)[:cnt_own]
++            own_order = (own_order_full[:cnt_own] if own_order_full is not None else
++                         self._argsort(torch.where(own_mask, ar_n, ar_n + n), 2 * n)[:cnt_own])
+             own_tok = toks.index_select(0, own_order)
+             own_exp = safe.index_select(0, own_order)
+             own_rows = self._pack4(x.index_select(0, own_tok), own_tok,
+@@ -1294,6 +1365,24 @@
+                                     torch.zeros(cnt_own, dtype=torch.int32, device=dev)))
+         else:
+             own_rows = torch.empty((0, M), dtype=torch.bfloat16, device=dev)
++        if hand_work is not None:
++            hand_work.wait()
++        if dedup_hand:
++            # expand received token rows back to one row per remote entry (j = token-major valid order)
++            meta_tail = hand_recv_raw[:, H:H + 6 * K].contiguous().view(torch.int32).view(twin_T, 3, K)
++            valid_e = meta_tail[:, 0, :].reshape(-1) != 0
++            t_idx = torch.arange(twin_T, dtype=torch.int64, device=dev).unsqueeze(1).expand(twin_T, K).reshape(-1)[valid_e]
++            lex_e = meta_tail[:, 1, :].reshape(-1)[valid_e].to(torch.int32)
++            w_e = meta_tail[:, 2, :].reshape(-1)[valid_e]
++            recv_hand = torch.empty((recv_cnt, M), dtype=torch.bfloat16, device=dev)
++            if recv_cnt > 0:
++                recv_hand[:, :H] = hand_recv_raw[:, :H].index_select(0, t_idx)
++                slots_exp = torch.empty((recv_cnt, 4), dtype=torch.int32, device=dev)
++                slots_exp[:, 0] = torch.arange(recv_cnt, dtype=torch.int32, device=dev)
++                slots_exp[:, 1] = lex_e
++                slots_exp[:, 2] = w_e
++                slots_exp[:, 3] = 1
++                recv_hand[:, H:H + 8] = slots_exp.view(torch.bfloat16)
+         if cnt_own > 0 and recv_cnt > 0:
+             rows = torch.cat((own_rows, recv_hand), dim=0)
+         elif cnt_own > 0:
+@@ -1322,10 +1411,29 @@
+             d = torch.empty(0, dtype=torch.int64, device=dev)
+             counts_in = torch.zeros(S, dtype=torch.int64, device=dev)
+         counts_in_i32 = counts_in.to(torch.int32)
+-        gathered = [torch.empty_like(counts_in_i32) for _ in range(S)]
+-        dist.all_gather(gathered, counts_in_i32, group=self.board_group)
+-        mat_rows = [counts_in_i32 if r == self.brank else gathered[r] for r in range(S)]
+-        mat = torch.stack(mat_rows, dim=0)                                 # [src brank][dst brank]
++        # v2.5 accepted (W3b/W3c): all_gather_into_tensor board counts, optionally overlapped with local
++        # sort/cumsum (both default on; set either to 0 to roll back)
++        use_ag_into = os.environ.get('UB950_EP_DYN_AG_INTO', '1').lower() not in ('0', 'false', 'no', 'off')
++        use_ag_async = use_ag_into and os.environ.get('UB950_EP_DYN_AG_ASYNC', '1').lower() not in (
++            '0', 'false', 'no', 'off')
++        pre_order = pre_rows_sorted = pre_cum = None
++        if use_ag_into:
++            mat = torch.empty((S, S), dtype=torch.int32, device=dev)
++            if use_ag_async:
++                ag_work = dist.all_gather_into_tensor(mat.view(-1), counts_in_i32, group=self.board_group, async_op=True)
++                # overlap board count exchange with local sort/pack of the incoming rows
++                if R > 0:
++                    pre_order = self._argsort(d, S)
++                    pre_rows_sorted = rows.index_select(0, pre_order)
++                pre_cum = torch.cumsum(counts_in, dim=0) - counts_in
++                ag_work.wait()
++            else:
++                dist.all_gather_into_tensor(mat.view(-1), counts_in_i32, group=self.board_group)
++        else:
++            gathered = [torch.empty_like(counts_in_i32) for _ in range(S)]
++            dist.all_gather(gathered, counts_in_i32, group=self.board_group)
++            mat_rows = [counts_in_i32 if r == self.brank else gathered[r] for r in range(S)]
++            mat = torch.stack(mat_rows, dim=0)                             # [src brank][dst brank]
+         mat_list = mat.cpu().tolist()
+         cnt_rs = [int(mat_list[s][self.brank]) for s in range(S)]
+         m_recv = sum(cnt_rs)
+@@ -1339,10 +1447,13 @@
+         comb_dst_row = self._capA + col_pref[:, self.brank].to(torch.int64)
+         counts_in_list = [int(mat_list[self.brank][e]) for e in range(S)]
+         cnt_rs_t = mat[:, self.brank].to(torch.int64)
+-        cum = torch.cumsum(counts_in, dim=0) - counts_in
++        cum = pre_cum if pre_cum is not None else (torch.cumsum(counts_in, dim=0) - counts_in)
+         if R > 0:
+-            order = self._argsort(d, S)
+-            rows_sorted = rows.index_select(0, order)
++            if pre_rows_sorted is not None:
++                rows_sorted = pre_rows_sorted
++            else:
++                order = self._argsort(d, S)
++                rows_sorted = rows.index_select(0, order)
+             self._seg_copy(rows_sorted, cum, self._seg_dst_rank, base_A, counts_in, M)
+         self._fence()
+ 
+@@ -1448,7 +1559,8 @@
+         self.last_m_recv = m_recv
+         return _SyncOverlap(recv_x, None, rw_pad, UBMemEPHandle(psum, meta))
+ 
+-    def _combine_side_dyn(self, x: torch.Tensor, meta: dict, y: torch.Tensor, twin_in: torch.Tensor) -> None:
++    def _combine_side_dyn(self, x: torch.Tensor, meta: dict, y: torch.Tensor, twin_in: torch.Tensor,
++                          side_rem: bool = False) -> None:
+         """n4opt C2b: dynamic combine side work (expert-output pack/write-back/fence/pull, own+twin partial
+         reduction into pre-zeroed y and tw_out, twin cross-board a2a into preallocated twin_in)."""
+         from deep_ep import _C
+@@ -1495,10 +1607,15 @@
+         out_splits = self._twin_splits(cnt_mr)
+         dist.all_to_all_single(twin_in, tw_out, output_split_sizes=out_splits,
+                                input_split_sizes=in_splits, group=self.group)
++        if side_rem and cnt_mr > 0:
++            # v2.5 staged: receive board is on this side stream order; add remote partials here
++            # (overlaps the caller's shared-expert GEMM on the main stream) instead of in combine_end.
++            y.index_add_(0, meta['rem_tok'], twin_in)
+ 
+     @staticmethod
+-    def _combine_final_dyn(meta: dict, y: torch.Tensor, twin_in: torch.Tensor, bias: Any) -> EventOverlap:
+-        if int(meta['cnt_mr']) > 0:
++    def _combine_final_dyn(meta: dict, y: torch.Tensor, twin_in: torch.Tensor, bias: Any,
++                           side_rem: bool = False) -> EventOverlap:
++        if not side_rem and int(meta['cnt_mr']) > 0:
+             y.index_add_(0, meta['rem_tok'], twin_in)
+         if bias is not None:
+             y = y + bias

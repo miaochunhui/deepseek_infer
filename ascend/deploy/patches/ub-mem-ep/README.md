@@ -507,7 +507,57 @@ trace（profiler 下相对量）：主 stream busy 197.1→101.6 ms（ScatterAdd
   `rm -f deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp`，`bash develop.sh` 重建，再 restart 服务；窗口脚本
   `EVN/roi_tools/windowDeploy.sh` 内置门失败自动回滚。
 
-## 判定行（v2.1–v2.3 证据在 `/hf3fs-jd/data/tmp/ascend-ub950-20261209/`、`$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/`；v2.4 证据在 `EVN=/data/dev/tmp/ascend-ub950-n4opt-20261211/`）
+## v2.5：动态 prefill 五开关与 mHC 1<T≤64 融合 C3（2026-12-13；详见 PLAN §4.15）
+
+> 状态：补丁 round-trip 与 W1–W4b 筛选完成（首轮失败保留）；生产部署 `DEPLOYV25_VERDICT=PASS t=2026-12-13T18:08:42+08:00`、服务验收 `SERVICE_GATE_V25_VERDICT=PASS t=2026-12-13T18:22:42+08:00`；公开页 `[待 owner 决策 O4 / 待公网发布]`。部署窗口 `mhc_probe=skipped`（owner 决定 M8，未执行，不记为 PASS）；筛选≠生产验收。
+> 证据根 EVN=`/data/dev/tmp/ascend-ub950-n4opt-20261211/`（3FS 自 2026-12-11 不可用）；远端 `$V=/home/mch/dev/bench-noub/n4opt-20261211/v25`。
+
+### 改动、开关、回退、负结果
+- `deepep-ub950-fork-n4opt-v25-20261213.patch`（`f5b05d59…`，17,809 B，9 hunk/+158/−41）：基线=本目录 v2.4 `ub_ep.py`（`cb178a70…`，88,150 B；本目录现为 v2.5 `51fadaa6…`，重放 patch 需先取 v2.4 版本）→ deploy `ub_ep.py`（`51fadaa6…`，95,927 B）；`EVN/backup_src` 的 `344f47ee…` 为 pre-n4opt 非基线；`UBEP_APPLY_CHECK=PASS`、`UBEP_CMP=DEPLOY_EXACT`。
+- `deepinfer-mhc-fuse-tn-20261213.patch`（`4c12e4d2…`，11,070 B，246 行/3 hunk）：基线=生产旧 `EVN/v25/read_src/hc.py`（`d359f70b…`，19,620 B；仓库无 `deepinfer/` 源树，非仓库现有 `hc.py`）→ deploy `hc.py`（`2372e6f6…`，+22/−1）+ 新 `deepinfer/model_executor/layers/tilelang_ops/asc/mhc_fuse_tn.py`（201 行，8,019 B，`ab669896…`）；`MHC_APPLY_CHECK=PASS`、`HC_CMP=DEPLOY_EXACT`、`MHC_NEW_CMP=DEPLOY_EXACT`（`T2/repo-release-prep/roundtrip.log`）。纯 Python，**不重编 `_C.so`**：部署窗口装前/装后/起服后三轮 sha 断言 `755caa8e…` 一致（10,199,248 B）。
+- 默认/回退（`ub_ep.py` L1134/1257/1300/1416/1417、`hc.py` L39–40）：EP 五开关 `UB950_EP_SIDE_REM`/`UB950_EP_DYN_ASYNC_HAND`/`UB950_EP_DYN_AG_INTO`/`UB950_EP_DYN_ASYNC_CNT`/`UB950_EP_DYN_AG_ASYNC` 默认 **1**，仅动态 eager prefill（静态 T=1/TN 不变）；逐项 `0/false/no/off` 回退。代码默认即开，env 只用于关闭，重启约 100–115 s。C3：`DEEPINFER_FUSE_MHC_TN=1`、`DEEPINFER_FUSE_MHC_TN_MAX=64`，仅 NPU、`hc_shifted`、`1<T≤64`、`n_splits=1`；T=1 既有 `_N1_FUSE_MHC`，T>64 原链；`TN=0` 回退。配置/证书/接口/通信布局不变（v2.5 不改服务端配置；限电/输出契约见 D 节与 serving README §7：运行值来自 config，非硬编码，非 SLA）。C3 probe W1b T=2/4/8/16/32/64 PASS（max d_comb 1.19e-7、d_post 2.38e-7；graph replay max 1.19e-7 PASS；T=4 9.63→7.24 µs/call，`v25/results/mhc_fuse_tn_probe_r2.log`），W2 T=2..436 PASS。
+- 负结果：`UB950_EP_DEDUP_HAND` 默认 **0** 不启用（W3b `p2p1a2d` vs `p2p1a2` short **+19.0%**/long **+7.6%** 回退（`EVN/v25/results/ab_cand_w3b.json`；W3c 未含 dedup 设置、未重测）；W3b DEDUP=1 三态门 8/8 PASS 仅证路径，代码留实验分支）；C3 `MAX=2048` 明示负结果（W3b T=436 long prefill **+55 ms**），禁止默认 2048。
+- 部署复核（2026-12-13）：三文件 sha `51fadaa6…`/`2372e6f6…`/`ab669896…`、`config.json bd7d3814…`、`_C.so 755caa8e…` 装前/装后/起服后一致；`python3 -m py_compile` PASS。
+
+### 正确性门与性能（筛选窗口，非生产验收）
+
+表 N12：v2.5 筛选窗口正确性门与首轮失败（W1–W4b 跨窗口，非单次全门；W4 路径=`EVN/v25/windows/W4/`）
+
+| 窗口 | 判定行 / 首轮失败（保留） | 证据 |
+|---|---|---|
+| W1 / W1b | P2 门 `UB_DYN_SMOKE PASS 8/8 worst_err=0.29602 worst_vs_base=0.06250`、M1 `0.00673`、M4 8/8；首轮 probe `MHC_TN_CHECK T=2..64 PASS` 但 `MHC_TN_PROBE FAIL`（旧断言误比 `prev_mix`；NPE 细节待原件回填）、`COLL_BENCH FAIL`（EI0015）、profile rc=2（runner 指向不存在的父目录 `profile_n4_v25.py`）；该轮编译 **21** 文件（1358→1379）。W1b：probe/coll PASS、user before/post 均 1379（增量 **0**）；尾部 profile c3/p2_c3 rc=1（候选 DI 缺 `_so`→`W1B_VERDICT FAIL`，正确性门已过） | `EVN/v25/logs/windowW1*_ssh.log`、`EVN/v25/remote_logs/*`、`T2/evidence-qa/evidence_qa_v25.md`、`T2/cache-diff/cache_diff.md` §2 |
+| W2 / W2b | ALLFLAGS 门 dyn_smoke/M1(0.00772)/M4 PASS 8/8、C3 T=2..436 PASS；profile rc=1 因 `if not outs:` numpy 判空→改 `len(outs)==0` 后 W2b rc=0（漂移不作准） | `EVN/v25/logs/windowW2*`、`EVN/v25/remote_logs/gate_c3_largeT.log` |
+| W3 首轮 FAIL | dedup tail 广播错配（6 vs 96）→ smoke/M1/M4 FAIL；AB 把 `np.uint64` request id 当 `RequestOutput`；`HOME=/mch`→530 编译/capture 136 s/误建 `/mch`；`W3_VERDICT FAIL`，失败版 `remote_w3_fail_4c2ff020.py` | `EVN/v25/logs/windowW3_ssh.log`、`EVN/v25/remote_logs/windowW3.log` |
+| W3b / W3c | W3b 三态门/M1/M4/AB PASS；recapture capture stream 未 drain→紧随 prefill **+10–53 ms**；W3c sync+settle 后 AB PASS（4 rounds×5 settings）；EP a2 vs base −2.69%/−2.65%（4/4）；C3 vs a2 short −2.34%/long −0.14%、d16 −1.23%/d33 −0.60% | `EVN/v25/logs/windowW3b*`、`EVN/v25/logs/windowW3c*`、`EVN/v25/results/ab_cand_w3{b,c}.json` |
+| W4 / W4b | W4 默认态全门（dyn/TN/M1/M2 T4 graph/M4/M5/engram）+模型 smoke PASS；**profile_n1×2 rc=2 FAIL 留证**（旧名 `profile_n1.py`，非 NPU 失败）；W4b 修 runner 后 r1 `18.4522/18.6769`、r2 `18.8269/18.8049` ms PASS，同窗五点五次运行 rc=0（每文件 8 条/每臂 3 条 `METRICS_RESULT PASS rows=5`），`W4B_VERDICT PASS 2026-12-13T01:52:08+08:00`、`RESTORE_DONE active mainpid=1975256 nrestarts=0 npu_ok=8`、`TILELANG_NEW 0` | `EVN/v25/windows/W4/{windowW4,windowW4b}.log`、`final_*`、`w4b_cand_profile_n1_r*`、`T2/repo-release-prep/runner_audit.md` |
+
+表 N13：W4b 同窗口中位五点（base=v2.4 主 fork，cand=v2.5 默认态；筛选窗口；8×950PR EP8 整节点、N 路同批、short/long=1/96 token、batch 2048、len 32768、max_num_seqs=32、out=16、repeats=3、ZOS=1、interval=1、nextn=0、eplb=0；每臂 2 独立 run×3 rep×16 decode 步，固定顺序 base_r1→cand_r1→base_r2→cand_r2→pcie 非 ABBA；跨 run 取字段中位，非严格时间中位；PCIe 仅 1 run；8×950PR NPU 利用率未采集（现有采集未覆盖）；N=32 长 prefill chunk=3、其余 N=2（跨 N 可读性注））
+
+| N | 边际 Prefill base→cand tok/s（字段中位） | TTFT base→cand ms | decode 步 base→cand ms | 整节点 Decode base/cand tok/s（字段中位；相对） | 第 6 列（[待 owner 决策 O4]） |
+|---|---:|---:|---:|---:|---:|
+| 1 | 1292.685→1323.940（+2.418%） | 276.97→268.35 | 19.806→19.584 | 50.490/51.060（+1.1289%，同路径噪声） | 41.6% |
+| 4 | 11548.400→10825.880（−6.256%） | 320.16→309.68 | 30.595→30.507 | 130.745/131.115（+0.2830%） | 35.3% |
+| 8 | 3390.520→3369.195（−0.629%） | 514.29→501.58 | 40.859→40.574 | 195.795/197.175（+0.7048%） | 29.9% |
+| 16 | 2386.255→2392.300（+0.253%） | 929.74→912.61 | 55.645→55.346 | 287.540/289.090（+0.5391%） | 19.8% |
+| 32 | 1952.790→1972.790（+1.024%） | 1850.73→1820.87 | 81.400→80.932 | 393.125/395.395（+0.5774%） | 6.1% |
+
+- 双口径：严格 `N*1000/median(decode_step)` 相对 +1.1354/+0.2891/+0.7043/+0.5401/+0.5790%（差 ≤0.01 tok/s）；增益与 ±1% 漂移带重叠，N=1 路径未改（+1.13% 噪声），不称显著提升。边际 prefill=`(pt_long−pt_short)×N×1000/(t_long−t_short)`；N=4 时间中位口径 10824.21/11538.93=**−6.194%**（cand short/long 274.570/309.676 ms Δ=35.106；base 287.231/320.163 Δ=32.932）；short prefill 全 N 降 −3.38~−5.30%、TTFT 降 −1.61~−3.27%，短降幅大于长致分母变大；两口径引用二选一并注明，禁混旧窗 13260.3。51.06 tok/s 为五点实验口径，非服务 `profile_n1`（筛选 profile r1/r2 18.4522/18.8269 ms≈53.65 tok/s 仅内部换算；生产部署窗口 r1 `19.1961/18.913 ms`、r2 `18.8086/18.502 ms`（`steps_9=13`））；模型逐位等价不作声明。
+- PCIe 单 run：decode 33.5470/47.1542/57.9077/68.9717/86.1816 ms、TTFT 247.25/420.04/639.49/1108.91/2175.95 ms、prefill 1689.24/2173.25/1965.10/1783.67/1588.36 tok/s；N=1 ubmem TTFT(268.35) 比 PCIe **慢 +8.5%**，不可写 N≥1 TTFT 全领先（仅 N≥4）。原 PCIe 第 6 列对照（表 2 第 6 列/`perf_headers[5]` 方案 **`[待 owner 决策 O4]`**，未拍板不写死；历史草案「快 x%」仅作对照）=`1−cand_step/pcie_step` 的每步耗时降幅（单 run），非吞吐提升（另口径 +71.28/+54.56/+42.73/+24.62/+6.49%）。
+- `partial=true`：`final_*.json` 遗留该键（`write_result(partial=False)` 不清旧键）；完整性按终日志 `METRICS_JSON`（非 PARTIAL）+ `METRICS_RESULT verdict=PASS rows=5`（每文件 8 条/每臂 3 条共 15 条）+ 5×`5pt_*_rc=0` + ladder 五行齐全（3 rep×16 步）+ `W4B_VERDICT PASS` + `RESTORE_DONE ready` 判（`T2/evidence-qa/evidence_qa_v25.md`）；数源 `EVN/v25/windows/W4/final_*.json`。
+
+### TileLang 缓存登记（终选 N=7；warm 1358→1365）
+- 口径（`T2/cache-diff/cache_diff.md`）：user 1393 vs warm 1358 → user-only **35**、warm-only 0、common 1358；**20**=`EVN/v25/remote_logs/tilelang_new_entries.txt` 历史快照（`head -20` 截断：14 baseline-ref+6 C3）；**21**=W1 首轮 probe 失败但编译（3 组×7=21=14 baseline-ref+7 probe C3_TN，eps=1e-6/repeat=10，1358→1379）；**W1b before/post 均 1379，增量 0**（“W1b 21”误记）。
+- 终选（`T2/cache-final-select/select.md`；`cache_files.recommended.txt` 7 行、sha256 `ff3543cd3755175b05fc2fa2f24f97e3ffc770418aac30737e8f0a109f965831`、EXPECTED_LIST_SHA 同值；`CACHE_FINAL_SELECT verdict=PASS 16:14:00 register_files=7 warm_before=1358 warm_expected_after=1365`）：**只登记 C3 模型常量 7 文件**（kernel `621200f6…3580aa` 5 + binary `3534387e…f1d39` 2；rms_eps=1e-20/repeat=20/hc_eps=1e-6，W2 profile 编译，动态 T 覆盖 `1<T≤64`，warm 7/7 ABSENT，16:13:57 warm=1358）；**排除** probe C3_TN 7、probe baseline-ref 14、`_fused_sample` 7（`cde12a39…` 为 candidate 路径 debug 串变体，生产命中 warm `d60329ee…`）。登记后 warm 预期 **1358+7=1365**；清单须普通相对路径、无重复/符号链接/`..`、目标不存在。部署窗口实测（`EVN/deploywin_v25_20261213T1756/remote_evidence/redeploy_20261213T1756/console.log` L127–163）：`CACHE_REGISTERED added=7 warm_before=1358 warm_after=1365`，manifest `f7de00e5…`→`f426a701…`，模型 smoke 前后 manifest 同为 `f426a701…`；起服后 `dj 969 / warmDG 1284 / warmTL 1365 / userTL 1393`（delta 0，userTL 仅记录不判）。C3 key 生产命中部署前 UNKNOWN（select UNKNOWN_1），由 warm-cache 模型 smoke 与 `profile_n1×2` 放行/回滚；任何增长/新 key miss 即 FAIL 回滚、不盲加条目、不放宽判据；`_fused_sample` 其余组合未穷举（UNKNOWN_2），由原零增长门捕获；改引擎/编译器/约束须重建 warm 根（serving README §7）。
+
+### 部署、验收、发布（2026-12-13）
+- 部署窗口首轮失败（全部留证，不改判据）：17:33:44 `DEPLOYV25_VERDICT=FAIL`（args：`DEPLOY_TS/GATE_DIR/BACKUP_ROOT` 未传，mutated=0）；17:37:01 FAIL（env 检查把 `compgen -e 'UB950_EP_'` 无匹配 rc=1 当异常，mutated=0）；17:38:17 `PREFLIGHT_FAIL`（远端残留旧脚本 sha `48311946…`≠新 `6368b5d7…`，preflight 拒绝覆盖）；17:49:57 FAIL（`V25VAL output-check FAIL reason=profile_n1 … steps_9!=15`，实测 `steps_9=13`）→ 自动回滚 `ROLLBACK_DONE=PASS 17:51:47`（ub_ep 回 `cb178a70…`、hc 回 `d359f70b…`、mhc 删除、`_C.so 755caa8e…`、warm 回 1358/manifest `f7de00e5…`）。产物 `EVN/deploywin_v25_20261213T{1738,1745,1749,1752}/`。
+- 判据修正（部署门，非引擎 PASS）：`steps_9` 由硬等值 15 改为区间 **9..18** 且要求与主 JSON `n1_9.total_steps` 一致（engine step 数含 0/1/2 token/step，W4b 实测 15、本窗口 13 均合法）；修正后 `deploy_validator.py` sha `bf8aa3bb…`（52,519 B）、`windowV25Deploy_hardened.sh` sha `6368b5d7…`（1,158 行，L1098 PASS/L1117 FAIL），selftest 增 steps=13 正例与 `steps_9` 负例。
+- 部署窗口（`EVN/deploywin_v25_20261213T1756/`；远端 `$V/redeploy_20261213T1756/gates`）：17:54:20 起，`DEPLOYV25_VERDICT=PASS t=2026-12-13T18:08:42+08:00 service_touched=1 mutated=1 mhc_probe=skipped`；停服 inactive+npu 8/8+无残留 → 备份 `/home/mch/dev/backup/n4opt-20261211/pre-v25-deploy-20261213T1756/`（旧 ub_ep `cb178a70…`/hc `d359f70b…`、manifest、SHA256SUMS）→ 现场 comm 复验登记 warm 7 行 → 装三文件 `py_compile` PASS、`_C.so`/config 不变 → 默认态全门（dyn_smoke `worst_err=0.29602 worst_vs_base=0.06250`、tn_smoke `0.26758`、M1 `0.00772`、M2 T4 graph `0.01526`、M4 PASS、M5 `0.01758`、engram `maxdiff=0`）+ warm-cache 模型 smoke（`SMOKE_RESULT verdict=PASS ranks=8 gen_tokens_total=8`）+ profile_n1×2 PASS（r1 `19.1961/18.913 ms`、r2 `18.8086/18.502 ms`，`steps_9=13`，JSON/sidecar/trace 断言 PASS）→ `--selftest PASS cases=13` / `--check-config PASS` → 18:06:39 起服、18:08:35 ready；`MainPID=2052646`（旧 2022898）、`NRestarts=0`、`/healthz` ready busy=0、`npu_ok=8`、journal 0 阻断；四缓存 delta 0。
+- 服务验收（`EVN/service_evidence/v25_20261213T1830/run_20261213T182209_all/`）：`SERVICE_GATE_V25_VERDICT=PASS t=2026-12-13T18:22:42+08:00`，pre/cold/post_cold/metrics/limits/full/latency/final 全 PASS（另 tool_verify_metrics/tool_provider_verify/tool_api_latency_probe/key_metadata/remote_preflight PASS）；冷形状 26/208 token 契约（`completion_tokens=4`、200）、limits `items=8 ok=8`、full `items=14 ok=14`（`model_requests=10 max_tokens_sum=496`，`dur_s=14.5`）、`METRICS_VERIFY … metrics=18`、流式 3×64 PASS（样本 TTFT 599.81/645.93/730.20 ms、completion 24/24/36、decode 26.99–94.98 tok/s；样本差异大、非 SLA）、journal 0、终态 `active mainpid=2052646 nrestarts=0 npu_ok=8`、三文件 sha 与 `_C.so` 一致、四缓存 pre=post_cold=final `969/1284/1365/1393`。公开根 `/healthz=503` 属 edge 默认回源（openrouter），门用 `/ascend-950pr` 前缀（`/v1` 200）；docs 匿名 401 为既有 Basic Auth。
+- 发布 `[待 owner 决策 O4 / 待公网发布]`：`site/page-data.json`、`gen_pages.py`、`site/out` 本轮不改不发布；O4（Prefill 第 6 列）未拍板，公开页不写死列语义。
+- 回滚：本轮部署一次 PASS、服务验收 PASS，**未触发回滚**；运行时回退（EP 五项=0+DEDUP=0+`DEEPINFER_FUSE_MHC_TN=0` 后重启约 100–115 s）与整体回滚（恢复备份旧 ub_ep/hc、删 `mhc_fuse_tn.py`、按本次 7 行删 warm 新增并恢复 warm manifest → 重启 → 回读 healthz/NRestarts/npu/旧 sha/`_C.so`/warm 1358）路径保留但**未实测**；上一窗口 1752 的自动回滚已实测 PASS（见上）。
+
+## 判定行（v2.1–v2.3 证据在 `/hf3fs-jd/data/tmp/ascend-ub950-20261209/`、`$EV=/hf3fs-jd/data/tmp/ascend-ub950-n1opt-20261210/`；v2.4 证据在 `EVN=/data/dev/tmp/ascend-ub950-n4opt-20261211/`；v2.5 部署/服务验收证据 `EVN/deploywin_v25_20261213T1756/`、`EVN/service_evidence/v25_20261213T1830/`）
 
 | 用例 | 判定行 | 证据 |
 |---|---|---|
@@ -536,8 +586,10 @@ trace（profiler 下相对量）：主 stream busy 197.1→101.6 ms（ScatterAdd
 | 真模型 5 点性能（v2.1 旧行，**口径已证伪，仅留历史**） | 旧 margin 差分口径报 N=1 decode 12.99 ms（77 tok/s）与 PCIe 13.61 ms — **伪影**，见 §「口径纠正」与 PLAN §4.11 | 旧 `ub950-ubmem-5pt-v2.json`、`ub950-ubmem-metrics-v2.1.log` |
 | 真模型 5 点性能（v2.2 直接逐步计时） | 见 PLAN §4.11 表 L（`METRICS_RESULT verdict=PASS mode=graph_ubmem_direct rows=5` 与 `mode=graph_pcie_direct rows=5`） | `$EV/metrics_ubmem_direct_5pt.json`、`$EV/metrics_pcie_direct_5pt.json` |
 | 售卖 API 流式端到端（v2.2） | 见 PLAN §4.11 表 L2 与 `ascend/deploy/serving/README.md`（公网 full 验证 + 流式延迟探针） | `$EV/verify-public-full-n1opt.json`、`$EV/api-latency-n1opt.json` |
+| v2.5 补丁 round-trip（离线） | `UBEP_APPLY_CHECK=PASS`、`MHC_APPLY_CHECK=PASS`、`UBEP_CMP=DEPLOY_EXACT`、`HC_CMP=DEPLOY_EXACT`、`MHC_NEW_CMP=DEPLOY_EXACT`、reverse PASS；deepep +158/−41（9 hunk）/ mhc 246 行（3 hunk，含新增 201 行）；hc diff 42 行 + mhc 新增 204 行 | `T2/repo-release-prep/roundtrip.log` |
+| v2.5 筛选门 / warm 终选 / 生产部署与服务验收（2026-12-13） | 表 N12/N13；W1b `MHC_TN_PROBE verdict=PASS`（d≤2.38e-7）；W4b 5×`METRICS_RESULT verdict=PASS rows=5`、`W4B_VERDICT PASS 2026-12-13T01:52:08+08:00`；`CACHE_FINAL_SELECT verdict=PASS … register_files=7 warm_expected_after=1365`；`DEPLOYV25_VERDICT=PASS t=2026-12-13T18:08:42+08:00`（mainpid=2052646 nrestarts=0 npu_ok=8，warm 1358→1365）、`SERVICE_GATE_V25_VERDICT=PASS t=18:22:42`（full 14/14、limits 8/8）；发布 `[待 O4/待公网]` | `EVN/v25/windows/W4/`、`T2/cache-final-select/select.md`、`EVN/deploywin_v25_20261213T1756/`、`EVN/service_evidence/v25_20261213T1830/` |
 
-## 已知边界（v2.4）
+## 已知边界（v2.4 / v2.5）
 
 - 需要两块 4 卡板的对称拓扑（8 卡 = 2×4）；`DEEPINFER_PCIE_EP` 必须为 0；Engram 仍走 `PCIeEngramBuffer`（`DEEPINFER_PCIE_ENGRAM=1`）。
 - **v2.2 fast T=1 路径**：仅静态 decode 且 `T==1, E_r<=128, S<=8, m_recv<=128, m_recv%4==0, H<=16384, H%16==0`（多流重叠另要求
@@ -589,3 +641,4 @@ trace（profiler 下相对量）：主 stream busy 197.1→101.6 ms（ScatterAdd
   size-hint 值而非真实分配字节数。
 - 数值等价验证必须用固定轨迹的逐位 logprob（`parity`）：本机该模型/NPU 前向自身存在 bf16 归约抖动，即使 pcie 基线
   `temperature=0`/`top_k=1` 连跑两次贪心 token 序列也不一致（证据 `ub-greedy-diag*.log`），不能以贪心 token 逐字相等作判据。
+- **v2.5 部署/验收工具口径**：`steps_9` 为 engine step 数（含 0/1/2 token/step），判据 **9..18** 区间且与主 JSON `n1_9.total_steps` 一致（W4b 15、部署窗口 13 均合法；硬等值 15 是工具缺陷，17:49:57 因此误 FAIL 并自动回滚）；`mhc_probe=skipped`（owner 决定 M8）不记为 PASS；服务门 5 处自身缺陷（`curl -w` 以 `@` 开头被当文件、文件变量名含 `.py` 非法、`/metrics` 401 被当异常、全量项按集合比较未保序、SSH banner 误判 relay 错误）修正后同窗口 PASS，详见 serving README §7「验收工具」与 PLAN §4.15；工具 sha：部署 `windowV25Deploy_hardened.sh 6368b5d7…` / `deploy_validator.py bf8aa3bb…`、服务 `service_gate_v25.py fbcbe18d…`。

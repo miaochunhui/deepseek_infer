@@ -1,0 +1,246 @@
+--- a/deepinfer/model_executor/models/v4_modules/hc.py
++++ b/deepinfer/model_executor/models/v4_modules/hc.py
+@@ -31,9 +31,13 @@
+     sinkhorn_normalize,
+ )
+ from deepinfer.model_executor.layers.tilelang_ops.asc.mhc_fuse_t1 import mhc_reduce_split_sinkhorn_t1
++from deepinfer.model_executor.layers.tilelang_ops.asc.mhc_fuse_tn import mhc_reduce_split_sinkhorn_tn
+ from deepinfer.model_executor.utils import reconstruct_param
+ 
+ _N1_FUSE_MHC = os.environ.get("DEEPINFER_N1_FUSE_MHC", "1").lower() not in ("0", "false", "no", "off")
++# v2.5 accepted (screening W3b/W3c): default on for T in (1, 64]; DEEPINFER_FUSE_MHC_TN=0 rollback
++_FUSE_MHC_TN = os.environ.get("DEEPINFER_FUSE_MHC_TN", "1").lower() not in ("0", "false", "no", "off")
++_FUSE_MHC_TN_MAX = int(os.environ.get("DEEPINFER_FUSE_MHC_TN_MAX", "64"))
+ 
+ # hidden states output by layer norm; a (fp8_data, sf) pair when use_fp8 is set
+ NormedHidden = torch.Tensor | tuple[torch.Tensor, torch.Tensor]
+@@ -347,7 +351,24 @@
+             # Half-layer offset: this sub-layer's input applies the mix computed by the previous
+             # sub-layer, and this sub-layer's mix is passed on to the next sub-layer.
+             layer_input = mhc_pre_apply_mix(residual, prev_pre_layer_mix)
+-            if _N1_FUSE_MHC and PLATFORM.is_npu and residual.shape[1] == 1 and default_n_splits() == 1:
++            if _FUSE_MHC_TN and PLATFORM.is_npu and 1 < residual.shape[1] <= _FUSE_MHC_TN_MAX and default_n_splits() == 1:
++                # v2.5 staged: NPU T>1 (decode buckets) fused rmsnorm+split mixes+sinkhorn.
++                om_splits, sq_splits = mhc_prenorm_gemm(residual, hc_modules.fn, default_n_splits())
++                pre_layer_mix, post_layer_mix, comb_res_mix = mhc_reduce_split_sinkhorn_tn(
++                    om_splits,
++                    sq_splits,
++                    hc_modules.scale,
++                    hc_modules.base,
++                    rms_group_size=hc_modules.fn.shape[1],
++                    rms_eps=self.hc_norm_eps,
++                    mhc_post_mult=self.hc_post_mult_value,
++                    mhc_pre_eps=self.hc_pre_eps,
++                    sinkhorn_eps=self.hc_sinkhorn_eps,
++                    sinkhorn_repeat=self.hc_sinkhorn_repeat,
++                    outer_shape=residual.shape[:-2],
++                    mhc_mult=self.hc_mult,
++                )
++            elif _N1_FUSE_MHC and PLATFORM.is_npu and residual.shape[1] == 1 and default_n_splits() == 1:
+                 # NPU T=1 decode fast path: one SimdVF kernel for rmsnorm+split mixes+sinkhorn.
+                 om_splits, sq_splits = mhc_prenorm_gemm(residual, hc_modules.fn, default_n_splits())
+                 pre_layer_mix, post_layer_mix, comb_res_mix = mhc_reduce_split_sinkhorn_t1(
+--- /dev/null
++++ b/deepinfer/model_executor/layers/tilelang_ops/asc/mhc_fuse_tn.py
+@@ -0,0 +1,201 @@
++"""v2.5 candidate: fused mHC reduce+rmsnorm+split+sinkhorn for T>1 (TileLang Ascend SimdVF).
++
++Numerically mirrors mhc_fuse_t1's per-token SimdVF math (same mask/lane layout, zero-padded
++64-lane input buffers, identical Sinkhorn loop); runs one token per Persistent work item over
++`num_vec_cores` AIV blocks.
++"""
++import torch
++import tilelang
++from tile_kernels.config import get_num_vec_cores
++from tilelang.ascend import language as T
++from tilelang.ascend.language import simd as S
++
++
++def _row_reduce(mat, mask_lo, mask_hi, bcast_idx2):
++    return S.vsel(S.vselr(S.vcgadd(mat, mask_lo), bcast_idx2),
++                  S.vselr(S.vcgadd(mat, mask_hi), bcast_idx2), mask_lo)
++
++
++def _row_max(mat, mask_lo, mask_hi, bcast_idx2):
++    return S.vsel(S.vselr(S.vcgmax(mat, mask_lo), bcast_idx2),
++                  S.vselr(S.vcgmax(mat, mask_hi), bcast_idx2), mask_lo)
++
++
++@tilelang.jit
++def mhc_reduce_split_sinkhorn_tn_kernel(
++    out_mul,
++    sqrsum,
++    scale,
++    base,
++    pre_out,
++    post_out,
++    comb_out,
++    rms_group_size: float,
++    rms_eps: float,
++    mhc_post_mult: float,
++    mhc_pre_eps: float,
++    sinkhorn_eps: float,
++    sinkhorn_repeat: int,
++    num_vec_cores: int,
++):
++    num_tokens = T.dynamic('num_tokens')
++    out_mul: T.Tensor[(num_tokens, 24), T.float32]
++    sqrsum: T.Tensor[(num_tokens,), T.float32]
++    scale: T.Tensor[(3,), T.float32]
++    base: T.Tensor[(24,), T.float32]
++    pre_out: T.Tensor[(num_tokens, 4), T.float32]
++    post_out: T.Tensor[(num_tokens, 4), T.float32]
++    comb_out: T.Tensor[(num_tokens, 16), T.float32]
++
++    with T.Kernel(num_vec_cores) as core_id:
++        mix_ub = T.alloc_shared((64,), T.float32)
++        sq_ub = T.alloc_shared((8,), T.float32)
++        scale_ub = T.alloc_shared((8,), T.float32)
++        base_ub = T.alloc_shared((64,), T.float32)
++        pre_ub = T.alloc_shared((64,), T.float32)
++        post_ub = T.alloc_shared((64,), T.float32)
++        comb_ub = T.alloc_shared((64,), T.float32)
++
++        with T.SimtVF(threads=64):
++            for i in T.Parallel(64):
++                if i < 24:
++                    base_ub[i] = base[i]
++                else:
++                    base_ub[i] = 0.0
++                if i < 3:
++                    scale_ub[i] = scale[i]
++                elif i < 8:
++                    scale_ub[i] = 0.0
++
++        for pid in T.Persistent([num_tokens], num_vec_cores, core_id, group_size=1):
++            with T.SimtVF(threads=64):
++                for i in T.Parallel(64):
++                    if i < 24:
++                        mix_ub[i] = out_mul[pid, i]
++                    else:
++                        mix_ub[i] = 0.0
++                    if i < 8:
++                        if i == 0:
++                            sq_ub[i] = sqrsum[pid]
++                        else:
++                            sq_ub[i] = 0.0
++
++            with T.SimdVF():
++                mask = S.pset(32)
++                idx = S.vci(T.int32(0), T.int32)
++                ones = S.vdup(T.float32(1), T.float32, mask)
++                zeros = S.vdup(T.float32(0), T.float32, mask)
++                inv_group = S.vdup(T.float32(1.0 / rms_group_size), T.float32, mask)
++
++                sq_val = S.vld(sq_ub[0], dist='BRC_B32')
++                rms = S.vdiv(
++                    ones,
++                    S.vsqrt(S.vadds(S.vmul(sq_val, inv_group, mask), T.float32(rms_eps), mask), mask),
++                    mask,
++                )
++                mix_v = S.vld(mix_ub[0])
++                norm_v = S.vmul(mix_v, rms, mask)
++                base_v = S.vld(base_ub[0])
++                scale0 = S.vld(scale_ub[0], dist='BRC_B32')
++                scale1 = S.vld(scale_ub[1], dist='BRC_B32')
++                scale2 = S.vld(scale_ub[2], dist='BRC_B32')
++
++                pre_full = S.vadd(S.vmul(norm_v, scale0, mask), base_v, mask)
++                pre_sig = S.vdiv(ones, S.vadds(S.vexpdif(zeros, pre_full, mask), T.float32(1), mask), mask)
++                S.vsts(pre_ub[0], S.vadds(pre_sig, T.float32(mhc_pre_eps), mask), mask, 'NORM_B32')
++
++                idx4 = S.vadds(idx, T.int32(4), mask)
++                post_full = S.vadd(S.vmul(norm_v, scale1, mask), base_v, mask)
++                post_shift = S.vselr(post_full, idx4)
++                post_sig = S.vdiv(ones, S.vadds(S.vexpdif(zeros, post_shift, mask), T.float32(1), mask), mask)
++                S.vsts(post_ub[0], S.vmuls(post_sig, T.float32(mhc_post_mult), mask), mask, 'NORM_B32')
++
++                idx8 = S.vadds(idx, T.int32(8), mask)
++                comb_full = S.vadd(S.vmul(norm_v, scale2, mask), base_v, mask)
++                comb_v = S.vselr(comb_full, idx8)
++
++                mod8 = S.vand(idx, S.vdup(T.int32(7), T.int32, mask), mask)
++                mask_lo = S.vcmps(mod8, T.int32(4), mask, 'lt')
++                mask_hi = S.vcmps(mod8, T.int32(4), mask, 'ge')
++                token2 = S.vshls(S.vshrs(idx, T.int32(4), mask), T.int32(1), mask)
++                local = S.vand(idx, S.vdup(T.int32(15), T.int32, mask), mask)
++                bcast_idx2 = S.vadd(token2, S.vshrs(local, T.int32(3), mask), mask)
++                token_base_tidx = S.vshls(S.vshrs(idx, T.int32(4), mask), T.int32(4), mask)
++                col = S.vand(idx, S.vdup(T.int32(3), T.int32, mask), mask)
++                t_idx = S.vadd(
++                    S.vadd(token_base_tidx, S.vshls(col, T.int32(2), mask), mask),
++                    S.vshrs(local, T.int32(2), mask),
++                    mask,
++                )
++
++                mat0 = comb_v
++                rmax = _row_max(mat0, mask_lo, mask_hi, bcast_idx2)
++                mat1 = S.vexpdif(mat0, rmax, mask)
++                rsum = _row_reduce(mat1, mask_lo, mask_hi, bcast_idx2)
++                mat2 = S.vdiv(mat1, rsum, mask)
++                mat3 = S.vadds(mat2, T.float32(sinkhorn_eps), mask)
++                tr0 = S.vselr(mat3, t_idx)
++                csum_b = _row_reduce(tr0, mask_lo, mask_hi, bcast_idx2)
++                tr1 = S.vdiv(tr0, S.vadds(csum_b, T.float32(sinkhorn_eps), mask), mask)
++                cur = S.alloc_var(T.float32)
++                cur = S.vselr(tr1, t_idx)
++                for _step in range(sinkhorn_repeat - 1):
++                    rs_b = _row_reduce(cur, mask_lo, mask_hi, bcast_idx2)
++                    cur = S.vdiv(cur, S.vadds(rs_b, T.float32(sinkhorn_eps), mask), mask)
++                    tr = S.vselr(cur, t_idx)
++                    cs_b = _row_reduce(tr, mask_lo, mask_hi, bcast_idx2)
++                    tr = S.vdiv(tr, S.vadds(cs_b, T.float32(sinkhorn_eps), mask), mask)
++                    cur = S.vselr(tr, t_idx)
++
++                S.vsts(comb_ub[0], cur, mask, 'NORM_B32')
++
++            T.copy(pre_ub[0:4], pre_out[pid, 0])
++            T.copy(post_ub[0:4], post_out[pid, 0])
++            T.copy(comb_ub[0:16], comb_out[pid, 0])
++
++
++def mhc_reduce_split_sinkhorn_tn(
++    out_mul,
++    sqrsum,
++    scale,
++    base,
++    *,
++    rms_group_size,
++    rms_eps,
++    mhc_post_mult,
++    mhc_pre_eps,
++    sinkhorn_eps,
++    sinkhorn_repeat,
++    outer_shape=(1, 1),
++    mhc_mult=4,
++    num_vec_cores=None,
++):
++    dev = out_mul.device
++    if num_vec_cores is None:
++        num_vec_cores = get_num_vec_cores()
++    num_tokens = out_mul.numel() // 24
++    assert num_tokens > 0
++    pre = torch.empty((*outer_shape, mhc_mult, 1), dtype=torch.float32, device=dev)
++    post = torch.empty((*outer_shape, mhc_mult, 1), dtype=torch.float32, device=dev)
++    comb = torch.empty((*outer_shape, mhc_mult, mhc_mult), dtype=torch.float32, device=dev)
++    mhc_reduce_split_sinkhorn_tn_kernel(
++        out_mul.reshape(num_tokens, 24),
++        sqrsum.reshape(num_tokens),
++        scale.reshape(3),
++        base.reshape(24),
++        pre.view(num_tokens, mhc_mult),
++        post.view(num_tokens, mhc_mult),
++        comb.view(num_tokens, mhc_mult * mhc_mult),
++        float(rms_group_size),
++        float(rms_eps),
++        float(mhc_post_mult),
++        float(mhc_pre_eps),
++        float(sinkhorn_eps),
++        int(sinkhorn_repeat),
++        int(num_vec_cores),
++    )
++    return pre, post, comb
++
++
++def mhc_fuse_tn_enabled(T: int, max_tokens: int = 64) -> bool:
++    return 1 < int(T) <= int(max_tokens)

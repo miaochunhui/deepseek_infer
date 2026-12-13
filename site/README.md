@@ -77,6 +77,13 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
   cluster_pdf_bytes=749245`；infra 页面链 `CHAIN_CHECK verdict=PASS`。首轮失败留证：A4 run1/run2 FAIL、`LIVE_VERIFY`
   首轮断言字串笔误、web hook install cwd 误报、发布 dry-run 首轮误用 infra 版参数（详见 PLAN §4.14 / EVN 台账）。
 
+## [待公网发布] 2026-12-13 修订（v2.5：动态 prefill 五开关 + mHC T≤64 融合；module `[待发布前现读 live/registry 确认未占用；候选 2026-12-13.1，占用或跨日则重定日期段]`）
+
+- **前置（已完成部分）**：生产部署+服务验收已完成并回填 PLAN §4.15——`DEPLOYV25_VERDICT=PASS t=2026-12-13T18:08:42+08:00`（`MainPID=2052646 NRestarts=0 npu_ok=8`、warm 1358→1365、三文件 sha `51fadaa6…`/`2372e6f6…`/`ab669896…`、`_C.so 755caa8e…` 未重编、`mhc_probe=skipped` 未记为 PASS）、`SERVICE_GATE_V25_VERDICT=PASS t=2026-12-13T18:22:42+08:00`（full 14/14、limits 8/8、四缓存 pre=post_cold=final `969/1284/1365/1393`、journal 0）。证据 `EVN/deploywin_v25_20261213T1756/`、`EVN/service_evidence/v25_20261213T1830/run_20261213T182209_all/`。
+- **仍未齐（不得发布）**：owner 未拍板 **O4**（Prefill 展示形式与表 2 第 6 列/`perf_headers[5]` 方案；N=4 边际 prefill 10825.880 vs 同窗基线 11548.400 = −6.256%（字段中位；时间中位 −6.194%）须如实保留、禁隐藏、禁混旧 v2.4 13260.3）；公网 **U4** 未恢复（443/13002 refused、frps2 无监听、根因未定）⇒ 不得 push/module_release/compose/CHAIN_CHECK。module 版本 `[待公网恢复后现读 live/registry 确认未占用]`（仅本地四源 16:06 检索占用 0，live=UNKNOWN；候选 `2026-12-13.1`，跨日重定日期段；`T2/page-release-map/release_checklist.md`）。
+- **本轮不改不发布**：`site/page-data.json`、`gen_pages.py`、`site/out` 全部未改（基线：`page-data.json 054bc3bf…`、module `2026-12-12.1`、`out/MANIFEST.json 71b494a9…`、三页 `e63c3fdc…`/`af024050…`/`5e807572…`）；页面性能 `perf_rows`/`perf_note` 真源仍为 W4b 同窗筛选五点（筛选≠生产验收），部署/验收不重跑 official 性能。
+- **待回填（O4 拍板 + 公网 U4 恢复后）**：`page-data.json` 的 `captured_at`（候选=服务验收完成时刻 2026-12-13T18:22:42+08:00）/`edited_at`/`module_version`、`openrouter.ascend` 验收/能力/limits 字段（现读 config 白名单：`max_output_tokens=1024`、`default_max_output_tokens=512`、`max_concurrent=4`、`max_model_len=32768`、`duty_cycle_max=0.5`、`duty_window_seconds=300`、`retry_after_seconds=30`、`serial=true`↔`max_num_seqs=1`、`max_body_kib=256`↔`max_body_bytes=262144`；运行值来自 config、非硬编码、非 SLA；探针不覆盖 413/context/duty/Retry-After 数值断言）、`k8s` 限电字段保持 12-10 现读与 503 现读；`perf_headers[5]` 更名与披露（每臂 2 run×3×16、固定顺序非 ABBA、±1% 漂移、字段口径、PCIe 单 run 无重复、N=1 不可写 TTFT 全领先、51.06 tok/s 为五点实验口径非服务 `profile_n1`（生产部署窗口 r1/r2 中位 19.1961/18.8086 ms，`steps_9=13`）、`partial=true` 为脚本残留）；生成门/脱敏/A4/发布收口/回滚点/首轮失败按既有模板逐项留证（`SITE_GEN`/`PAGE_SANITIZED`/`SITE_A4_BUDGET`/`MODULE_RELEASE`/`CHAIN_CHECK` 均 `[待发布后回填]`，未现读未 PASS 不得写发布完成；凭据只记路径不写值）。
+
 ## 2026-12-10 首轮记录
 
 - 首轮压缩渲染（`a4-run1`）：`SITE_A4_BUDGET verdict=PASS cluster_pages=2 per_page=llm:1,deepseek:1,flash:2`（一次通过）；
