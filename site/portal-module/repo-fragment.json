@@ -1,8 +1,8 @@
 {
  "id": "deepseek-flash",
  "name": "DeepSeek Flash 推理部署",
- "subtitle": "DeepSeek-V4.1-Flash-1017：昇腾 950PR × 8（自研 UB_MEM EP v2.4，已验收）与 K8s GPU 池 4×6 卡线上服务。",
- "summary": "DeepSeek 推理部署统一收口：昇腾 950PR 八卡自研 UB_MEM 两级 EP v2.4（decode 图捕获，单路 50.8 tok/s/用户）；K8s RTX PRO 4500 4 节点 × 6 卡 TP24 线上服务；B300 规划中；OpenRouter 限电售卖入口 /ascend-950pr/v1 已公网验证 14/14。复现与 SOP 在 mch/deepseek_infer。",
+ "subtitle": "DeepSeek-V4.1-Flash-1017：昇腾 950PR × 8 自研 UB_MEM EP v2.5（2026-12-13 服务验收完成）与 K8s GPU 池 4×6 卡 TP24（单组，12-10 探针 503）。",
+ "summary": "DeepSeek 推理部署统一入口：昇腾 950PR × 8 自研 UB_MEM 两级 EP v2.5（同窗五点筛选，单路 51.06 tok/s/用户五点口径；2026-12-13 服务验收完成）；K8s RTX PRO 4500 4 节点 × 6 卡 TP24（12-10 探针 503）；B300 规划中；OpenRouter 限电售卖入口 /ascend-950pr/v1（公网 14 项检查全过、0 失败；限电与上下文见表 4）。复现与 SOP 在 GitLab mch/deepseek_infer。",
  "tags": [
   "DeepSeek",
   "DeepSeek-V4.1-Flash",
@@ -14,15 +14,15 @@
   "OpenRouter"
  ],
  "group": "llm-deepseek",
- "tagline": "昇腾 950PR × 8 自研 UB_MEM 已验收；OpenRouter 售卖入口已公网验证",
+ "tagline": "昇腾 950PR × 8 自研 UB_MEM v2.5：N=4 整节点 Decode 131.12 tok/s（同窗五点筛选，字段中位；2026-12-13 服务验收完成）；OpenRouter 售卖入口 14 项公网检查全过",
  "highlights": [
-  "昇腾 950PR × 8：UB_MEM v2.4，N=4 decode 30.4 ms/步（−34.5%），单路 50.8 tok/s/用户（生产单图 53.3）",
-  "OpenRouter 售卖入口 /ascend-950pr/v1：公网验证 14/14",
-  "K8s 4×6 卡 TP24 已验收（单组非 HA）；B300 规划中"
+  "昇腾 950PR × 8：自研 UB_MEM v2.5，2026-12-13 服务验收与公网复验通过（14/14）；同窗五点筛选（字段中位）N=4 整节点 Decode 131.12 tok/s（较同窗基线 +0.2830%，±1% 漂移带内）、N=1 单路 51.06 tok/s/用户（五点口径），TTFT 全 N 降 1.61%～3.27%",
+  "OpenRouter 售卖入口 /ascend-950pr/v1：公网 14 项检查全过、0 失败；流式首 token 中位 599.81/645.93/730.20 ms、decode 26.99–94.98 tok/s（样本差异大，非 SLA）",
+  "K8s 4×6 卡 TP24 单组：已验收（单组非 HA）· 当前公网 503（12-08 两次验收通过、未在服务）；B300 规划中"
  ],
  "status": {
-  "label": "已上线 · 单组非 HA；昇腾：已验收 · 现为售卖 API 主上游",
-  "level": "live"
+  "label": "已验收（单组非 HA）· 当前公网 503；昇腾：已验收 · 主上游",
+  "level": "ok"
  },
  "links": [
   {

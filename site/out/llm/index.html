@@ -39,17 +39,17 @@ footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-siz
 @media print{
 body{background:#fff;font-size:8.6pt;line-height:1.4}
 .wrap{max-width:none;padding:0}
-h1{font-size:15pt}h2{font-size:10.4pt;margin:7pt 0 3pt;padding-top:4pt}h3{font-size:9pt;margin:5pt 0 2pt}
-p{margin:2.5pt 0}ul,ol{margin:2.5pt 0;padding-left:14pt}li{margin:0.5pt 0}
-table{font-size:7.5pt;line-height:1.32;margin:2pt 0}
-th,td{padding:2pt 3.4pt}caption{font-size:7.8pt;padding:3pt 0 1pt}
+h1{font-size:15pt}h2{font-size:10.4pt;margin:5pt 0 2pt;padding-top:3pt}h3{font-size:9pt;margin:4pt 0 1.5pt}
+p{margin:2pt 0}ul,ol{margin:2pt 0;padding-left:14pt}li{margin:0.5pt 0}
+table{font-size:7.5pt;line-height:1.32;margin:1.5pt 0}
+th,td{padding:1.6pt 3.4pt}caption{font-size:7.8pt;padding:2.5pt 0 0.5pt}
 code{font-size:7.3pt}
-.card{padding:5pt 7pt;margin:5pt 0;border-radius:5pt}
-.note{padding:4pt 6pt;margin:5pt 0}
-.kpi{margin:4pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
+.card{padding:4pt 7pt;margin:4pt 0;border-radius:5pt}
+.note{padding:3pt 6pt;margin:4pt 0}
+.kpi{margin:3pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
 .lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
-footer{font-size:7pt;margin-top:7pt;padding-top:3pt}
-.crumbs{font-size:7.4pt;margin-bottom:4pt}
+footer{font-size:7pt;margin-top:4pt;padding-top:2.5pt}
+.crumbs{font-size:7.4pt;margin-bottom:3pt}
 .pill{font-size:6.9pt;padding:0 4pt}
 tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 }
@@ -60,15 +60,14 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <nav class="crumbs"><a href="../index.html">开源项目</a> / LLM部署</nav>
 
 <h1>LLM部署</h1>
-<p class="lead">大语言模型推理部署公开页区：只给对外摘要，判定行、运行手册与复现在部署仓 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
+<p class="lead">大语言模型推理部署公开页区：只给对外摘要，判定行、运行手册与复现在 <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">deepseek_infer</a>。</p>
 <div class="card">
 <h3><a href="deepseek/index.html">deepseek</a> · DeepSeek 推理部署</h3>
-<p>DeepSeek-V4.1-Flash-1017 部署整体方案，分四部分：① K8s RTX PRO 4500 已上线（单组，非高可用）；② 昇腾 950PR × 8 自研 UB_MEM 已验收，现为 ④ 的售卖主上游；③ B300 规划中（未实施）；④ OpenRouter 卖 token——<code>/ascend-950pr/v1</code> 已公网验证 14/14，限电运行。</p>
-<p class="small">口径：状态取快照 2026-12-12；数字带并发与口径；规划项不给实测数字；页面不写内部地址、主机名、路径与凭据。</p>
-<p><a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
+<p>DeepSeek-V4.1-Flash-1017 部署整体方案：① K8s RTX PRO 4500（单组非 HA；12-10 探针 503）② 昇腾 950PR × 8 v2.5（表 2 及注；2026-12-13 18:22 服务验收完成）③ B300（规划中）④ OpenRouter 限电入口（<code>/ascend-950pr/v1</code>；14 项公网检查全过、0 失败；限电见表 4）。</p>
+<p class="small">内容日期 2026-12-13，快照 2026-12-13 18:22（+08）；数字带口径；规划项无实测；不写内部地址/路径/凭据。<a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
 </div>
 
-<footer>ai4everyone 公开页 · LLM部署 · 内容快照 2026-12-12 · 由 <code>deepseek_infer/site/gen_pages.py</code> 生成</footer>
+<footer>ai4everyone 公开页 · LLM部署 · 快照 2026-12-13T18:22:42+08:00 · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>
