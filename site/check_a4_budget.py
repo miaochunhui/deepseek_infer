@@ -3,7 +3,7 @@
 """check_a4_budget.py -- 「≤2 页 A4」可机器复跑的预算门（2026-12-10 owner「压缩到 2 页 A4 以内」）。
 
 计量口径（硬判据）：
-  1. 三页（llm/index.html → llm/deepseek/index.html → llm/deepseek/deepseek-flash/index.html，按阅读顺序）的 <body> 内容
+  1. 主三页（llm/index.html → llm/deepseek/index.html → llm/deepseek/deepseek-flash/index.html，按阅读顺序）的 <body> 内容
      内联拼成一份连续文档，用无头 Chromium 打印成 A4 PDF（A4 210×297mm，9mm 页边距，打印背景，优先用页面自带 @page），
      `pdfinfo` 读出的 Pages 即「本组三页合计页数」，必须 ≤ MAX_PAGES（默认 2）。
   2. 每一页单独打印成 A4 PDF 的页数也必须 ≤ MAX_PAGES，且 flash 主页面单独 ≤ MAX_PAGES（缺省同为 2）。
@@ -26,6 +26,11 @@ import sys
 import tempfile
 
 ORDER = ["llm/index.html", "llm/deepseek/index.html", "llm/deepseek/deepseek-flash/index.html"]
+SUBPAGES = [
+    "llm/deepseek/deepseek-flash/950pr/index.html",
+    "llm/deepseek/deepseek-flash/rtx-pro-4500/index.html",
+    "llm/deepseek/deepseek-flash/openrouter/index.html",
+]
 STYLE_RE = re.compile(r"<style>(.*?)</style>", re.S)
 BODY_RE = re.compile(r"<body>(.*?)</body>", re.S)
 TITLE_RE = re.compile(r"<title>(.*?)</title>", re.S)
@@ -91,7 +96,7 @@ def main() -> int:
     ap.add_argument("--max-pages", type=int, default=2)
     args = ap.parse_args()
     site = args.site.resolve()
-    missing = [rel for rel in ORDER if not (site / "out" / rel).is_file()]
+    missing = [rel for rel in (ORDER + SUBPAGES) if not (site / "out" / rel).is_file()]
     if missing:
         print("SITE_A4_BUDGET verdict=FAIL reason=missing_pages:%s" % ",".join(missing))
         return 2
@@ -104,8 +109,15 @@ def main() -> int:
     cluster_html = workdir / "cluster.html"
     cluster_html.write_text(build_cluster_html(site), encoding="utf-8")
     jobs: list[tuple[str, pathlib.Path, pathlib.Path]] = [("cluster", cluster_html, workdir / "cluster.pdf")]
-    per_names = {"llm/index.html": "llm", "llm/deepseek/index.html": "deepseek", "llm/deepseek/deepseek-flash/index.html": "flash"}
-    for rel in ORDER:
+    per_names = {
+        "llm/index.html": "llm",
+        "llm/deepseek/index.html": "deepseek",
+        "llm/deepseek/deepseek-flash/index.html": "flash",
+        "llm/deepseek/deepseek-flash/950pr/index.html": "950pr",
+        "llm/deepseek/deepseek-flash/rtx-pro-4500/index.html": "rtx",
+        "llm/deepseek/deepseek-flash/openrouter/index.html": "openrouter",
+    }
+    for rel in (ORDER + SUBPAGES):
         jobs.append((per_names[rel], site / "out" / rel, workdir / (per_names[rel] + ".pdf")))
     try:
         render_pdfs(jobs)
@@ -120,13 +132,16 @@ def main() -> int:
         pages[name] = n
         result["pdfs"][name] = {"pages": n, "page_size": size, "bytes": pdf.stat().st_size}
     cluster = pages.get("cluster", -1)
-    ok = cluster != -1 and all(1 <= pages[n] <= args.max_pages for n in ("llm", "deepseek", "flash")) and cluster <= args.max_pages
+    per_ok = all(1 <= pages[n] <= args.max_pages for n in ("llm", "deepseek", "flash", "950pr", "rtx", "openrouter"))
+    ok = cluster != -1 and per_ok and cluster <= args.max_pages
     verdict = "PASS" if ok else "FAIL"
-    line = "SITE_A4_BUDGET verdict=%s cluster_pages=%d max_pages=%d per_page=llm:%d,deepseek:%d,flash:%d cluster_pdf_bytes=%d page_size=%s evidence=%s" % (
+    line = "SITE_A4_BUDGET verdict=%s cluster_pages=%d max_pages=%d per_page=llm:%d,deepseek:%d,flash:%d subpages=950pr:%d,rtx:%d,openrouter:%d cluster_pdf_bytes=%d page_size=%s evidence=%s" % (
         verdict, cluster, args.max_pages, pages.get("llm", -1), pages.get("deepseek", -1), pages.get("flash", -1),
+        pages.get("950pr", -1), pages.get("rtx", -1), pages.get("openrouter", -1),
         result["pdfs"]["cluster"]["bytes"], result["pdfs"]["cluster"]["page_size"], workdir)
     print(line)
-    result.update({"verdict": verdict, "line": line, "cluster_pages": cluster, "max_pages": args.max_pages, "per_page": {k: pages.get(k) for k in ("llm", "deepseek", "flash")}})
+    result.update({"verdict": verdict, "line": line, "cluster_pages": cluster, "max_pages": args.max_pages,
+                   "per_page": {k: pages.get(k) for k in ("llm", "deepseek", "flash", "950pr", "rtx", "openrouter")}})
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

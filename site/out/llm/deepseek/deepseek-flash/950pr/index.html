@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deepseek flash · 950PR（昇腾 950PR ×8 v2.5） · ai4everyone 公开页</title>
+<meta name="description" content="昇腾 950PR ×8 v2.5 整节点五点推理性能、整节点口径与注、形态与正确性、7 卡 950PR 开发机历史实验附录。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
+*{box-sizing:border-box}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:20px 20px 36px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.crumbs{font-size:12px;color:var(--ink2);margin-bottom:8px}
+h1{font-size:24px;margin:0 0 4px;line-height:1.25}
+h2{font-size:16.5px;margin:16px 0 6px;padding-top:7px;border-top:1px solid var(--line)}
+h3{font-size:14px;margin:10px 0 4px}
+p{margin:4px 0}ul,ol{margin:4px 0;padding-left:20px}li{margin:1px 0}
+.lead{color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:4px 0;font-size:12px;line-height:1.42;background:var(--card)}
+th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{background:#eef1f6;white-space:nowrap}
+caption{caption-side:top;text-align:left;font-size:11.5px;font-weight:700;color:var(--ink2);padding:6px 0 2px}
+code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.card h3{margin-top:0}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:6px 10px;border-radius:0 6px 6px 0;margin:8px 0;font-size:12px;color:var(--ink2)}
+.kpi{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:130px;flex:1 1 130px}
+.kpi b{display:block;font-size:13.5px;color:var(--ink)}.kpi span{font-size:11px;color:var(--ink2);line-height:1.35;display:block}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
+.pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.history{background:#eef1f6;color:#475467;border-color:#d0d5dd}
+.curve{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 10px 6px;background:var(--card)}
+.curve svg{display:block;width:100%;height:auto}
+.curve figcaption{font-size:11.5px;color:var(--ink2);margin-top:4px}
+footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
+.small{font-size:11.5px;color:var(--ink2)}
+.subnav{margin:6px 0 10px;font-size:12px}.subnav a{margin-right:10px}
+@page{size:A4;margin:9mm}
+@media print{
+body{background:#fff;font-size:8pt;line-height:1.3}
+.wrap{max-width:none;padding:0}
+h1{font-size:14pt}h2{font-size:9.8pt;margin:4pt 0 1.5pt;padding-top:2pt}h3{font-size:8.4pt;margin:3pt 0 1pt}
+p{margin:1.5pt 0}ul,ol{margin:1.5pt 0;padding-left:13pt}li{margin:0.3pt 0}
+table{font-size:6.9pt;line-height:1.23;margin:1pt 0}
+th,td{padding:1pt 2.7pt}caption{font-size:7.2pt;padding:1.8pt 0 0.4pt}
+code{font-size:6.8pt}
+.card{padding:3pt 6pt;margin:3pt 0;border-radius:4pt}
+.note{padding:2pt 5pt;margin:3pt 0}
+.kpi{margin:2.5pt 0;gap:3pt}.kpi div{padding:2.5pt 4pt;min-width:0;flex:1 1 0;border-radius:3pt}.kpi b{font-size:8pt}.kpi span{font-size:6.6pt;line-height:1.22}
+.lead,.small,.note{font-size:7.2pt}.small{line-height:1.28}
+.curve{margin:3pt 0;padding:2pt 4pt 1pt;border-radius:4pt}
+.curve figcaption{font-size:6.6pt;margin-top:1pt}
+footer{font-size:6.5pt;margin-top:3pt;padding-top:2pt}
+.crumbs{font-size:7pt;margin-bottom:2pt}
+.pill{font-size:6.4pt;padding:0 3.5pt}
+.screen-only{display:none}
+tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="crumbs"><a href="../../../../index.html">开源项目</a> / <a href="../../../../llm/index.html">LLM部署</a> / <a href="../../../../llm/deepseek/index.html">deepseek</a> / <a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash</a> / 950PR</nav>
+
+<h1>950PR</h1>
+<p class="small subnav"><a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash 总览</a> · <b>950PR</b> · <a href="../../../../llm/deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a> · <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
+<p class="lead"><b>昇腾 950PR ×8 v2.5</b>（主上游 · 非 SLA）：单机 8 卡（4P+4P）、一个 EP8 实例、UB_MEM 两级 EP v2.5；<span class="pill ok">已验收 · 主上游</span> 2026-12-13 18:22（+08） 服务验收完成。7 卡 PCIe/HCCL 回退开发机是前代历史实验，见附录 A。</p>
+<h2 id="perf">1. 整节点五点性能</h2>
+<div id="ascend-perf">
+<table><caption>表 1：昇腾 950PR 整节点五点推理性能（8×950PR / 一个 EP8 实例，v2.5 UB_MEM；字段中位，N=1…32）</caption>
+<thead><tr><th>并发 N</th><th>TTFT（ms，长提示词）</th><th>Decode 每步（ms）</th><th>整节点 Decode（tok/s）</th><th>单路用户（tok/s）</th><th>Decode 每步耗时降幅 vs 同窗 PCIe（单 run）</th><th>整节点边际 Prefill（tok/s）</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>268.35</td><td>19.58</td><td>51.06</td><td>51.06</td><td>+41.62%</td><td>1323.9</td></tr>
+<tr><td>4</td><td>309.68</td><td>30.51</td><td>131.12</td><td>32.78</td><td>+35.30%</td><td>10825.9</td></tr>
+<tr><td>8</td><td>501.58</td><td>40.57</td><td>197.18</td><td>24.65</td><td>+29.93%</td><td>3369.2</td></tr>
+<tr><td>16</td><td>912.61</td><td>55.35</td><td>289.09</td><td>18.07</td><td>+19.76%</td><td>2392.3</td></tr>
+<tr><td>32</td><td>1820.87</td><td>80.93</td><td>395.40</td><td>12.36</td><td>+6.09%</td><td>1972.8</td></tr>
+</tbody></table>
+<p class="small"><b>表 1 注</b>：整节点口径：8×950PR（一个 EP8 实例）并发 N 路，不按单卡折算、不 ×8；NPU 利用率未采集。重复与统计：base 与 v2.5 各 2 个独立 run × 3 repeats × 16 decode 步；PCIe 仅 1 个独立 run（3 repeats），单次参考、不可称两轮；字段中位（Decode 每步为 run 内池化中位再跨两 run 取中位，其余字段中位；单路≈1000÷每步 ms），非严格时间中位。相对基线：v2.5/基线−1，整节点 Decode +0.2830%～+1.1289%，与约 ±1% 进程漂移带重叠，不称确定提升；第 6 列为每步耗时降幅（非吞吐提升）；TTFT 降幅 1.61%～3.27%；固定顺序 base→v2.5→base→v2.5，非 ABBA。Prefill：N=4 边际 Prefill −6.256%（严格时间口径 −6.194%），不矛盾；N=32 长提示词跨 3 步（其余 N 为 2 步）；配置 batch 2048、len 32768、长/短提示词 96/1 token、输出 16、专家重排关闭；表内 1 位小数、百分比按未舍入字段中位。不可混读：N=1 51.06 tok/s（19.58 ms/步）与生产 profile 独立口径（r1≈52.09、r2≈53.17 tok/s）不同口径；PCIe 同窗基线不是附录 A 的 7 卡开发机；历史不可混比。TTFT 为长提示词 96 token 引擎侧预填充墙钟中位、不含网络、非 SLA；PCIe 单次对照下 N=1 长 TTFT 268.35 ms 比 247.25 ms 慢 8.5%。</p>
+</div>
+<figure class="curve screen-only" id="decode-curve">
+<svg viewBox="0 0 720 150" role="img" aria-label="整节点 Decode 吞吐随并发 N（对数坐标）变化的曲线">
+<title>昇腾 950PR ×8 v2.5：整节点 Decode 吞吐 vs 并发 N（对数坐标）</title>
+<desc>横轴为对数坐标的并发 N，纵轴整节点 Decode tok/s；五点数据来自表 1。</desc>
+<line x1="54" y1="120.0" x2="700" y2="120.0" stroke="#dfe3e9" stroke-width="1"/>
+<text x="46" y="124.0" text-anchor="end" font-size="11" fill="#5b6472">0</text>
+<line x1="54" y1="95.6" x2="700" y2="95.6" stroke="#dfe3e9" stroke-width="1"/>
+<text x="46" y="99.6" text-anchor="end" font-size="11" fill="#5b6472">100</text>
+<line x1="54" y1="71.1" x2="700" y2="71.1" stroke="#dfe3e9" stroke-width="1"/>
+<text x="46" y="75.1" text-anchor="end" font-size="11" fill="#5b6472">200</text>
+<line x1="54" y1="46.7" x2="700" y2="46.7" stroke="#dfe3e9" stroke-width="1"/>
+<text x="46" y="50.7" text-anchor="end" font-size="11" fill="#5b6472">300</text>
+<line x1="54" y1="22.2" x2="700" y2="22.2" stroke="#dfe3e9" stroke-width="1"/>
+<text x="46" y="26.2" text-anchor="end" font-size="11" fill="#5b6472">400</text>
+<line x1="54.0" y1="10" x2="54.0" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="54.0" y="136" text-anchor="middle" font-size="11" fill="#5b6472">1</text>
+<line x1="183.2" y1="10" x2="183.2" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="183.2" y="136" text-anchor="middle" font-size="11" fill="#5b6472">2</text>
+<line x1="312.4" y1="10" x2="312.4" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="312.4" y="136" text-anchor="middle" font-size="11" fill="#5b6472">4</text>
+<line x1="441.6" y1="10" x2="441.6" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="441.6" y="136" text-anchor="middle" font-size="11" fill="#5b6472">8</text>
+<line x1="570.8" y1="10" x2="570.8" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="570.8" y="136" text-anchor="middle" font-size="11" fill="#5b6472">16</text>
+<line x1="700.0" y1="10" x2="700.0" y2="120" stroke="#eef1f5" stroke-width="1"/>
+<text x="700.0" y="136" text-anchor="middle" font-size="11" fill="#5b6472">32</text>
+<text x="377.0" y="146" text-anchor="middle" font-size="11.5" fill="#5b6472">并发 N（对数坐标；整节点 EP8 实例的 N 路请求）</text>
+<text x="14" y="65.0" transform="rotate(-90 14 65.0)" text-anchor="middle" font-size="11.5" fill="#5b6472">整节点 Decode（tok/s）</text>
+<polyline fill="none" stroke="#1d4ed8" stroke-width="2.2" points="54.0,107.5 312.4,87.9 441.6,71.8 570.8,49.3 700.0,23.3"/>
+<circle cx="54.0" cy="107.5" r="3.4" fill="#1d4ed8"/>
+<text x="54.0" y="98.5" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2430">51.06</text>
+<circle cx="312.4" cy="87.9" r="3.4" fill="#1d4ed8"/>
+<text x="312.4" y="78.9" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2430">131.12</text>
+<circle cx="441.6" cy="71.8" r="3.4" fill="#1d4ed8"/>
+<text x="441.6" y="62.8" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2430">197.18</text>
+<circle cx="570.8" cy="49.3" r="3.4" fill="#1d4ed8"/>
+<text x="570.8" y="40.3" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2430">289.09</text>
+<circle cx="700.0" cy="23.3" r="3.4" fill="#1d4ed8"/>
+<text x="694.0" y="14.3" text-anchor="end" font-size="11.5" font-weight="700" fill="#1f2430">395.40</text>
+</svg>
+<figcaption><b>图 1：昇腾 950PR ×8 v2.5 整节点 Decode（tok/s）vs 并发 N（横轴对数坐标）</b>（8×950PR 一个 EP8 实例；N=1/4/8/16/32；字段中位、同窗五点；快照 2026-12-13 18:22（+08）；整节点口径，不按单卡折算；数据同表 1）</figcaption>
+</figure>
+<h2 id="shape">2. 形态、正确性与售卖</h2>
+<p><b>形态</b>：单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.5：板内 UB 内存直写、跨板 8 卡通信；decode 图捕获与 2…64 token 短批融合（其余走既有路径）、prefill 动态融合/多流重叠。v2.5 形态。<b>正确性</b>：研发筛选窗口分项（跨窗口，非单次全门）：动态路径、静态图重放、fp8、T=1 融合、混-T 与短形状对拍记录通过；8 卡冒烟与单路剖面通过。服务验收 2026-12-13 18:22 完成。<span class="small">不作模型级等价声明：教师强制对数概率跨形态 mean|Δ|≈1.52、top1 68%，同形态两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 抖动影响无效。</span></p>
+<p class="small"><b>售卖形态</b>：对外售卖 4 路在途、单路串行；服务以预编译覆盖允许的提示词形状，新长度首请求不付十秒级编译等待（沿用既有部署记录，本轮未单独复测冷启形状）；公网时延与限电见 OpenRouter 子页；非 SLA；引擎侧见本页表 1。 入口与限电见 <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter 子页</a>。</p>
+<p class="small"><b>公网时延量级（950PR 线）</b>：公网流式实测：首 token 中位 599.81 / 645.93 / 730.20 ms；completion 24 / 24 / 36 token；decode 26.99–94.98 tok/s；非 SLA；引擎侧见 950PR 子页表 1。</p>
+<h2 id="challenges">3. 工程难点与相对开源 DeepSeek 的改进</h2>
+<p class="small">模型权重与结构沿用开源 DeepSeek；本页主表为 1017 口径，近期 1214 优化单列于下方。改进集中在推理系统层：不重训练、不蒸馏、不替换模型结构；也不作模型级等价声明。</p>
+<table><caption>表 2：昇腾 950PR 上遇到的硬件/软件栈瓶颈</caption>
+<thead><tr><th>环节</th><th>具体瓶颈（公开版硬件/软件栈）</th><th>对推理的影响</th></tr></thead>
+<tbody>
+<tr><td>板间 UB 互联</td><td>单机 8 卡为 2×4 卡板（4P+4P）；公开版 HDK/固件只提供板内 4 卡 UB 链路，跨板仅 SYS/PCIe，无 CLOS 第 1 层与 UB_RTP 通道</td><td>公开 DeepSeek 昇腾通信栈的两级 EP 依赖跨板 UB 互联；本机无法直接建起原生 8 卡 EP；退回 4 卡放不下整模型权重，PCIe 回退则 decode 受限</td></tr>
+<tr><td>通信端点与数据面</td><td>公开版固件下 HCOMM 的 UB_MEM 端点不提供监听端口，UBC_CTP 直建 jetty 通道返回不支持/停在 CONNECTING；公开通信库数据面构建在 jetty 上</td><td>需绕开 jetty 自研数据面，改走 HCCL UB_MEM 通道与跨板 HCCL P2P；内核与协议实现成本高</td></tr>
+<tr><td>UB 静态容量</td><td>每 AIV 物理 256 KiB、默认预留 8 KiB、用户可用 248 KiB，静态+动态混用上限约 216 KiB；行接收/元数据/打包工作区静态占用约 146 KiB（含 45,056 B 打包区）</td><td>无法按每目的地最坏 2n=384 行分配；容量上调会挤压静态 UB 并增加每步元数据/搬运开销，需做容量分档与余量折中</td></tr>
+<tr><td>路由相关性与固定桶容量</td><td>专家分桶容量按均匀独立路由尾界计算，真实提示词路由高度相关；N=16/N=32 真实模型窗口观测到桶计数超过按尾界取的 C（各 +1 行）</td><td>会出现分桶溢出/容量门失败；需按实测上调余量（default40 / margin124 档）并保留每步容量门，不能按独立同分布假设保守估计</td></tr>
+<tr><td>跨板带宽与步耗</td><td>板间只有 SYS/PCIe；decode 每步包含跨板交换、元数据/分桶/收集多次同步；N=32 时跨板通信与调度/元数据开销显著</td><td>单步耗时长、N=32 整节点吞吐受限；核内 SIMT/并行化与小内核融合收益直接决定 N=32 表现</td></tr>
+</tbody></table>
+<table><caption>表 3：相对开源 DeepSeek 推理软件栈的改进（系统层，不改模型）</caption>
+<thead><tr><th>方向</th><th>本项目的改进</th><th>效果/边界</th></tr></thead>
+<tbody>
+<tr><td>自研 UB_MEM 两级 EP</td><td>板内 4 卡：HCCL UB_MEM 通道 + aclrtMalloc 大页对称缓冲 + 自写 AIV 散射/收集内核直写远端 UB；跨板：HCCL P2P 孪生 rank 交换；绕开不可用的 jetty/CLOS</td><td>公开版 HDK 上 8 卡组成一个 EP8 实例、整模型可驻留；替代 4 卡放不下/PCIe 回退路径；仍非高可用、非 SLA</td></tr>
+<tr><td>推理引擎与图优化</td><td>DeepInfer 引擎接入自研 UB_MEM EP 后端；decode NPU 图捕获；2–64 token 短批融合；prefill 动态融合与多流重叠；预编译覆盖允许的提示词形状</td><td>减少 kernel 启动/调度与首请求编译等待（冷启形状沿用既有部署记录，本轮未逐一复测）；非 SLA</td></tr>
+<tr><td>通信/元数据内核优化</td><td>自研五个 DeepJIT 内核（dispatch_prep / dispatch_meta / recv_meta / combine_prep / combine_final）+ T=1 融合/T&gt;1 fast path；C1 有效行重写与静态缓存；C2 将 dispatch_meta 从串行标量改为单 block SIMT；C2b 并行化 dispatch_prep</td><td>元数据/分发准备并行化，降低每步同步与调度开销；实测与门禁见下</td></tr>
+<tr><td>容量安全与正确性</td><td>容量分档：T≤4 cap6、T≤8 default、T≤16 default40、17≤T≤32 margin124（kMaxRecv 896、out_pack 45,056 B、静态预算 160 KiB）；保留每步容量门与 M2/M4 正确性门</td><td>真实模型 parity diverse N=4/8/16/32 capacity=0；T=32 正确性门 PASS；相对门为后验统计相对门（非 strict、非模型级等价）；容量仍为统计余量，不宣称最坏上界</td></tr>
+</tbody></table>
+<p class="small"><b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：容量安全 C1 基线 → 最终 cap768c 单窗 ABBA 由 77.4484 降至 70.2320 ms/步（−9.318% 步耗），整节点约 413.2→455.6 tok/s（+10.275%）；driftA 0.213%/driftB 0.259%（≤0.5% 预注册带内），四臂容量门 8/8 PASS、形状完整。分项路径：C1→C2（dispatch_meta SIMT）+7.36% tok/s；C2→C2b（dispatch_prep 并行）在 cap768c 下 +3.61% tok/s（drift 0.247%/0.174%）。新 trace 主 stream：dispatch_meta 5.42→0.40 ms/步、dispatch_prep 3.13→0.60 ms/步、recv_meta 6.44→1.90 ms/步。仅 N=32、nextn=0、8×950PR 单 EP8、非 SLA；原始 C=180 基线容量失败证据保留，容量安全基线指同一容量安全布局下的 C1 内核；主表为 1017 五点口径，二者不可混比。</p>
+<h2 id="history">附录 A：7 卡 950PR 开发机历史实验（历史/实验，非生产，不与性能表混比）</h2>
+<p class="small"><span class="pill history">历史 · 实验（非生产）</span> 7×950PR PCIe 开发机（无 UB）｜EP7/HCCL 回退、Graph-safe 7/7｜冻结 2026-11-08｜历史/实验，非生产，不与性能表混比。</p>
+<table><caption>附表 A1：7 卡 950PR 开发机历史实测摘要（历史/实验，非生产，不与性能表混比；EP7/HCCL 回退、无 UB；冻结于 2026-11-08）</caption>
+<thead><tr><th>项</th><th>数值/说明</th><th>口径/时间与限制</th></tr></thead>
+<tbody>
+<tr><td>机器/拓扑</td><td>7×950PR PCIe 开发机（无 UB）；EP7 + HCCL 回退；Graph-safe 7/7</td><td>开发机、非生产、非 SLA；冻结 2026-11-08</td></tr>
+<tr><td>代表性能（v13.5 五点）</td><td>N=16（7×16 = 112 路并发）：Prefill 1674.5 tok/s/卡；Decode 174.8 tok/s/卡；单路 10.93 tok/s；TTFT_est 999 ms；TTFT_batch 2526.1 ms</td><td>graph-safe 稳态；原文单位 GPU/rank 混用，统一为 tok/s/卡；TTFT_est 非引擎 p50；历史/实验，非生产，不与性能表混比</td></tr>
+<tr><td>历史峰值（v6，仅历史对照）</td><td>prefill 11696 / decode 8589 tok/s（7 rank 聚合，N=1536，batch=2048）</td><td>v6 旧配置，仅历史对照，不可与 v13.5 或性能表混比</td></tr>
+<tr><td>版本状态</td><td>主表口径 v13.5；v13.6–v13.8 为 gated 门控版本，默认关闭（OFF），生产安装态未变</td><td>门控版本不替换本表、不使用其数据；历史/实验，非生产，不与性能表混比</td></tr>
+</tbody></table>
+<p class="small">历史/实验，非生产，不与性能表混比。7 卡开发机为 950PR 前代验证：原生集合通信要求偶数 rank + UB，7 卡 PCIe 不满足，故用 HCCL 回退层跑通 EP7；数据不参与主线比较。</p>
+
+<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-13T18:22:42+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+</div>
+</body>
+</html>

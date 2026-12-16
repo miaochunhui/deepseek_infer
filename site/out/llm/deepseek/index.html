@@ -33,24 +33,32 @@ code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;ove
 .pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.history{background:#eef1f6;color:#475467;border-color:#d0d5dd}
+.curve{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 10px 6px;background:var(--card)}
+.curve svg{display:block;width:100%;height:auto}
+.curve figcaption{font-size:11.5px;color:var(--ink2);margin-top:4px}
 footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
 .small{font-size:11.5px;color:var(--ink2)}
+.subnav{margin:6px 0 10px;font-size:12px}.subnav a{margin-right:10px}
 @page{size:A4;margin:9mm}
 @media print{
-body{background:#fff;font-size:8.6pt;line-height:1.4}
+body{background:#fff;font-size:8pt;line-height:1.3}
 .wrap{max-width:none;padding:0}
-h1{font-size:15pt}h2{font-size:10.4pt;margin:5pt 0 2pt;padding-top:3pt}h3{font-size:9pt;margin:4pt 0 1.5pt}
-p{margin:2pt 0}ul,ol{margin:2pt 0;padding-left:14pt}li{margin:0.5pt 0}
-table{font-size:7.5pt;line-height:1.32;margin:1.5pt 0}
-th,td{padding:1.6pt 3.4pt}caption{font-size:7.8pt;padding:2.5pt 0 0.5pt}
-code{font-size:7.3pt}
-.card{padding:4pt 7pt;margin:4pt 0;border-radius:5pt}
-.note{padding:3pt 6pt;margin:4pt 0}
-.kpi{margin:3pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
-.lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
-footer{font-size:7pt;margin-top:4pt;padding-top:2.5pt}
-.crumbs{font-size:7.4pt;margin-bottom:3pt}
-.pill{font-size:6.9pt;padding:0 4pt}
+h1{font-size:14pt}h2{font-size:9.8pt;margin:4pt 0 1.5pt;padding-top:2pt}h3{font-size:8.4pt;margin:3pt 0 1pt}
+p{margin:1.5pt 0}ul,ol{margin:1.5pt 0;padding-left:13pt}li{margin:0.3pt 0}
+table{font-size:6.9pt;line-height:1.23;margin:1pt 0}
+th,td{padding:1pt 2.7pt}caption{font-size:7.2pt;padding:1.8pt 0 0.4pt}
+code{font-size:6.8pt}
+.card{padding:3pt 6pt;margin:3pt 0;border-radius:4pt}
+.note{padding:2pt 5pt;margin:3pt 0}
+.kpi{margin:2.5pt 0;gap:3pt}.kpi div{padding:2.5pt 4pt;min-width:0;flex:1 1 0;border-radius:3pt}.kpi b{font-size:8pt}.kpi span{font-size:6.6pt;line-height:1.22}
+.lead,.small,.note{font-size:7.2pt}.small{line-height:1.28}
+.curve{margin:3pt 0;padding:2pt 4pt 1pt;border-radius:4pt}
+.curve figcaption{font-size:6.6pt;margin-top:1pt}
+footer{font-size:6.5pt;margin-top:3pt;padding-top:2pt}
+.crumbs{font-size:7pt;margin-bottom:2pt}
+.pill{font-size:6.4pt;padding:0 3.5pt}
+.screen-only{display:none}
 tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 }
 </style>
@@ -64,16 +72,16 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <table><caption>表 1：DeepSeek 推理部署线一览</caption>
 <thead><tr><th>部署线</th><th>形态</th><th>状态</th><th>详见</th></tr></thead>
 <tbody>
-<tr><td><b>① K8s RTX PRO 4500</b></td><td>4×6 卡（TP24/EP24），SGLang，单组</td><td><span class="pill ok">已验收（单组非 HA）· 当前公网 503</span><br><span class="small">12-08 验收；12-10 探针 503（未在服务）；不发布性能</span></td><td>flash §1</td></tr>
-<tr><td><b>② 昇腾 950PR × 8</b></td><td>单机 8 卡（4P+4P）；UB_MEM 两级 EP v2.5，decode 图捕获</td><td><span class="pill ok">已验收 · 主上游</span><br><span class="small">2026-12-13 服务验收完成；单路 19.58 ms/步 ≈ 51.06 tok/s（五点口径）</span></td><td>flash 表 2 及注</td></tr>
-<tr><td><b>③ B300（NVLink）</b></td><td>规划基线：8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）</td><td><span class="pill build">规划中 · 未实施</span><br><span class="small">仅公开规格/规划值，无实测数字</span></td><td>flash 表 3</td></tr>
-<tr><td><b>④ OpenRouter 卖 token</b></td><td>950PR 线 <code>/ascend-950pr/v1</code>；K8s 线 <code>/v1</code>（保留，12-10 503）</td><td><span class="pill ok">已公网验证</span><br><span class="small">14 项检查全过、0 失败；公网时延与限电见表 4；KYB/slug/定价由 owner 办理</span></td><td>flash 表 4</td></tr>
+<tr><td><b>① K8s RTX PRO 4500</b></td><td>4×6 卡（TP24/EP24），SGLang，单组</td><td><span class="pill ok">已验收（单组非 HA）· 当前公网 503</span><br><span class="small">12-08 验收；12-10 探针 503（未在服务）；不发布性能</span></td><td><a href="deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500 子页</a></td></tr>
+<tr><td><b>② 昇腾 950PR × 8</b></td><td>单机 8 卡（4P+4P）；UB_MEM 两级 EP v2.5，decode 图捕获</td><td><span class="pill ok">已验收 · 主上游</span><br><span class="small">2026-12-13 服务验收完成；单路 19.58 ms/步 ≈ 51.06 tok/s（五点口径）</span></td><td><a href="deepseek-flash/950pr/index.html">950PR 子页</a></td></tr>
+<tr><td><b>③ B300（NVLink）</b></td><td>规划基线：8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）</td><td><span class="pill build">规划中 · 未实施</span><br><span class="small">仅公开规格/规划值，无实测数字</span></td><td><a href="deepseek-flash/index.html#b300">flash §3</a></td></tr>
+<tr><td><b>④ OpenRouter 卖 token</b></td><td>950PR 线 <code>/ascend-950pr/v1</code>；K8s 线 <code>/v1</code>（保留，12-10 503）</td><td><span class="pill ok">已公网验证</span><br><span class="small">14 项检查全过、0 失败；公网时延与限电见 OpenRouter 子页；KYB/slug/定价由 owner 办理</span></td><td><a href="deepseek-flash/openrouter/index.html">OpenRouter 子页</a></td></tr>
 </tbody></table>
 <div class="card">
 <h3>子页 · <a href="deepseek-flash/index.html">deepseek flash</a>：部署整体方案</h3>
-<p>① K8s ② 昇腾：表 2 及注 ③ B300 规划与门序 ④ OpenRouter 入口与限电参数；<a href="deepseek-flash/index.html">进入 deepseek flash →</a></p>
+<p>部署线总览与 B300 规划在 flash 总览；三个独立子页：<a href="deepseek-flash/950pr/index.html">950PR</a>（整节点五点性能、形态与验收、7 卡历史附录）、<a href="deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a>（K8s 线形态/验收/现态、API 与限电）、<a href="deepseek-flash/openrouter/index.html">OpenRouter</a>（售卖入口与限电）。<a href="deepseek-flash/index.html">进入 deepseek flash →</a></p>
 </div>
-<p class="small">口径：三条硬件线均非高可用（① 单组四节点任一点故障即停；② 单机；③ 规划单机 8 卡）；昇腾口径见表 2 及注；功能验证非性能测试；三页连续打印 ≤2 页 A4。</p>
+<p class="small">口径：三条硬件线均非高可用（① 单组四节点任一点故障即停；② 单机；③ 规划单机 8 卡）；昇腾口径见 950PR 子页表 1 及注；功能验证非性能测试；主三页连续打印 ≤2 页 A4，子页单独打印 ≤2 页 A4。</p>
 
 <footer>ai4everyone 公开页 · deepseek 栏目 · 快照 2026-12-13T18:22:42+08:00 · site/gen_pages.py 生成</footer>
 </div>
