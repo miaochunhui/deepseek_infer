@@ -1,0 +1,73 @@
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
+@@ -100,9 +100,8 @@
+ //   hand[r] : [slot0=r (route index used as twin return slot), lex=is_rem ? expert_in_board : -1,
+ //              w=is_rem ? w : 0, origin=1]
+ //   rem_valid[r] = is_rem, rem_tok[r] = token.
+-// Unlike T=1, hand rows are not compacted (padding rows carry lex=-1 and are filtered by the receiver);
+-// this lets every block compute its rows independently without a cross-block dependency.
+-// Block 0 writes all slot tails and rem arrays; all blocks copy row payloads (chunked MTE2->MTE3).
++// C2b: distribute slot-tail/rem writes across all 56 blocks (each block owns its r stride) instead of
++// block 0 serially writing all n routes; payload copy order/geometry unchanged.
+ extern "C" __global__ __vector__ void ub_tn_dispatch_prep_kernel(
+         __gm__ uint8_t* x, __gm__ int64_t* topk_idx, __gm__ uint32_t* topk_w,
+         __gm__ uint8_t* hand, __gm__ uint8_t* own,
+@@ -114,38 +113,31 @@
+     const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
+     const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
+ 
+-    if (block_idx == 0) {
+-        for (int64_t r = 0; r < n; ++ r) {
+-            const int64_t v = AscendC::ReadGmBypassDCache(topk_idx + r);
+-            const uint32_t wv = AscendC::ReadGmBypassDCache(topk_w + r);
+-            const bool valid = (v >= 0) && (v < E);
+-            const int64_t safe = valid ? v : 0;
+-            const int64_t dest_rank = safe / E_r;
+-            const int64_t dest_board = dest_rank / S;
+-            const bool is_own = valid && (dest_board == board);
+-            const bool is_rem = valid && (dest_board != board);
+-            const int32_t tok = static_cast<int32_t>(r / K);
+-            __gm__ uint8_t* hrow = slot_ptr(hand + r * M * 2, H);
+-            wr32(hrow + 0, static_cast<int32_t>(r));
+-            wr32(hrow + 4, is_rem ? static_cast<int32_t>(safe % E_half) : -1);
+-            wr_u32(hrow + 8, is_rem ? wv : 0U);
+-            wr32(hrow + 12, 1);
+-            __gm__ uint8_t* orow = slot_ptr(own + r * M * 2, H);
+-            wr32(orow + 0, tok);
+-            wr32(orow + 4, is_own ? static_cast<int32_t>(safe % E_half) : -1);
+-            wr_u32(orow + 8, is_own ? wv : 0U);
+-            wr32(orow + 12, 0);
+-            wr8(rem_valid + r, is_rem ? 1U : 0U);
+-            wr64(rem_tok + r * 8, static_cast<int64_t>(tok));
+-        }
+-        AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
+-    }
+-
+     __ubuf__ __align__(32) uint8_t ub[kCopyChunk];
+     const int64_t payload_bytes = H * 2;
+     const int64_t row_bytes = M * 2;
+     for (int64_t r = block_idx; r < n; r += num_blocks) {
+         const int64_t tok = r / K;
++        const int64_t v = AscendC::ReadGmBypassDCache(topk_idx + r);
++        const uint32_t wv = AscendC::ReadGmBypassDCache(topk_w + r);
++        const bool valid = (v >= 0) && (v < E);
++        const int64_t safe = valid ? v : 0;
++        const int64_t dest_rank = safe / E_r;
++        const int64_t dest_board = dest_rank / S;
++        const bool is_own = valid && (dest_board == board);
++        const bool is_rem = valid && (dest_board != board);
++        __gm__ uint8_t* hrow = slot_ptr(hand + r * M * 2, H);
++        wr32(hrow + 0, static_cast<int32_t>(r));
++        wr32(hrow + 4, is_rem ? static_cast<int32_t>(safe % E_half) : -1);
++        wr_u32(hrow + 8, is_rem ? wv : 0U);
++        wr32(hrow + 12, 1);
++        __gm__ uint8_t* orow = slot_ptr(own + r * M * 2, H);
++        wr32(orow + 0, tok);
++        wr32(orow + 4, is_own ? static_cast<int32_t>(safe % E_half) : -1);
++        wr_u32(orow + 8, is_own ? wv : 0U);
++        wr32(orow + 12, 0);
++        wr8(rem_valid + r, is_rem ? 1U : 0U);
++        wr64(rem_tok + r * 8, static_cast<int64_t>(tok));
+         for (int64_t off = 0; off < payload_bytes; off += kCopyChunk) {
+             int64_t len = payload_bytes - off;
+             if (len > kCopyChunk) len = kCopyChunk;
