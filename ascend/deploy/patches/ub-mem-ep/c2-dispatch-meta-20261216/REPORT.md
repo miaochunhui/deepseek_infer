@@ -41,3 +41,22 @@
 - 远端候选 fork：`/home/mch/dev/bench-noub/DeepEP-Ascend-ub950-capfix-c2`（py `c8e3573b…`，hpp `de9f2238…`，与 final 仅 DISP_META 块不同）；
 - 远端证据：`/home/mch/dev/bench-noub/perf-curve-20261215/c2_screen/20261216-101956/`（同窗 A/B）；首轮失败：`.../20261216-101154/`。
 - 备注：本窗口 gate5 harness 是 N=32 单点（`--seqs 32 --max-seqs 32 --out_tokens 16 --repeats 3`）；正式五点/ABBA 需按既定 pre-registration 另开窗口。
+
+## 5. 正式同窗 ABBA（N=32，窗口 20261216-104557）
+
+判定行：`C2_ABBA verdict=PASS_N32_ABBA; A_mean=77.22085ms/414.396tok_s; B_mean=71.92580ms/444.903tok_s; delta=-5.29505ms(-6.857%step); tok=+7.362%; drift_A=0.5355ms, drift_B=0.2738ms; CAP_GATE_FINAL=PASS(8/8 all arms); RESTORE=ok(active/ready/mainpid=3663364,nrestarts=0,npu_ok=8); REMAINING=DEVICE_BYTE_PARITY,REAL_MODEL_PARITY,M2M4,NLE16_REGRESSION,SERVICE_ACCEPTANCE,PAGE`
+
+表 2：C2 N=32 同窗 ABBA（口径：8×950PR 单 EP8、1214、tiered/C=180/m=720、nextn=0、gate5 harness、graph direct wall、out_tokens=16、repeats=3；顺序 A1→B1→B2→A2；每臂独立 8-rank 进程；A=C1 final 头 c88fdaba，B=C1+C2 头 de9f2238）
+
+| 臂 | decode_step_ms | 整节点 tok/s | 对臂 drift | 说明 |
+|---|---:|---:|---:|---|
+| A1（final C1） | 76.9531 | 415.84 | — | load 1.06/2.33/9.88 |
+| B1（C1+C2） | 71.7889 | 445.75 | — | load 6.84/6.35/10.10 |
+| B2（C1+C2） | 72.0627 | 444.06 | B drift 0.2738 ms | load 7.23/8.48/10.28 |
+| A2（final C1） | 77.4886 | 412.96 | A drift 0.5355 ms | load 8.29/9.89/10.61 |
+| A mean / B mean | **77.22085 / 71.92580** | **414.396 / 444.903** | — | — |
+| B−A | **−5.29505 ms（−6.857%）** | **+30.507 tok/s（+7.362%）** | — | 收益≈10× drift |
+
+- 两臂 8/8 rank `CAP_GATE_FINAL PASS failures=[]`；服务恢复 `RESTORE_DONE ok=1 active=active mainpid=3663364 nrestarts=0 npu_ok=8`（11:00:41）；窗口日志 `abba_window.log`，各臂 JSON `abba_*_perf_n32.json`。
+- 说明：本 ABBA 仅 N=32 单点（未含 N=1/4/8/16 回归）；未在本次窗口重跑 smoke（头 sha 与窗口 20261216-101956 完全相同，复用该窗 smoke 8/8 PASS 证据：`smoke_A_final.log` / `smoke_B_c2.log`）。
+- 未闭合门（不能作为发布/验收数字）：设备逐字节 parity（rows_order/cum/counts_dst/cap_over/bad_meta 对旧核）、真实模型 token/logprob parity、M2/M4 T=32、N≤16 回归、服务验收与页面更新。
