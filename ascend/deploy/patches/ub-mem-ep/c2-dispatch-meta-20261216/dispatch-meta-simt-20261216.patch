@@ -1,0 +1,220 @@
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
+@@ -169,6 +169,122 @@
+ // Board-local dispatch metadata from own[n, M] and recv_hand[n, M] (T > 1):
+ // rows_order[2n] (stable bucket sort by board destination rank; -1 beyond valid), cum[S], counts_dst[S],
+ // cap_over = max(cap_over, max_d(counts_dst[d] - C)), bad_meta += #{rows with lex > 0 out of [0, E_half)}.
++// C2: single-block SIMT implementation. Tail slots (32B) of own/recv_hand rows are loaded by MTE2 into
++// UB; 160 threads classify rows, count destinations, and perform a chunk-stable scatter to rows_order
++// matching the scalar reference order (destination ascending, row index ascending, then -1 tail).
++#include <simt_api/asc_simt.h>
++#include <simt_api/device_atomic_functions.h>
++#include <simt_api/device_sync_functions.h>
++
++namespace deep_ep_tn {
++
++constexpr int64_t kDispMetaChunk = 32;
++constexpr int64_t kDispMetaMaxChunks = (kMax2N + kDispMetaChunk - 1) / kDispMetaChunk;
++constexpr int kDispMetaThreads = 160;
++
++struct alignas(32) TnDispMetaUB {
++    int32_t slots[kMax2N * 8];
++    int32_t dst[kMax2N];
++    int32_t counts[kMaxS];
++    int32_t chunk_counts[kDispMetaMaxChunks * kMaxS];
++    int32_t chunk_base[kDispMetaMaxChunks * kMaxS];
++    int32_t cum[kMaxS];
++    int32_t bad_total[8];
++    int32_t out_total[8];
++};
++static_assert(kDispMetaMaxChunks * kMaxS <= 256);
++static_assert(sizeof(TnDispMetaUB) <= kTnRecvStaticUbBudget);
++
++__simt_vf__ __aicore__ __launch_bounds__(kDispMetaThreads) void tn_disp_meta_simt(
++        __ubuf__ TnDispMetaUB* ub, __gm__ int32_t* rows_order,
++        int32_t two_n, int32_t S, int32_t E_r) {
++    const int tid = static_cast<int>(threadIdx.x);
++    const int threads = kDispMetaThreads;
++    for (int d = tid; d < S; d += threads)
++        ub->counts[d] = 0;
++    if (tid == 0)
++        ub->bad_total[0] = 0;
++    const int nb = (two_n + static_cast<int>(kDispMetaChunk) - 1) / static_cast<int>(kDispMetaChunk);
++    for (int i = tid; i < nb * S; i += threads)
++        ub->chunk_counts[i] = 0;
++    asc_syncthreads();
++
++    int local_bad = 0;
++    for (int r = tid; r < two_n; r += threads) {
++        const int32_t lex = ub->slots[r * 8 + 1];
++        const bool ok = lex >= 0;
++        int d = -1;
++        if (ok) {
++            const int64_t dd = static_cast<int64_t>(lex) / static_cast<int64_t>(E_r);
++            if (dd < 0 || dd >= static_cast<int64_t>(S)) {
++                ++local_bad;
++                d = -1;
++            } else {
++                d = static_cast<int>(dd);
++            }
++        }
++        ub->dst[r] = d;
++        if (d >= 0)
++            asc_atomic_add(&ub->counts[d], 1);
++    }
++    if (local_bad > 0)
++        asc_atomic_add(&ub->bad_total[0], local_bad);
++    asc_syncthreads();
++
++    if (tid < nb) {
++        const int r0 = tid * static_cast<int>(kDispMetaChunk);
++        int r1 = r0 + static_cast<int>(kDispMetaChunk);
++        if (r1 > two_n) r1 = two_n;
++        for (int r = r0; r < r1; ++r) {
++            const int d = ub->dst[r];
++            if (d >= 0)
++                asc_atomic_add(&ub->chunk_counts[tid * S + d], 1);
++        }
++    }
++    asc_syncthreads();
++
++    if (tid < S) {
++        int off = 0;
++        for (int c = 0; c < nb; ++c) {
++            ub->chunk_base[c * S + tid] = off;
++            off += ub->chunk_counts[c * S + tid];
++        }
++    }
++    if (tid == 0) {
++        int off = 0;
++        for (int d = 0; d < S; ++d) {
++            ub->cum[d] = off;
++            off += ub->counts[d];
++        }
++        ub->out_total[0] = off;
++    }
++    asc_syncthreads();
++
++    const int total = ub->out_total[0];
++    if (tid < nb) {
++        const int r0 = tid * static_cast<int>(kDispMetaChunk);
++        int r1 = r0 + static_cast<int>(kDispMetaChunk);
++        if (r1 > two_n) r1 = two_n;
++        int pos_base[kMaxS];
++        for (int d = 0; d < S; ++d)
++            pos_base[d] = ub->cum[d] + ub->chunk_base[tid * S + d];
++        for (int r = r0; r < r1; ++r) {
++            const int d = ub->dst[r];
++            if (d >= 0) {
++                const int pos = pos_base[d];
++                pos_base[d] = pos + 1;
++                asc_stcg(rows_order + pos, r);
++            }
++        }
++    }
++    for (int i = tid; i < two_n; i += threads) {
++        if (i >= total)
++            asc_stcg(rows_order + i, -1);
++    }
++    asc_threadfence();
++}
++}  // namespace deep_ep_tn
++
+ extern "C" __global__ __vector__ void ub_tn_dispatch_meta_kernel(
+         __gm__ uint8_t* own, __gm__ uint8_t* recv_hand,
+         __gm__ uint8_t* rows_order, __gm__ uint8_t* cum, __gm__ uint8_t* counts_dst,
+@@ -179,60 +295,53 @@
+     if (AscendC::GetBlockIdx() != 0)
+         return;
+ 
+-    __ubuf__ __align__(32) int32_t w_dst[kMax2N];
+-    __ubuf__ __align__(32) int32_t w_valid[kMax2N];
+-    __ubuf__ __align__(32) int32_t w_counts[kMaxS];
+-    for (int64_t d = 0; d < kMaxS; ++ d)
+-        w_counts[d] = 0;
+-
+-    int64_t bad_cnt = 0;
+-    for (int64_t r = 0; r < two_n; ++ r) {
+-        const bool is_own = r < n;
+-        const int64_t rr = is_own ? r : (r - n);
+-        __gm__ uint8_t* row = (is_own ? own : recv_hand) + rr * M * 2;
+-        const int32_t lex = rd32(slot_ptr(row, H) + 4);
+-        const bool ok = lex >= 0;
+-        int64_t d = ok ? (static_cast<int64_t>(lex) / E_r) : -1;
+-        if (ok && (d < 0 || d >= S)) {
+-            ++ bad_cnt;
+-            d = -1;
+-        }
+-        w_valid[r] = (d >= 0) ? 1 : 0;
+-        w_dst[r] = static_cast<int32_t>(d);
+-        if (d >= 0)
+-            w_counts[d] += 1;
++    __ubuf__ __align__(32) uint8_t work[sizeof(TnDispMetaUB)];
++    auto* ub = reinterpret_cast<__ubuf__ TnDispMetaUB*>(work);
++    const uint64_t row_bytes = static_cast<uint64_t>(M * 2);
++    const int64_t own_rows = (two_n < n) ? two_n : n;
++    const int64_t recv_rows = two_n - own_rows;
++    if (own_rows > 0) {
++        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->slots),
++                             own + H * 2, static_cast<uint32_t>(own_rows), 32,
++                             0, 0, true, 0, row_bytes, 32);
+     }
+-    if (bad_cnt > 0) {
+-        const int64_t old_bad = rd64(bad_meta);
+-        wr64(bad_meta, old_bad + bad_cnt);
++    if (recv_rows > 0) {
++        asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->slots + own_rows * 8),
++                             recv_hand + H * 2, static_cast<uint32_t>(recv_rows), 32,
++                             0, 0, true, 0, row_bytes, 32);
+     }
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++
++    asc_vf_call<tn_disp_meta_simt>(dim3(kDispMetaThreads, 1, 1), ub,
++                                   reinterpret_cast<__gm__ int32_t*>(rows_order),
++                                   static_cast<int32_t>(two_n), static_cast<int32_t>(S),
++                                   static_cast<int32_t>(E_r));
+ 
+-    for (int64_t d = 0; d < S; ++ d)
+-        wr64(counts_dst + d * 8, static_cast<int64_t>(w_counts[d]));
++    asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
++
++    for (int64_t d = 0; d < S; ++d)
++        wr64(counts_dst + d * 8, static_cast<int64_t>(ub->counts[d]));
+     int64_t excess = 0;
+-    for (int64_t d = 0; d < S; ++ d) {
+-        const int64_t e = static_cast<int64_t>(w_counts[d]) - C;
++    for (int64_t d = 0; d < S; ++d) {
++        const int64_t e = static_cast<int64_t>(ub->counts[d]) - C;
+         if (e > excess)
+             excess = e;
+     }
+     const int64_t old_cap = rd64(cap_over);
+     if (excess > old_cap)
+         wr64(cap_over, excess);
+-
+-    int64_t out_idx = 0;
+     int64_t off = 0;
+-    for (int64_t d = 0; d < S; ++ d) {
++    for (int64_t d = 0; d < S; ++d) {
+         wr64(cum + d * 8, off);
+-        for (int64_t r = 0; r < two_n; ++ r) {
+-            if (w_valid[r] && w_dst[r] == d) {
+-                wr32(rows_order + out_idx * 4, static_cast<int32_t>(r));
+-                ++ out_idx;
+-            }
+-        }
+-        off += static_cast<int64_t>(w_counts[d]);
++        off += static_cast<int64_t>(ub->counts[d]);
++    }
++    const int32_t bad = ub->bad_total[0];
++    if (bad > 0) {
++        const int64_t old_bad = rd64(bad_meta);
++        wr64(bad_meta, old_bad + static_cast<int64_t>(bad));
+     }
+-    for (; out_idx < two_n; ++ out_idx)
+-        wr32(rows_order + out_idx * 4, -1);
+     AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
+ }
+ #endif
