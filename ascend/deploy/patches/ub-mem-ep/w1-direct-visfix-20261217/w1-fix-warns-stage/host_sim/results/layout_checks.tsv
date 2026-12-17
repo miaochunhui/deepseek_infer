@@ -1,0 +1,44 @@
+group	name	ok	detail
+layout_prod	flags_meta_within_tail	True	meta_end=1321206272 direct_base=1321291776
+layout_prod	flags_off_unchanged_formula	True	flags_off=1321205760
+layout_prod	meta_off_after_flags	True	meta_off=1321206016
+layout_prod	direct_base_64B_aligned	True	direct_base=1321291776
+layout_prod	direct_base_after_old_rows	True	old_bytes=1321291776 direct_base=1321291776
+layout_prod	direct_rows_exact	True	direct_rows=368
+layout_prod	direct_bytes_exact	True	direct_bytes=3956736
+layout_prod	slot_stride_64B_multiple	True	slot_stride=10304
+layout_prod	payload_64B_multiple	True	payload=10240
+layout_prod	prod_direct_base_design	True	1321291776
+layout_prod	prod_total_rows_design	True	123256
+layout_prod	prod_capA_capB	True	98304,24576
+layout_tight	flags_meta_within_tail	True	meta_end=61932032 direct_base=62017536
+layout_tight	flags_off_unchanged_formula	True	flags_off=61931520
+layout_tight	meta_off_after_flags	True	meta_off=61931776
+layout_tight	direct_base_64B_aligned	True	direct_base=62017536
+layout_tight	direct_base_after_old_rows	True	old_bytes=62017536 direct_base=62017536
+layout_tight	direct_rows_exact	True	direct_rows=368
+layout_tight	direct_bytes_exact	True	direct_bytes=3956736
+layout_tight	slot_stride_64B_multiple	True	slot_stride=10304
+layout_tight	payload_64B_multiple	True	payload=10240
+layout_tight	tight_direct_base_design	True	62017536
+layout_tight	tight_total_rows_design	True	6136
+layout_tight	tight_old_rows_actual	True	actual=5768 (DESIGN table says rows 0..5759; tail 8 rows => 0..5767)
+cap_policy	T1_C	True	C=12 m_recv=48 tier=cap6
+cap_policy	T2_C	True	C=24 m_recv=96 tier=cap6
+cap_policy	T4_C	True	C=36 m_recv=144 tier=cap6
+cap_policy	T8_C	True	C=70 m_recv=280 tier=default
+cap_policy	T16_C	True	C=101 m_recv=404 tier=default40
+cap_policy	T24_C	True	C=205 m_recv=820 tier=margin124
+cap_policy	T32_C	True	C=224 m_recv=896 tier=margin124
+path_guard	T1_tier	True	T=1 C=12 m=48 path=fast_t1
+path_guard	T2_tier	True	T=2 C=24 m=96 path=fast_tn
+path_guard	T4_tier	True	T=4 C=36 m=144 path=fast_tn
+path_guard	T8_tier	True	T=8 C=70 m=280 path=fast_tn
+path_guard	T16_tier	True	T=16 C=101 m=404 path=fast_tn
+path_guard	T24_tier	True	T=24 C=205 m=820 path=fast_tn
+path_guard	T32_tier	True	T=32 C=224 m=896 path=fast_tn
+path_guard	T1_C24_fast_t1	True	T=1 C=24 m=96 path=fast_t1
+path_guard	T1_C36_not_fast_t1	True	T=1 C=36 m=144 path=generic_static
+path_guard	boundary_896_128	True	
+negative_layout_guard	direct_rows_367_rejected	True	need=3956736 have=3945984
+negative_capacity	dense_T32_C12_cap_over	True	peak=48 C=12 cap_over=36

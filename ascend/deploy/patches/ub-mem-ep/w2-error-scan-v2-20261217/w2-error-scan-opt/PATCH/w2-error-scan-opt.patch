@@ -1,0 +1,196 @@
+diff -ruN '--exclude=__pycache__' DeepEP-direct-visfix2.pinned/csrc/ub_ep_probe.hpp DeepEP-direct-visfix2/csrc/ub_ep_probe.hpp
+--- DeepEP-direct-visfix2.pinned/csrc/ub_ep_probe.hpp	2026-12-17 16:30:40.651798375 +0800
++++ DeepEP-direct-visfix2/csrc/ub_ep_probe.hpp	2026-12-17 19:38:08.385956732 +0800
+@@ -557,6 +557,10 @@
+     return compile_ub_direct_kernel("ub_direct_error_scan", "UB_IMPL_DIRECT_ERROR_SCAN",
+                                     "ub_direct_error_scan_kernel");
+ }
++inline auto compile_ub_direct_error_scan_v2() {
++    return compile_ub_direct_kernel("ub_direct_error_scan_v2", "UB_IMPL_DIRECT_ERROR_SCAN_V2",
++                                    "ub_direct_error_scan_v2_kernel");
++}
+ 
+ inline bool ub_ep_env_flag_enabled(const char* name) {
+     const char* raw = std::getenv(name);
+@@ -583,6 +587,8 @@
+     (void)compile_ub_tn_relay_reduce();
+     (void)compile_ub_tn_combine_final_direct();
+     (void)compile_ub_direct_error_scan();
++    if (ub_ep_env_flag_enabled("UB950_EP_ERROR_SCAN_V2"))
++        (void)compile_ub_direct_error_scan_v2();
+ }
+ 
+ static void ub_ep_prewarm() {
+@@ -1008,6 +1014,16 @@
+                 reinterpret_cast<void*>(bad_combine), reinterpret_cast<void*>(bad_route), m_recv);
+ }
+ 
++static void launch_ub_direct_error_scan_v2(
++        const int64_t& token_err, const int64_t& relay_err, const int64_t& T,
++        const int64_t& bad_combine, const int64_t& bad_route, const int64_t& m_recv) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_direct_error_scan_v2();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(token_err), reinterpret_cast<void*>(relay_err), T,
++                reinterpret_cast<void*>(bad_combine), reinterpret_cast<void*>(bad_route), m_recv);
++}
++
+ static void register_ub_ep_host_apis(pybind11::module_& m) {
+     m.def("ub_signal", &launch_ub_signal, pybind11::arg("peer_ptrs"), pybind11::arg("flags_base_bytes"),
+           pybind11::arg("my_rank"), pybind11::arg("num_ranks"), pybind11::arg("epoch"));
+@@ -1164,6 +1180,9 @@
+     m.def("ub_direct_error_scan", &launch_ub_direct_error_scan,
+           pybind11::arg("token_err"), pybind11::arg("relay_err"), pybind11::arg("T"),
+           pybind11::arg("bad_combine"), pybind11::arg("bad_route"), pybind11::arg("m_recv"));
++    m.def("ub_direct_error_scan_v2", &launch_ub_direct_error_scan_v2,
++          pybind11::arg("token_err"), pybind11::arg("relay_err"), pybind11::arg("T"),
++          pybind11::arg("bad_combine"), pybind11::arg("bad_route"), pybind11::arg("m_recv"));
+     m.def("ub_ep_prewarm_direct", &ub_ep_prewarm_direct);
+     m.def("ub_ep_prewarm", &ub_ep_prewarm);
+     m.def("ub_ep_prewarm_tn", &ub_ep_prewarm_tn);
+diff -ruN '--exclude=__pycache__' DeepEP-direct-visfix2.pinned/deep_ep/buffers/ub_ep.py DeepEP-direct-visfix2/deep_ep/buffers/ub_ep.py
+--- DeepEP-direct-visfix2.pinned/deep_ep/buffers/ub_ep.py	2026-12-17 16:30:40.242795761 +0800
++++ DeepEP-direct-visfix2/deep_ep/buffers/ub_ep.py	2026-12-17 19:38:14.486993248 +0800
+@@ -56,6 +56,8 @@
+ 
+ # W1 one-pass direct-write combine (isolated Python prototype; default off).
+ _UB950_EP_COMBINE_DIRECT_ENV = 'UB950_EP_COMBINE_DIRECT'
++# W2 direct error scan v2 (MTE2+SIMT UB reduction); default off, old scalar kernel stays fallback.
++_UB950_EP_ERROR_SCAN_V2_ENV = 'UB950_EP_ERROR_SCAN_V2'
+ _DIRECT_MAX_SLOTS = 192
+ _DIRECT_SLOT_META_BYTES = 64
+ # Row-padding extension, relative to H*2 payload end; MUST match ub_ep_direct_layout.hpp kExtOff/kExtBytes.
+@@ -70,6 +72,7 @@
+     'ub_tn_relay_reduce',
+     'ub_tn_combine_final_direct',
+     'ub_direct_error_scan',
++    'ub_direct_error_scan_v2',
+ )
+ 
+ 
+@@ -84,6 +87,10 @@
+     return _env_flag_enabled(_UB950_EP_COMBINE_DIRECT_ENV, False)
+ 
+ 
++def _error_scan_v2_env_enabled() -> bool:
++    return _env_flag_enabled(_UB950_EP_ERROR_SCAN_V2_ENV, False)
++
++
+ def _ub_row_len(hidden: int) -> int:
+     return (int(hidden) + 8 + 255) // 256 * 256
+ 
+@@ -1507,8 +1514,12 @@
+             c["remote_part"].data_ptr(), bias_ptr, c["y_out"].data_ptr(),
+             self._epoch.data_ptr(), c["token_err"].data_ptr(),
+             T, K, n, H, bias_mode, T * (H // 128))
+-        _C.ub_direct_error_scan(c["token_err"].data_ptr(), c["relay_err"].data_ptr(),
+-                                T, self._bad_combine.data_ptr(), c["bad_route"].data_ptr(), m_recv)
++        if _error_scan_v2_env_enabled():
++            _C.ub_direct_error_scan_v2(c["token_err"].data_ptr(), c["relay_err"].data_ptr(),
++                                       T, self._bad_combine.data_ptr(), c["bad_route"].data_ptr(), m_recv)
++        else:
++            _C.ub_direct_error_scan(c["token_err"].data_ptr(), c["relay_err"].data_ptr(),
++                                    T, self._bad_combine.data_ptr(), c["bad_route"].data_ptr(), m_recv)
+         return _SyncOverlap(c["y_out"], None)
+ 
+     def _combine_direct_tn(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+diff -ruN '--exclude=__pycache__' DeepEP-direct-visfix2.pinned/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp DeepEP-direct-visfix2/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+--- DeepEP-direct-visfix2.pinned/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp	2026-12-17 19:26:19.855074987 +0800
++++ DeepEP-direct-visfix2/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp	2026-12-17 19:38:08.346956498 +0800
+@@ -669,3 +669,96 @@
+     AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
+ }
+ #endif
++
++#if defined(UB_IMPL_DIRECT_ERROR_SCAN_V2)
++// W2 error-scan candidate: bulk MTE2 staging into UB + SIMT reduction. ABI is the same
++// 6 parameters/order as ub_direct_error_scan_kernel; single block (single writer) keeps
++// bad_combine += count(...) strictly monotonic with no device atomics or cross-block race.
++#include <simt_api/asc_simt.h>
++#include <simt_api/device_sync_functions.h>
++namespace deep_ep_direct {
++constexpr int kErrScanThreads = 128;
++constexpr int64_t kErrScanChunk = 2048;  // int32 elements per chunk (8 KiB per buffer)
++struct alignas(32) DirectErrorScanUB {
++    alignas(32) int32_t token[kErrScanChunk];
++    alignas(32) int32_t relay[kErrScanChunk];
++    alignas(32) int32_t route[kErrScanChunk];
++    alignas(32) int32_t partial[kErrScanThreads];
++};
++static_assert(sizeof(DirectErrorScanUB) <= kUbBudget,
++              "ub_direct_error_scan_v2_kernel staged UB exceeds the 64 KiB direct budget");
++__simt_vf__ __aicore__ __launch_bounds__(kErrScanThreads) void direct_error_scan_count_simt(
++        __ubuf__ const int32_t* vals, int32_t n, __ubuf__ int32_t* partial) {
++    const int tid = static_cast<int>(threadIdx.x);
++    int32_t cnt = 0;
++    for (int32_t i = tid; i < n; i += kErrScanThreads)
++        cnt += (vals[i] != 0) ? 1 : 0;
++    partial[tid] = cnt;
++}
++}  // namespace deep_ep_direct
++extern "C" __global__ __vector__ void ub_direct_error_scan_v2_kernel(
++        __gm__ uint8_t* token_err, __gm__ uint8_t* relay_err,
++        int64_t T, __gm__ uint8_t* bad_combine,
++        __gm__ uint8_t* bad_route, int64_t m_recv) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    __ubuf__ __align__(32) uint8_t ub_bytes[sizeof(DirectErrorScanUB)];
++    auto* ub = reinterpret_cast<__ubuf__ DirectErrorScanUB*>(ub_bytes);
++    int64_t add = 0;
++    if (T > 0) {
++        for (int64_t base = 0; base < T; base += kErrScanChunk) {
++            const int64_t rem = T - base;
++            const int32_t n = static_cast<int32_t>(rem > kErrScanChunk ? kErrScanChunk : rem);
++            const uint32_t bytes = static_cast<uint32_t>(n) * 4U;
++            asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->token),
++                                 token_err + base * 4, 1, bytes, 0, 0, true, 0, 0, 0);
++            asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->relay),
++                                 relay_err + base * 4, 1, bytes, 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            asc_vf_call<direct_error_scan_count_simt>(dim3(kErrScanThreads, 1, 1),
++                reinterpret_cast<__ubuf__ const int32_t*>(ub->token), n, ub->partial);
++            asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
++            asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
++            int32_t chunk_add = 0;
++            for (int t = 0; t < kErrScanThreads; ++t)
++                chunk_add += ub->partial[t];
++            add += chunk_add;
++            asc_vf_call<direct_error_scan_count_simt>(dim3(kErrScanThreads, 1, 1),
++                reinterpret_cast<__ubuf__ const int32_t*>(ub->relay), n, ub->partial);
++            asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
++            asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
++            chunk_add = 0;
++            for (int t = 0; t < kErrScanThreads; ++t)
++                chunk_add += ub->partial[t];
++            add += chunk_add;
++        }
++    }
++    if (m_recv > 0) {
++        for (int64_t base = 0; base < m_recv; base += kErrScanChunk) {
++            const int64_t rem = m_recv - base;
++            const int32_t n = static_cast<int32_t>(rem > kErrScanChunk ? kErrScanChunk : rem);
++            const uint32_t bytes = static_cast<uint32_t>(n) * 4U;
++            asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->route),
++                                 bad_route + base * 4, 1, bytes, 0, 0, true, 0, 0, 0);
++            asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            asc_vf_call<direct_error_scan_count_simt>(dim3(kErrScanThreads, 1, 1),
++                reinterpret_cast<__ubuf__ const int32_t*>(ub->route), n, ub->partial);
++            asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
++            asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
++            int32_t chunk_add = 0;
++            for (int t = 0; t < kErrScanThreads; ++t)
++                chunk_add += ub->partial[t];
++            add += chunk_add;
++        }
++    }
++    if (add > 0) {
++        const int64_t old = rd64(bad_combine);
++        wr64(bad_combine, old + add);
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif

@@ -1,0 +1,55 @@
+SELFTEST case=clean_benefit ok=True got=BENEFIT rc=0 want=BENEFIT/0
+SELFTEST case=drift_fail ok=True got=DRIFT_FAIL rc=1 want=DRIFT_FAIL/1
+SELFTEST case=regression ok=True got=REGRESSION rc=1 want=REGRESSION/1
+SELFTEST case=inconclusive ok=True got=INCONCLUSIVE rc=4 want=INCONCLUSIVE/4
+SELFTEST case=benefit_boundary_drift ok=True got=BENEFIT rc=0 want=BENEFIT/0
+SELFTEST case=mixed_pair_dirs ok=True got=INCONCLUSIVE rc=4 want=INCONCLUSIVE/4
+SELFTEST case=capacity_fail ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=shape_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=restore_fail ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=prod_cache_new ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_cache_env ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_fork_env ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_pythonpath_fork ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=identity_flag_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=pin_mismatch ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_scan_flag_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_scan_flag_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=missing_scan_flag_env ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_combine_flag ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=warm_seed_files_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=direct_kernel_missing_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=scan_v2_kernel_missing_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=scan_v2_kernel_on_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=old_scan_kernel_missing_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=bad_combine_nonzero ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=jit_cache_prod ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=jit_cache_missing ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=arm_check_clean ok=True got=rc=0 rc=0 want=0/0
+SELFTEST case=arm_check_bad ok=True got=rc=1 rc=1 want=nonzero/nonzero
+DECIDER_SELFTEST verdict=PASS cases=29 npu_run=no
+SELFTEST_PIN label=fork_py sha=f170747946e28cb0664b2ff155c0b83bedeb06765c5d40f8dfa6ca50757f0d8e ok=1
+SELFTEST_PIN label=fork_tn sha=d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929 ok=1
+SELFTEST_PIN label=fork_t1 sha=0d3579337fa26cae66a7f1eb6c7eedeaacf8b698e987df6283c9cdfc23e7c766 ok=1
+SELFTEST_PIN label=fork_probe sha=a42b80f435c5a8614ee11e380c3b07c1626fbe93f08ffcc3cf754174af77b14d ok=1
+SELFTEST_PIN label=fork_direct sha=5822cfb572c96df81e8ab315cc66caa321de4ccfcc34256736a0c9e1187b38e2 ok=1
+SELFTEST_PIN label=fork_layout sha=6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b ok=1
+SELFTEST_PIN label=fork_scatter sha=e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0 ok=1
+SELFTEST_PIN label=fork_c_so sha=fb8ad961dd9de679e34b08a02ab73e4b44d9b70be81028f6c93b8a84981df3ff ok=1
+SELFTEST_PIN label=gate5 sha=28234031d8d7c0c3db8a04c8c11b9596c84c375e782d58280f119688cc9c11fe ok=1
+SELFTEST_PIN label=engram_peng sha=f3dab1a77384bccb059e5e7100a80d54f06d3119a888d67d833f12337390b858 ok=1
+SELFTEST_PIN label=prod_peng sha=1f9a47a1c044560c9208fedd934b770af6cd309bf733fd83a24ebfb3ccfb6261 ok=1
+SELFTEST_PIN label=engram_di_so sha=3f72914613291ad2918293549b84a900f369071b62cb32b3fbcc91c1fb07c697 ok=1
+SELFTEST_PIN label=env_exp_sh sha=49e06ebd65561f1c8843eb82632f768673efbfe6ddb5d642bff7834d1710dea1 ok=1
+SELFTEST_PIN label=verify_iso_py sha=28c8cef62761693912c66e17cf5afd498bdcede2c3d98900cc2bec418c14e139 ok=1
+SELFTEST_PIN label=warm_seed_manifest sha=d0072233b42b39b1093876b8cb627548b6c49d8017780419877634cfcae329bf ok=1
+SELFTEST_DEFAULT case=fork ok=1 path=/home/mch/dev/bench-noub/perf-curve-20261215/p2-w2-error-scan/forks/DeepEP-direct-visfix2-error-scan
+SELFTEST_DEFAULT case=work_root ok=1 path=/home/mch/dev/bench-noub/perf-curve-20261215/p2-w2-error-scan/abba
+SELFTEST_CACHE case=arm_jit_exports ok=1
+SELFTEST_FLAGS case=arm_exports ok=1
+SELFTEST_WINDOW token=PREFLIGHT_ONLY ok=1
+SELFTEST_WINDOW token=seqs_32_max_seqs_32 ok=1
+SELFTEST_WINDOW token=repeats_3 ok=1
+SELFTEST_WINDOW token=decision_line ok=1
+SELFTEST_WINDOW token=window_pass_line ok=1
+W2_ERROR_SCAN_ABBA_SELFTEST verdict=PASS pins=15 defaults=2 cache_exports=1 flags=2 npu_run=no

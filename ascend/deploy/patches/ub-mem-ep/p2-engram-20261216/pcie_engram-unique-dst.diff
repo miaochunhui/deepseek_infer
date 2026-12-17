@@ -1,0 +1,42 @@
+--- /data/dev/tmp/perf-curve-20261215/pc-decode-path/src_snapshot/deepinfer/pcie_engram.py	2026-12-10 17:43:53.000000000 +0800
++++ pcie_engram.py	2026-12-16 22:41:59.560845117 +0800
+@@ -642,13 +642,19 @@
+ 
+         # ---- round 2: pack this rank's served rows, exchange fixed [world, capacity, words].
+         row_flat_all = row_all.reshape(-1)
+-        resp = torch.zeros((capacity + 1, total_words), dtype=torch.int32, device=dev)
++        # P2-engram: every non-served row gets its own dummy destination instead of all
++        # writing the shared drop row (which serializes ~94% of ScatterUpdate rows).
++        # Served rows still land in their unique slots < capacity; only scratch[:capacity]
++        # is gathered, so dummy rows never affect results.
++        flat_n = world * total
++        scratch = torch.zeros((capacity + 1 + flat_n, total_words), dtype=torch.int32, device=dev)
++        dummy_dest = torch.arange(capacity + 1, capacity + 1 + flat_n, device=dev, dtype=torch.int64)
+         for layer_idx in range(num_layers):
+             layer_serve = (serve & plan["layer_masks"][layer_idx].unsqueeze(0)).reshape(-1)
+             rows_l = torch.where(layer_serve, row_flat_all, torch.zeros_like(row_flat_all)).clamp_(0, entries[layer_idx] - 1)
+-            # Rows of the other layers (and non-served rows) are written to the drop
+-            # row, so a later layer's pass can never overwrite slots packed earlier.
+-            layer_slot = torch.where(layer_serve, slot_flat, torch.full_like(slot_flat, capacity))
++            # Unique destination per row: served rows keep their global slot; all other
++            # rows (other layers / non-served / overflow) go to distinct dummy rows.
++            layer_slot = torch.where(layer_serve, slot_flat, dummy_dest)
+             weight_table = self._storage_u8[layer_idx].view(torch.int32).view(entries[layer_idx], weight_words)
+             row_words = weight_table.index_select(0, rows_l)
+             if sf_words:
+@@ -656,12 +662,12 @@
+                 # index_copy_ per layer. (A standalone narrow int32 index_copy_ is
+                 # unreliable on NPU: it only writes a fraction of the rows.)
+                 row_words = torch.cat([row_words, self._local_sf_u32[layer_idx].index_select(0, rows_l)], dim=1)
+-            resp.index_copy_(0, layer_slot, row_words)
++            scratch.index_copy_(0, layer_slot, row_words)
+             if debug:
+                 print("[engram-dbg] layer", layer_idx, "row_words", tuple(row_words.shape),
+-                      "nz", int((row_words != 0).sum().item()), "resp_nz", int((resp != 0).sum().item()),
++                      "nz", int((row_words != 0).sum().item()), "scratch_nz", int((scratch != 0).sum().item()),
+                       flush=True)
+-        row_stack = resp[:capacity]
++        row_stack = scratch[:capacity]
+         gathered_rows = torch.empty(world * capacity * total_words, dtype=torch.int32, device=dev)
+         dist.all_gather_into_tensor(gathered_rows, row_stack.reshape(-1), group=self.group)
+         resp_all = gathered_rows.view(world, capacity, total_words)

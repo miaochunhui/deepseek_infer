@@ -1,0 +1,307 @@
+{
+ "generated_at": "2026-12-16 17:17:08 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "baseline_cap768c_abba_A2_n32",
+ "protocol": {
+  "method": "direct engine.step() wall-clock per-step timing (no margin differencing)",
+  "prefill_step": "sum of all engine.step walls in max_tokens=1 run (covers chunked prefill; excludes final flush)",
+  "prefill_tok_s_whole_node": "(pt_long-pt_short)*N / (t_long-t_short) [tok/s, marginal]",
+  "ttft_ms_direct": "t_long: engine-side prefill total wall for N long prompts (excludes HTTP/network; not SLA)",
+  "decode_step": "requests max_tokens=1+K; decode walls = steps with all N outputs present and num_output_tokens>=2; median",
+  "decode_tok_s_user": "1000/decode_step_ms",
+  "decode_tok_s_whole_node": "N*1000/decode_step_ms",
+  "K": 16,
+  "repeats": 3,
+  "long_tokens_chars": 200,
+  "cudagraph_batch_size_interval": null,
+  "zero_overhead_scheduling": "1",
+  "prefill_attempt_interval": "1",
+  "nextn": "0",
+  "eplb": 0
+ },
+ "config": {
+  "ep": 8,
+  "dp_size": 8,
+  "batch": 2048,
+  "max_model_len": 32768,
+  "max_num_seqs": 32,
+  "gpu_mem": 0.85,
+  "ub_ep": "1",
+  "pcie_ep": "0",
+  "prompt_tokens_short": 1,
+  "prompt_tokens_long": 96
+ },
+ "ladder": [
+  {
+   "N": 32,
+   "prefill_step_ms_short": 274.405,
+   "prefill_step_ms_long": 1833.22,
+   "prefill_tok_s": 1950.2,
+   "ttft_ms_direct": 1833.22,
+   "decode_step_ms": 76.9315,
+   "decode_tok_s_user": 12.999,
+   "decode_tok_s_whole_node": 415.95,
+   "samples": {
+    "prefill_short_ms": [
+     279.438,
+     274.405,
+     273.33
+    ],
+    "prefill_long_ms": [
+     1833.247,
+     1833.22,
+     1828.521
+    ],
+    "prefill_long_step_counts": [
+     3,
+     3,
+     3
+    ],
+    "prefill_long_step_detail": [
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.8344,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1198.8699,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 631.543,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ],
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.8369,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1201.1248,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 629.2579,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ],
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.8967,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1193.6339,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 631.9907,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ]
+    ],
+    "decode_walls_median_ms": [
+     77.0196,
+     76.8305,
+     76.9716
+    ],
+    "decode_walls_min_ms": [
+     63.8871,
+     64.0025,
+     64.7272
+    ],
+    "decode_walls_max_ms": [
+     79.1648,
+     78.9456,
+     78.988
+    ],
+    "decode_walls_all_ms": [
+     [
+      63.8871,
+      69.409,
+      71.6166,
+      73.5988,
+      74.612,
+      75.3094,
+      75.784,
+      76.5916,
+      77.4476,
+      78.1348,
+      77.9908,
+      77.9886,
+      78.3932,
+      78.4753,
+      78.2526,
+      79.1648
+     ],
+     [
+      64.0025,
+      68.8119,
+      71.9259,
+      73.818,
+      74.3204,
+      75.1986,
+      76.2691,
+      76.6649,
+      76.996,
+      77.3358,
+      77.9788,
+      78.3206,
+      78.5051,
+      78.9456,
+      78.8013,
+      78.7008
+     ],
+     [
+      64.7272,
+      69.6886,
+      72.2915,
+      73.6249,
+      75.1097,
+      75.7149,
+      75.9259,
+      77.0762,
+      76.867,
+      77.5764,
+      78.0008,
+      78.0096,
+      77.9799,
+      78.2932,
+      78.3136,
+      78.988
+     ]
+    ],
+    "decode_steps_per_rep": [
+     16,
+     16,
+     16
+    ]
+   },
+   "capacity_overflow": {
+    "rank": 0,
+    "n_buffers": 1,
+    "capacity": 0,
+    "pad": 0,
+    "bad_meta": 0,
+    "buffers": [
+     {
+      "capacity": 0,
+      "pad": 0,
+      "bad_meta": 0
+     }
+    ],
+    "path": {
+     "required": false,
+     "fast_tn_env_enabled": true,
+     "fast_env_enabled": true,
+     "report": [
+      {
+       "cap_policy": "tiered",
+       "cap_tiers": [
+        [
+         4,
+         6.0,
+         16,
+         "cap6"
+        ],
+        [
+         16,
+         8.0,
+         32,
+         "default"
+        ],
+        [
+         32,
+         8.0,
+         80,
+         "margin80"
+        ]
+       ],
+       "cap_sigma": 8.0,
+       "cap_margin": 32,
+       "watch_overflow": true,
+       "last_cap_tier": "cap6",
+       "last_fast_tn": false,
+       "num_max_tokens_per_rank": 2048,
+       "hidden": 5120,
+       "num_topk": 6,
+       "capA": 98304,
+       "capB": 24576,
+       "last_n": 192,
+       "last_capacity": 12,
+       "last_m_recv": 98,
+       "last_m_pad_max": 3328
+      }
+     ],
+     "static_cache_TN": [
+      {
+       "T": 32,
+       "K": 6,
+       "E": 416,
+       "align": 64,
+       "C": 180,
+       "m_recv": 720,
+       "n": 192,
+       "fast_tn": true,
+       "fast_t1": false
+      }
+     ],
+     "checks": [],
+     "ok": true
+    },
+    "gate": "PASS"
+   }
+  }
+ ],
+ "updated_at": "2026-12-16 17:17:24 +0800",
+ "capacity_gate": {
+  "verdict": "PASS",
+  "rank": 0,
+  "require_fast_tn": false,
+  "cap_sigma_env": null,
+  "cap_margin_env": null,
+  "fast_tn_env": "1",
+  "fast_tn_enabled": true,
+  "fast_env": "1",
+  "fast_env_enabled": true,
+  "failures": []
+ }
+}

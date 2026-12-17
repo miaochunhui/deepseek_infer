@@ -1,0 +1,36 @@
+HOST_CHECK name=py_compile_w1_smoke_probe.py ok=True 
+HOST_CHECK name=py_compile_w1_model_smoke_launcher.py ok=True 
+HOST_CHECK name=py_compile_w1_smoke_decider.py ok=True 
+HOST_CHECK name=py_compile_selftest_w1_model_smoke.py ok=True 
+HOST_CHECK name=bash_n ok=True 
+HOST_CHECK name=decider_selftest ok=True SELFTEST_W1_MODEL_SMOKE cases=26 failed=0
+HOST_CHECK name=probe_counter_logic ok=True dispatch=2 kernel_T32=1 layer=7 N=8
+HOST_CHECK name=probe_ext_eager_fields ok=True delta=2 te_nz=1 re_nz=1 br_nz=1
+HOST_CHECK name=probe_ext_reset_delta ok=True before=3 after=0 delta=3
+HOST_CHECK name=probe_ext_graph_no_sync ok=True trap_calls=0 sync_skipped=True
+HOST_CHECK name=probe_ext_deferred_postprocess ok=True capture event resolved at eager read
+HOST_CHECK name=pin_EXPECT_SMOKE_PROBE ok=True got=6239cf6c875cdf51d4d087fe96e828e51c768ba37ffa107d3f84279cc854c4e1
+HOST_CHECK name=pin_EXPECT_SMOKE_LAUNCHER ok=True got=fbad4c19f88e555980682ad2ee157cc0635f9bafd80618bd63706a9c3ae32b48
+HOST_CHECK name=pin_EXPECT_SMOKE_DECIDER ok=True got=f54b4e1664505d90e6de82bac4d6f8ac76ee438a5ae6adc8b4de8cdfa0ae0725
+HOST_CHECK name=shell_anchor_flock ok=True flock -n 9
+HOST_CHECK name=shell_anchor_trap ok=True trap on_exit EXIT INT TERM
+HOST_CHECK name=shell_anchor_systemctl ok=True systemctl stop ub950-api.service
+HOST_CHECK name=shell_anchor_UB950_EP_COMBINE_DIRECT="$direct_flag" ok=True UB950_EP_COMBINE_DIRECT="$direct_flag"
+HOST_CHECK name=shell_anchor_PROD_CACHE_SNAPSHOT ok=True PROD_CACHE_SNAPSHOT
+HOST_CHECK name=shell_anchor_RESTORE_DONE ok=True RESTORE_DONE
+HOST_CHECK name=shell_anchor_ISOLATION_VERIFY_PRE ok=True ISOLATION_VERIFY_PRE
+HOST_CHECK name=shell_anchor_W1_MODEL_SMOKE_WINDOW ok=True W1_MODEL_SMOKE_WINDOW verdict=PASS
+HOST_CHECK name=shell_anchor_bad_combine ok=True bad_combine
+HOST_CHECK name=shell_anchor_bad_wait ok=True bad_wait
+HOST_CHECK name=shell_anchor_--seqs ok=True --seqs "$SEQS"
+HOST_CHECK name=shell_anchor_out_tokens ok=True out_tokens
+HOST_CHECK name=shell_anchor_W1_SMOKE_PROBE_DIR ok=True W1_SMOKE_PROBE_DIR
+HOST_CHECK name=shell_anchor_W1_BADCOMBINE_PROBE ok=True W1_BADCOMBINE_PROBE
+HOST_CHECK name=shell_anchor_W1_PROBE_RING_MAX ok=True W1_PROBE_RING_MAX
+HOST_CHECK name=no_placeholder_pending ok=True 
+HOST_CHECK name=fork_b_visfix2_default ok=True FORK_B default
+HOST_CHECK name=pin_fork_b_direct_writeext ok=True direct pin
+HOST_CHECK name=work_root_visfix2 ok=True work root
+HOST_CHECK name=probe_no_torch_top_import ok=True __future__,copy,importlib.util,json,os,sys,time,traceback
+HOST_CHECK name=probe_schema_anchor ok=True schema/helpers present
+SELFTEST_W1_MODEL_SMOKE_HOST verdict=PASS checks_failed=0

@@ -1,0 +1,115 @@
+=== py_compile ===
+PY_COMPILE_OK
+=== bash -n ===
+BASH_N_OK
+=== selftest ===
+W1_DISPATCH_HOST_SELFTEST source=/data/dev/tmp/perf-curve-20261215/p2/agent-tasks/w1-merge-writeext-visfix/work/fork pkg=/data/dev/tmp/perf-curve-20261215/p2/agent-tasks/w1-merge-writeext-visfix/work
+PASS pin:deep_ep/buffers/ub_ep.py: got=e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf want=e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf
+PASS pin:deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp: got=0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2 want=0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2
+PASS pin:deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp: got=6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b want=6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b
+PASS pin:deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp: got=d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929 want=d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929
+PASS pin:deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp: got=e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0 want=e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0
+PASS pin:csrc/ub_ep_probe.hpp: got=847c84e711e53ec6993279088397392878bc6dd0fc55b0faaf70f6a5f2f9985b want=847c84e711e53ec6993279088397392878bc6dd0fc55b0faaf70f6a5f2f9985b
+PASS layout:constants: ext_rel=32 ext_abs=10272 ext_bytes=64 meta=64 old_tail_end=16 row_bytes=10752
+PASS layout:abi_pins: abi_ext_off=10272 header_ext_abs=10272
+PASS abi:kernel_args:ub_tn_direct_dispatch_sender: header=['topk_idx', 'own', 'route_kind', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S'] json=['topk_idx', 'own', 'route_kind', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S']
+PASS abi:pybind_args:ub_tn_direct_dispatch_sender: probe=['topk_idx', 'own', 'route_kind', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S', 'num_blocks'] json=['topk_idx', 'own', 'route_kind', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S', 'num_blocks']
+PASS abi:pybind_default:ub_tn_direct_dispatch_sender: want num_blocks=56
+PASS abi:python_arity:ub_tn_direct_dispatch_sender: python=13 json=13 method='_dispatch_static_tn'
+PASS abi:status:ub_tn_direct_dispatch_sender: 'active_tn'
+PASS abi:kernel_args:ub_tn_direct_dispatch_expand: header=['recv_idx', 'recv_hand', 'twin_need', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S'] json=['recv_idx', 'recv_hand', 'twin_need', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S']
+PASS abi:pybind_args:ub_tn_direct_dispatch_expand: probe=['recv_idx', 'recv_hand', 'twin_need', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S', 'num_blocks'] json=['recv_idx', 'recv_hand', 'twin_need', 'n', 'K', 'T', 'H', 'M', 'E', 'E_r', 'board', 'S', 'num_blocks']
+PASS abi:pybind_default:ub_tn_direct_dispatch_expand: want num_blocks=56
+PASS abi:python_arity:ub_tn_direct_dispatch_expand: python=13 json=13 method='_dispatch_static_tn'
+PASS abi:status:ub_tn_direct_dispatch_expand: 'active_tn'
+PASS abi:kernel_args:ub_direct_back_meta: header=['recv_pad', 'perm', 'order_back', 'valid_back', 'rid_back', 'kind_back', 'm_recv', 'n', 'H', 'M'] json=['recv_pad', 'perm', 'order_back', 'valid_back', 'rid_back', 'kind_back', 'm_recv', 'n', 'H', 'M']
+PASS abi:pybind_args:ub_direct_back_meta: probe=['recv_pad', 'perm', 'order_back', 'valid_back', 'rid_back', 'kind_back', 'm_recv', 'n', 'H', 'M'] json=['recv_pad', 'perm', 'order_back', 'valid_back', 'rid_back', 'kind_back', 'm_recv', 'n', 'H', 'M']
+PASS abi:python_arity:ub_direct_back_meta: python=10 json=10 method='_dispatch_static_tn'
+PASS abi:status:ub_direct_back_meta: 'active_tn'
+PASS source:macro:UB_IMPL_TN_DIRECT_DISP_SENDER
+PASS source:macro:UB_IMPL_TN_DIRECT_DISP_EXPAND
+PASS source:macro:UB_IMPL_DIRECT_BACK_META
+PASS source:write_ext_ub_mte3
+PASS source:sender_shape
+PASS source:expand_shape
+PASS source:back_meta_shape
+PASS source:back_meta_simt_no_gm_ldcg: simt_src_len=1444
+PASS source:back_meta_mte2_staging
+PASS source:old_tail_non_overlap: old_tail=[10240,10256) ext=[10272,10336) row_bytes=10752
+PASS source:old_prep_tail_layout
+PASS source:abi_flag_default_off
+PASS window:fork_visfix2: FORK default visfix2
+PASS window:direct_pin_writeext
+PASS window:cache_isolated: explicit isolated per-window cache, rejects ~/.dj
+PASS window:bash_n
+PASS sender:sender_T4_mixed_b0: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T8_mixed_b0: rows=48 unique_writes=48 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T16_mixed_b0: rows=96 unique_writes=96 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T32_mixed_b0: rows=192 unique_writes=192 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_boundary_b1: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T8_boundary_b1: rows=48 unique_writes=48 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T16_boundary_b1: rows=96 unique_writes=96 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T32_boundary_b1: rows=192 unique_writes=192 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_all_local_b0: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_all_remote_b0: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_invalid_b0: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_same_expert_b0: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb1: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb2: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb3: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb7: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb24: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb56: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T4_mixed_nb200: rows=24 unique_writes=24 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS sender:sender_T32_maxn_blocks1: rows=192 unique_writes=192 old_tail_preserved=1 route_kind_exact=1 sentinels=ok
+PASS expand:expand_T4_mixed_real0: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_boundary_real1: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T8_mixed_real0: rows=48 unique_writes=48 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T8_boundary_real1: rows=48 unique_writes=48 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T16_mixed_real0: rows=96 unique_writes=96 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T16_boundary_real1: rows=96 unique_writes=96 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T32_mixed_real0: rows=192 unique_writes=192 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T32_boundary_real1: rows=192 unique_writes=192 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_all_local_real0: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_all_remote_real0: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_all_local_real1: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_all_remote_real1: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_invalid_real1: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_same_expert_real0: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_mixed_nb1: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_mixed_nb2: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_mixed_nb7: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_mixed_nb56: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T4_mixed_nb200: rows=24 unique_writes=24 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS expand:expand_T32_maxn_blocks1: rows=192 unique_writes=192 old_tail_preserved=1 twin_need_exact=1 coverage_gate=ok
+PASS back_meta:back_meta_small_shuffled: m_recv=48 n=24 mapped_valid=32 fail_closed=16 sentinels=ok
+PASS back_meta:back_meta_all_invalid_neg: m_recv=48 n=24 mapped_valid=0 fail_closed=48 sentinels=ok
+PASS back_meta:back_meta_valid_bit_byte_packing: m_recv=48 n=24 mapped_valid=16 fail_closed=32 sentinels=ok
+PASS back_meta:back_meta_order_back_oob_neg: m_recv=48 n=24 mapped_valid=30 fail_closed=18 sentinels=ok
+PASS back_meta:back_meta_perm_oob_neg: m_recv=48 n=24 mapped_valid=30 fail_closed=18 sentinels=ok
+PASS back_meta:back_meta_bad_ext_rid_kind_neg: m_recv=48 n=24 mapped_valid=25 fail_closed=23 sentinels=ok
+PASS back_meta:back_meta_duplicate_perm_refs: m_recv=48 n=24 mapped_valid=24 fail_closed=24 sentinels=ok
+PASS back_meta:back_meta_max_mrecv896: m_recv=896 n=192 mapped_valid=357 fail_closed=539 sentinels=ok
+PASS back_meta:back_meta_min_mrecv4: m_recv=4 n=6 mapped_valid=2 fail_closed=2 sentinels=ok
+PASS edge:route_classification: probe=[(-1, False, 0), (0, True, 0), (415, True, 207), (416, False, 0), (207, True, 0), (208, True, 1), (51, True, 0)]
+PASS negative:twin_need_baseline_ok
+PASS negative:twin_need_cleared_detected: [{'rid': 0, 'recv_idx': 208, 'expect_remote': True, 'twin_need': 0}]
+PASS negative:twin_need_false_remote_detected: [{'rid': 3, 'recv_idx': 0, 'expect_remote': False, 'twin_need': 1}]
+PASS negative:invalid_idx_not_remote_detected: [{'rid': 0, 'recv_idx': -1, 'expect_remote': False, 'twin_need': 1}]
+PASS negative:bad_ext_fail_closed: ([-1, -1, -1, 1], [0, 0, 0, 2])
+INFO pin deep_ep/buffers/ub_ep.py e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf match=True
+INFO pin deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp 0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2 match=True
+INFO pin deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp 6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b match=True
+INFO pin deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929 match=True
+INFO pin deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0 match=True
+INFO pin csrc/ub_ep_probe.hpp 847c84e711e53ec6993279088397392878bc6dd0fc55b0faaf70f6a5f2f9985b match=True
+INFO sha256 direct_hdr=0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2
+INFO sha256 layout_hdr=6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b
+INFO sha256 tn_hdr=d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929
+INFO sha256 probe_hdr=847c84e711e53ec6993279088397392878bc6dd0fc55b0faaf70f6a5f2f9985b
+INFO sha256 ub_ep_py=e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf
+INFO sha256 abi_json=0990fc32c113f8416725c5435aa78a0a60089ddcafe18bcdbfe307062552c8a3
+SUMMARY schema=w1-dispatch-kernel-test-v1 checks=93 passed=93 failed=0 cases_sender=20 cases_expand=20 cases_back_meta=9 negative_back_meta=5
+W1_DISPATCH_HOST_SELFTEST verdict=PASS checks=93
+=== check_only ===
+W1_DISPATCH_DEVICE_CHECK_ONLY cases=49 matrix={'sender': 20, 'expand': 20, 'back_meta': 9, 'total': 49, 'tiers': 4, 'negative': 5} verdict=PASS

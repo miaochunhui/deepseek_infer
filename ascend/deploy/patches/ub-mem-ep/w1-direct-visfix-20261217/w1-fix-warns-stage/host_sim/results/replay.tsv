@@ -1,0 +1,8 @@
+T	C	r1_exact_tokens	r2_exact_tokens	r1_diff_tokens	r2_diff_tokens	r1_max_ulp	r2_max_ulp	stale_local_after_r1	stale_relay_after_r1	stale_unused_after_r2	ghost_free	epoch_r1	epoch_r2	status	detail
+1	12	8	8	0	0	0	0	16	24	0	True	2	4	PASS	
+2	24	16	16	0	0	0	0	40	48	0	True	2	4	PASS	
+4	36	32	32	0	0	0	0	80	96	0	True	2	4	PASS	
+8	70	64	64	0	0	0	0	168	192	0	True	2	4	PASS	
+16	101	128	128	0	0	0	0	336	384	0	True	2	4	PASS	
+24	205	192	192	0	0	0	0	504	576	0	True	2	4	PASS	
+32	224	256	256	0	0	0	0	672	768	0	True	2	4	PASS	

@@ -1,0 +1,297 @@
+{
+  "verdict": "PASS",
+  "rne_cases": 10,
+  "fixtures": [
+    {
+      "fixture": "main_n32_k6_h5120_biasT",
+      "T": 32,
+      "K": 6,
+      "H": 5120,
+      "n": 192,
+      "bias_mode": 2,
+      "tasks": 1280,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 7680,
+        "slot_reads": 11200,
+        "status_reads": 1120,
+        "meta_bytes": 76160,
+        "token_segments": 1280
+      },
+      "persistent": {
+        "route_reads": 480,
+        "slot_reads": 684,
+        "status_reads": 72,
+        "meta_bytes": 4680,
+        "token_segments": 80
+      },
+      "route_read_reduction": 0.9375,
+      "meta_bytes_reduction": 0.9385504201680672
+    },
+    {
+      "fixture": "n32_bias_none",
+      "T": 32,
+      "K": 6,
+      "H": 5120,
+      "n": 192,
+      "bias_mode": 0,
+      "tasks": 1280,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 7680,
+        "slot_reads": 11360,
+        "status_reads": 1120,
+        "meta_bytes": 77120,
+        "token_segments": 1280
+      },
+      "persistent": {
+        "route_reads": 480,
+        "slot_reads": 708,
+        "status_reads": 70,
+        "meta_bytes": 4808,
+        "token_segments": 80
+      },
+      "route_read_reduction": 0.9375,
+      "meta_bytes_reduction": 0.937655601659751
+    },
+    {
+      "fixture": "n32_bias_broadcast_all_local",
+      "T": 32,
+      "K": 6,
+      "H": 5120,
+      "n": 192,
+      "bias_mode": 1,
+      "tasks": 1280,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 7680,
+        "slot_reads": 30720,
+        "status_reads": 0,
+        "meta_bytes": 184320,
+        "token_segments": 1280
+      },
+      "persistent": {
+        "route_reads": 480,
+        "slot_reads": 1920,
+        "status_reads": 0,
+        "meta_bytes": 11520,
+        "token_segments": 80
+      },
+      "route_read_reduction": 0.9375,
+      "meta_bytes_reduction": 0.9375
+    },
+    {
+      "fixture": "n32_all_remote",
+      "T": 32,
+      "K": 6,
+      "H": 5120,
+      "n": 192,
+      "bias_mode": 2,
+      "tasks": 1280,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 7680,
+        "slot_reads": 0,
+        "status_reads": 1280,
+        "meta_bytes": 10240,
+        "token_segments": 1280
+      },
+      "persistent": {
+        "route_reads": 480,
+        "slot_reads": 0,
+        "status_reads": 80,
+        "meta_bytes": 640,
+        "token_segments": 80
+      },
+      "route_read_reduction": 0.9375,
+      "meta_bytes_reduction": 0.9375
+    },
+    {
+      "fixture": "n32_empty_routes",
+      "T": 32,
+      "K": 6,
+      "H": 5120,
+      "n": 192,
+      "bias_mode": 1,
+      "tasks": 1280,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 7680,
+        "slot_reads": 0,
+        "status_reads": 0,
+        "meta_bytes": 0,
+        "token_segments": 1280
+      },
+      "persistent": {
+        "route_reads": 480,
+        "slot_reads": 0,
+        "status_reads": 0,
+        "meta_bytes": 0,
+        "token_segments": 80
+      },
+      "route_read_reduction": 0.9375,
+      "meta_bytes_reduction": 1.0
+    },
+    {
+      "fixture": "n4_k4_h256_bias1",
+      "T": 4,
+      "K": 4,
+      "H": 256,
+      "n": 16,
+      "bias_mode": 1,
+      "tasks": 8,
+      "blocks": 8,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 32,
+        "slot_reads": 40,
+        "status_reads": 8,
+        "meta_bytes": 304,
+        "token_segments": 8
+      },
+      "persistent": {
+        "route_reads": 32,
+        "slot_reads": 40,
+        "status_reads": 8,
+        "meta_bytes": 304,
+        "token_segments": 8
+      },
+      "route_read_reduction": 0.0,
+      "meta_bytes_reduction": 0.0
+    },
+    {
+      "fixture": "n2_k3_h128_bias0",
+      "T": 2,
+      "K": 3,
+      "H": 128,
+      "n": 6,
+      "bias_mode": 0,
+      "tasks": 2,
+      "blocks": 2,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 6,
+        "slot_reads": 16,
+        "status_reads": 0,
+        "meta_bytes": 96,
+        "token_segments": 2
+      },
+      "persistent": {
+        "route_reads": 6,
+        "slot_reads": 16,
+        "status_reads": 0,
+        "meta_bytes": 96,
+        "token_segments": 2
+      },
+      "route_read_reduction": 0.0,
+      "meta_bytes_reduction": 0.0
+    },
+    {
+      "fixture": "n16_k6_h512_biasT",
+      "T": 16,
+      "K": 6,
+      "H": 512,
+      "n": 96,
+      "bias_mode": 2,
+      "tasks": 64,
+      "blocks": 56,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 384,
+        "slot_reads": 480,
+        "status_reads": 52,
+        "meta_bytes": 3296,
+        "token_segments": 64
+      },
+      "persistent": {
+        "route_reads": 336,
+        "slot_reads": 416,
+        "status_reads": 45,
+        "meta_bytes": 2856,
+        "token_segments": 56
+      },
+      "route_read_reduction": 0.125,
+      "meta_bytes_reduction": 0.133495145631068
+    },
+    {
+      "fixture": "n8_k6_h128_n_short",
+      "T": 8,
+      "K": 6,
+      "H": 128,
+      "n": 40,
+      "bias_mode": 1,
+      "tasks": 8,
+      "blocks": 8,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 40,
+        "slot_reads": 52,
+        "status_reads": 6,
+        "meta_bytes": 360,
+        "token_segments": 8
+      },
+      "persistent": {
+        "route_reads": 40,
+        "slot_reads": 52,
+        "status_reads": 6,
+        "meta_bytes": 360,
+        "token_segments": 8
+      },
+      "route_read_reduction": 0.0,
+      "meta_bytes_reduction": 0.0
+    },
+    {
+      "fixture": "n4_k2_h128_biasT",
+      "T": 4,
+      "K": 2,
+      "H": 128,
+      "n": 8,
+      "bias_mode": 2,
+      "tasks": 4,
+      "blocks": 4,
+      "y_bit_exact": true,
+      "token_err_exact": true,
+      "task_partition_exact": true,
+      "baseline": {
+        "route_reads": 8,
+        "slot_reads": 8,
+        "status_reads": 2,
+        "meta_bytes": 64,
+        "token_segments": 4
+      },
+      "persistent": {
+        "route_reads": 8,
+        "slot_reads": 8,
+        "status_reads": 2,
+        "meta_bytes": 64,
+        "token_segments": 4
+      },
+      "route_read_reduction": 0.0,
+      "meta_bytes_reduction": 0.0
+    }
+  ],
+  "failures": []
+}

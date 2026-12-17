@@ -1,0 +1,96 @@
+{
+ "rank": 0,
+ "verdict": "PASS",
+ "results": [
+  {
+   "name": "fp8_t16",
+   "tokens": 16,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": {
+    "verdict": "SKIP",
+    "maxdiff": 0,
+    "failures": [
+     "standalone harness: RuntimeError: Tried to instantiate dummy base class CUDAGraph"
+    ]
+   }
+  },
+  {
+   "name": "fp8_t32",
+   "tokens": 32,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_t4_no_tma_sf",
+   "tokens": 4,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_route_chain",
+   "tokens": 16,
+   "layers": 2,
+   "entries": [
+    2048,
+    2048
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "fp8_forced_overflow",
+   "tokens": 2,
+   "layers": 2,
+   "entries": [
+    256,
+    256
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "bf16_t8",
+   "tokens": 8,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  },
+  {
+   "name": "all_invalid_t8",
+   "tokens": 8,
+   "layers": 2,
+   "entries": [
+    1024,
+    1024
+   ],
+   "maxdiff": 0,
+   "failures": [],
+   "graph": null
+  }
+ ]
+}

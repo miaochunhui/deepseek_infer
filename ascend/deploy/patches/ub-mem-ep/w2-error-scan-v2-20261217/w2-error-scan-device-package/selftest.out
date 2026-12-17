@@ -1,0 +1,164 @@
+HOST_CHECK name=matrix_cases_56 ok=True got=56
+HOST_CHECK name=matrix_steps_68 ok=True got=68
+HOST_CHECK name=matrix_outputs_136 ok=True got=136
+HOST_CHECK name=coverage_no_errors ok=True []
+HOST_CHECK name=T_covered_0 ok=True 
+HOST_CHECK name=T_covered_1 ok=True 
+HOST_CHECK name=T_covered_127 ok=True 
+HOST_CHECK name=T_covered_128 ok=True 
+HOST_CHECK name=T_covered_129 ok=True 
+HOST_CHECK name=T_covered_2047 ok=True 
+HOST_CHECK name=T_covered_2048 ok=True 
+HOST_CHECK name=T_covered_2049 ok=True 
+HOST_CHECK name=T_covered_5000 ok=True 
+HOST_CHECK name=M_covered_0 ok=True 
+HOST_CHECK name=M_covered_1 ok=True 
+HOST_CHECK name=M_covered_17 ok=True 
+HOST_CHECK name=M_covered_129 ok=True 
+HOST_CHECK name=M_covered_2048 ok=True 
+HOST_CHECK name=M_covered_2049 ok=True 
+HOST_CHECK name=M_covered_4099 ok=True 
+HOST_CHECK name=patterns_all ok=True 
+HOST_CHECK name=channel_token_only ok=True 
+HOST_CHECK name=channel_relay_only ok=True 
+HOST_CHECK name=channel_route_only ok=True 
+HOST_CHECK name=zero_no_write_cases ok=True ['bnd_T_0:0', 'bnd_M_0:0', 'channel_none_zero:0', 'init_zero_zero:0', 'init_nonzero_zero_a:0', 'init_nonzero_zero_b:0']
+HOST_CHECK name=multistep_cases ok=True 
+HOST_CHECK name=negative_length_cases ok=True 
+HOST_CHECK name=illegal_cases ok=True 
+HOST_CHECK name=negative_cases ok=True 
+HOST_CHECK name=init_values_variety ok=True 
+HOST_CHECK name=oracle_token_only ok=True 
+HOST_CHECK name=oracle_zero_no_write ok=True 
+HOST_CHECK name=oracle_multistep_monotonic ok=True 
+HOST_CHECK name=oracle_neg_T_no_token_reads ok=True 
+HOST_CHECK name=oracle_large_init_preserved ok=True 
+HOST_CHECK name=fixture_deterministic ok=True 
+HOST_CHECK name=fixture_has_negative_illegal ok=True 
+HOST_CHECK name=patch_copy_exists ok=True 
+HOST_CHECK name=patch_sha_matches ok=True 06902a5fb4537be3bd43b969c888d98dce0e576e8aeef66049e6726a9c5763e4
+HOST_CHECK name=ref_present_py_sha ok=True f170747946e28cb0664b2ff155c0b83bedeb06765c5d40f8dfa6ca50757f0d8e
+HOST_CHECK name=ref_present_direct_sha ok=True 5822cfb572c96df81e8ab315cc66caa321de4ccfcc34256736a0c9e1187b38e2
+HOST_CHECK name=ref_present_probe_sha ok=True a42b80f435c5a8614ee11e380c3b07c1626fbe93f08ffcc3cf754174af77b14d
+HOST_CHECK name=driver_pin ok=True 
+HOST_CHECK name=base_direct_differs_candidate ok=True 
+HOST_CHECK name=base_probe_differs_candidate ok=True 
+HOST_CHECK name=base_py_differs_candidate ok=True 
+HOST_CHECK name=context_init_defined ok=True 
+HOST_CHECK name=context_init_before_C_import ok=True 
+HOST_CHECK name=context_init_before_prewarm ok=True 
+HOST_CHECK name=context_init_set_device_0 ok=True 
+HOST_CHECK name=context_init_arm_env0 ok=True {'device': 0, 'method': 'torch.npu.set_device', 'current_device': 0, 'ok': True}[('set_device', 0)]
+HOST_CHECK name=context_init_arm_env1 ok=True {'device': 0, 'method': 'torch.npu.set_device', 'current_device': 0, 'ok': True}[('set_device', 0)]
+HOST_CHECK name=compare_positive ok=True []
+HOST_CHECK name=compare_positive_bench ok=True 
+HOST_CHECK name=compare_neg_byte_diff ok=True 
+HOST_CHECK name=compare_neg_expected ok=True 
+HOST_CHECK name=compare_neg_missing_case ok=True 
+HOST_CHECK name=compare_neg_bench_regression ok=True 
+HOST_CHECK name=compare_neg_env_arm ok=True 
+HOST_CHECK name=compare_neg_missing_profiled ok=True 
+HOST_CHECK name=compare_neg_canary ok=True 
+HOST_CHECK name=compare_neg_env_field ok=True 
+HOST_CHECK name=compare_neg_counts ok=True 
+HOST_CHECK name=profiler_rows ok=True 10
+HOST_CHECK name=profiler_old_count ok=True 
+HOST_CHECK name=profiler_v2_count ok=True 
+HOST_CHECK name=profiler_no_cross_match ok=True 
+HOST_CHECK name=profiler_stats_median ok=True 7.0
+HOST_CHECK name=profiler_wrong_count_raises ok=True 
+HOST_CHECK name=profiler_wrong_kernel_zero ok=True 
+HOST_CHECK name=model_old_ok ok=True []
+HOST_CHECK name=model_new_ok ok=True []
+HOST_CHECK name=model_old_ms_3_1155 ok=True {'median': 3.1154999999999955, 'min': 3.1154999999999955, 'max': 3.1154999999999955, 'n': 8}
+HOST_CHECK name=model_v2_ms_0_16 ok=True {'median': 0.16, 'min': 0.16, 'max': 0.16, 'n': 8}
+HOST_CHECK name=model_cycle_61_702 ok=True {'median': 61.702, 'min': 61.702, 'max': 61.702, 'n': 8}
+HOST_CHECK name=model_old_final_1_6 ok=True 
+HOST_CHECK name=model_cross_arm_fails ok=True 
+HOST_CHECK name=model_wrong_count_fails ok=True 
+HOST_CHECK name=model_legacy_kernel_fails ok=True 
+HOST_CHECK name=model_compare_pass ok=True []
+HOST_CHECK name=model_compare_regression_fail ok=True 
+HOST_CHECK name=model_compare_not_ok_fail ok=True 
+HOST_CHECK name=decider_benefit ok=True []BENEFIT
+HOST_CHECK name=decider_no_benefit ok=True NO_BENEFIT
+HOST_CHECK name=decider_hard_fail ok=True HARD_FAIL
+HOST_CHECK name=decider_bad_repeats ok=True 
+HOST_CHECK name=py_compile_all ok=True 
+HOST_CHECK name=bash_n_build_w2_error_scan_isolated.sh ok=True 
+HOST_CHECK name=bash_n_run_w2_error_scan_device_window.sh ok=True 
+HOST_CHECK name=bash_n_npu_w2_error_scan_abba_n32_prereg.sh ok=True 
+HOST_CHECK name=runner_check_only ok=True W2_ERROR_SCAN_RUNNER_CHECK_ONLY verdict=PASS cases=56 steps=68 outputs=136 coverage_errors=0
+
+HOST_CHECK name=window_has_flock_n ok=True 
+HOST_CHECK name=window_has_window_lock ok=True 
+HOST_CHECK name=window_has_trap_on_exit_EXIT ok=True 
+HOST_CHECK name=window_has_trap_on_signal_INT_130_INT ok=True 
+HOST_CHECK name=window_has_systemctl_stop_ub950_api_service ok=True 
+HOST_CHECK name=window_has_PREFLIGHT_ONLY_1 ok=True 
+HOST_CHECK name=window_has_restore ok=True 
+HOST_CHECK name=window_has_prod_cache_before ok=True 
+HOST_CHECK name=window_has_CACHE_ISOLATION ok=True 
+HOST_CHECK name=window_has_RESTORE_DONE ok=True 
+HOST_CHECK name=window_has_UB950_EP_ERROR_SCAN_V2 ok=True 
+HOST_CHECK name=window_has_MODEL_BENCH ok=True 
+HOST_CHECK name=window_has_model_bench ok=True 
+HOST_CHECK name=window_has_W2_ERROR_SCAN_DEVICE_WINDOW_verdict_ ok=True 
+HOST_CHECK name=window_preflight_before_stop ok=True 
+HOST_CHECK name=window_restore_before_pass ok=True 
+HOST_CHECK name=window_no_placeholders ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_torch_npu_profiler ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_kernel_details_csv ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_bench_it ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_canaries_ok ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_monotonic_ok ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_selected_api ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_W2_ERROR_SCAN_CONTEXT_INIT ok=True 
+HOST_CHECK name=static_w2_error_scan_devi_init_npu_context ok=True 
+HOST_CHECK name=static_run_w2_error_scan__TRACE_DRIVER ok=True 
+HOST_CHECK name=static_run_w2_error_scan__profiler ok=True 
+HOST_CHECK name=static_run_w2_error_scan__MODEL_TIMEOUT ok=True 
+HOST_CHECK name=static_run_w2_error_scan__env_check_ok_txt ok=True 
+HOST_CHECK name=static_run_w2_error_scan__analysis_json ok=True 
+HOST_CHECK name=static_run_w2_error_scan__model_bench_compare_json ok=True 
+HOST_CHECK name=static_run_w2_error_scan__ARM_CONTEXT_INIT_MISSING ok=True 
+HOST_CHECK name=static_build_w2_error_sca_OVERLAY_DIR ok=True 
+HOST_CHECK name=static_build_w2_error_sca_setup_py_build_ext ok=True 
+HOST_CHECK name=static_build_w2_error_sca__C_baseline_so ok=True 
+HOST_CHECK name=static_build_w2_error_sca_strings ok=True 
+HOST_CHECK name=static_build_w2_error_sca_c_so_sha256 ok=True 
+HOST_CHECK name=static_build_w2_error_sca_probe_sha256 ok=True 
+HOST_CHECK name=static_build_w2_error_sca_direct_sha256 ok=True 
+HOST_CHECK name=static_build_w2_error_sca_py_sha256 ok=True 
+HOST_CHECK name=static_npu_w2_error_scan__ALLOW_TEMPLATE_EXEC ok=True 
+HOST_CHECK name=static_npu_w2_error_scan__W2_ERROR_SCAN_DEVICE_WINDO ok=True 
+HOST_CHECK name=static_npu_w2_error_scan__UB950_EP_ERROR_SCAN_V2 ok=True 
+HOST_CHECK name=static_npu_w2_error_scan__REPEATS ok=True 
+HOST_CHECK name=static_PREREG_GATE5_ABBA_driftA ok=True 
+HOST_CHECK name=static_PREREG_GATE5_ABBA_floor_ms ok=True 
+HOST_CHECK name=static_PREREG_GATE5_ABBA_pair1 ok=True 
+HOST_CHECK name=static_PREREG_GATE5_ABBA_W2_ERROR_SCAN_DEVICE_WINDO ok=True 
+HOST_CHECK name=pin_EXPECT_RUNNER_SHA ok=True a98fb9998af8c7ad8a27aed50d323ae0a3dd3e932fb94f53c51fd0e5b47f9e19
+HOST_CHECK name=pin_EXPECT_CASES_SHA ok=True 60265d94d78e40684e63a9dc4f9703298230f8889830ca5c3831ec8c74d1a837
+HOST_CHECK name=pin_EXPECT_PROFILER_SHA ok=True 2fed71f89ac7bd0c97dc2f6224d080f4dd6f4f1cdd0c7dd953f0e52d9b5098d3
+HOST_CHECK name=pin_EXPECT_COMPARE_SHA ok=True 28163963f619419c79471f035d09661e574b8d2db4b63e963e7c95a9a6ec17a1
+HOST_CHECK name=pin_EXPECT_MODEL_ANALYZER_SHA ok=True b0b6c505ba188426762dd21f19cf1e612613f9498959be25011ff84f670f3d81
+HOST_CHECK name=pin_EXPECT_MODEL_COMPARE_SHA ok=True f208c8aec591c80fae59a62cefa1ebfda1c2fc7e240ba8d48f7c38d5ae3e669f
+HOST_CHECK name=report_exists_REPORT.md ok=True 
+HOST_CHECK name=report_exists_README.md ok=True 
+HOST_CHECK name=report_has_build_w2_error_scan_isolated_sh ok=True 
+HOST_CHECK name=report_has_run_w2_error_scan_device_window_sh ok=True 
+HOST_CHECK name=report_has_w2_error_scan_device_runner_py ok=True 
+HOST_CHECK name=report_has_compare_w2_error_scan_parity_py ok=True 
+HOST_CHECK name=report_has_analyze_w2_error_scan_model_trace_py ok=True 
+HOST_CHECK name=report_has_compare_w2_error_scan_model_bench_py ok=True 
+HOST_CHECK name=report_has_PREREG_GATE5_ABBA_md ok=True 
+HOST_CHECK name=report_has_window_lock ok=True 
+HOST_CHECK name=report_has_trap ok=True 
+HOST_CHECK name=report_has_prod_cache ok=True 
+HOST_CHECK name=report_has_profiler ok=True 
+HOST_CHECK name=report_has_kernel_details_csv ok=True 
+HOST_CHECK name=report_has_56 ok=True 
+HOST_CHECK name=report_has_68 ok=True 
+HOST_CHECK name=report_has_NPU_RUN_NO ok=True 
+SELFTEST_W2_ERROR_SCAN_PACKAGE verdict=PASS checks=162 failed=0

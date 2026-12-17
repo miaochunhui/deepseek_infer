@@ -1,7 +1,10 @@
-# site/ — 《LLM部署》《deepseek》《deepseek flash》三页的生成器、机读数据与两道门
+# site/ — 《LLM部署》《deepseek》《deepseek flash》三主页面 + deepseek flash 三子页的生成器、机读数据与两道门
 
-- `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。三页：
-  `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（整体方案）。
+> 2026-12-16（module `2026-12-16.1`）：`deepseek flash` 新增 3 个独立子页 `950pr / rtx-pro-4500 / openrouter`，原页对应详情移入子页；主页面保留部署线总览、子页卡、B300 与口径。子页单独打印均 ≤2 页 A4，主三页连续打印仍 ≤2 页 A4。
+
+- `gen_pages.py`：确定性生成器（只读 `page-data.json`，不连集群/网络；同一输入两次生成逐字节一致）。页面：
+  `llm/index.html`（栏目入口）→ `llm/deepseek/index.html`（四条线总览）→ `llm/deepseek/deepseek-flash/index.html`（总览）；子页：
+  `llm/deepseek/deepseek-flash/950pr/index.html`（950PR 性能/形态/附录 A）、`.../rtx-pro-4500/index.html`（K8s RTX Pro 4500）、`.../openrouter/index.html`（OpenRouter 售卖入口与限电）。
   **2026-12-10 起（module `2026-12-10.1`，当日 `2026-12-10.2` 修订表 2 口径，`2026-12-10.3` 更新 v2.2 五点与售卖 API 实测，`2026-12-10.4` 更新 v2.3 五点同表 + 冷形状预编译覆盖；`2026-12-12.1` 更新 v2.4 五点同窗口重测 + 售卖服务复验）**：三页重写为「≤2 页 A4」精简版——删掉 ① 的历程流水与六张大表，把 ② 昇腾 950PR 更新为
   **8 卡自研 UB_MEM 两级 EP v2.4（decode 图捕获 + 动态 prefill 融合）** 的验收口径与五点性能表（N=1…32；**整节点口径**：8×950PR 是一个 EP8 实例同时服务 N 路请求，Prefill 为短/长提示词增量边际 tok/s、Decode 为 N 路合计 tok/s、单路用户 = 1 ÷ 每步；实测值本身就是整节点吞吐，不按单卡折算、也不乘以 8——`2026-12-10.1` 曾把 `N ÷ 每步` 误标为「tok/s/卡」，`2026-12-10.2` 全部改为「整节点」并在表注写明。`2026-12-10.3` 起表 2 改为逐步直接计时同表重测、旧 N=1「12.99 ms/步 ≈ 77 tok/s」差额差分伪影证伪；`2026-12-10.4` 为 v2.3 同表重测；`2026-12-12.1` 为 v2.4 同窗口基线/候选/PCIe 交替重测：N=1 decode 19.69 ms/步 ≈ 50.8 tok/s/用户、N=4 decode 30.42 ms/步（较 v2.3 −34.5%）与 prefill 边际 +281.2%、生产单图 18.76 ms/步 ≈ 53.3，同表 PCIe decode 全 N 落后 5.5–41.0%），
   ③ B300 压成 5 行规划/门序表（仍不给任何实测数字），④ OpenRouter 改为**双入口对照**（主推 `https://api.ai4everyone.top/ascend-950pr/v1`，
@@ -11,14 +14,14 @@
   `card`（`ascend_pill`、`deepseek_row`、`index_highlights`）；`k8s`（线上形态、验收、边界、`observed_at`/`observed` 现读、`api` 旧售卖入口）；
   `ascend`（形态、正确性、等价口径说明、`perf_unit`/`perf_headers`/`perf_rows`/`perf_note`、`api_note`；表 2 表头固定为整节点口径：`整节点 Prefill（tok/s）` / `decode 每步（ms）` / `整节点 Decode（tok/s）` / `单路用户（tok/s）` / `decode 相对 PCIe 基线`）；`openrouter.ascend`（Base/Models URL、验证时刻、
   `checks_total=14`、`model_requests=10`、`max_tokens_sum=496`、`verify_seconds=14.8`、能力/不支持/未声明、限电 `limits`）；`b300`（`status_label` + 5 行 `rows`）。
-- `out/`：生成物（三页 HTML + `MANIFEST.json`）。**不要手改**；改 `page-data.json` / `gen_pages.py` 后重生成并跑两道门。
+- `out/`：生成物（六页 HTML + `MANIFEST.json`）。**不要手改**；改 `page-data.json` / `gen_pages.py` 后重生成并跑两道门。
 - `check_page_sanitized.py`：**脱敏门**。扫描 `out/**/*.html`、`portal-module/module.json`、`page-data.json`；禁止 IPv4、集群/节点/站点名、内部绝对路径、
   设施术语（含 frp、Caddy、SNI、证书 等）、集群对象名、工单式判定码（含 `verdict=`）、镜像摘要与运行时开关名（含 `sha256`、`engram`、`eplb`、`rdma` 等）、
   16 位以上十六进制串。公开页只给对外摘要，逐条判定行留在 `docs/`、`ascend/`、`k8s/`、`openrouter/`。
 - `check_a4_budget.py`：**A4 预算门（2026-12-10 owner「压缩到 2 页 A4 以内」）**。用无头 Chromium（Playwright，`~/.cache/ms-playwright` 的 chromium）
   按 A4、9mm 页边距、打印背景把三页**按阅读顺序内联拼成一份连续文档**打印成 PDF，`pdfinfo` 的 `Pages` 即「本组三页合计页数」，必须 ≤2；
-  同时逐页单独打印的页数也须 ≤2。`--evidence DIR` 可把 `cluster.html`、`cluster.pdf` 与逐页 PDF 留在证据目录供人工复核/转图。
-  判定行：`SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 ...`。
+  同时逐页单独打印（含 3 个子页）的页数也须 ≤2。`--evidence DIR` 可把 `cluster.html`、`cluster.pdf` 与逐页 PDF 留在证据目录供人工复核/转图。
+  判定行：`SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:1 subpages=950pr:1,rtx:1,openrouter:1 ...`。
 - `portal-module/module.json` + `repo-fragment.json`：module 登记与仓库侧登记片段（由 `gen_pages.py --module-dir … --repo-fragment …` 一并写出，内容同源）。
   发布走 opensource 站点的 module release 路线（见 `docs/PLAN-20261208-consolidation-and-k8s-deploy.md` 表 9-2 与 `ascend/deploy/serving/README.md` §6 的页面发布记录）。
 
@@ -38,6 +41,32 @@ python3 -B site/check_page_sanitized.py --selftest      # 脱敏门阴性反证
 
 > 证据落点：3FS 于 2026-12-11 起不可用，新证据根统一 `/data/dev/tmp/ascend-ub950-n4opt-20261211/`；
 > 2026-12-10 及更早记录中的 `/hf3fs-jd/...` 路径为历史留证，不再要求当前存在。
+
+## 2026-12-15 修订（module `2026-12-15.1`：合并 7 卡开发机历史页入附录 A + 页首表 1）
+
+- 触发：owner 要求将 `/projects/opensource/llm-deploy/index.html` 入口下的页面合并为《deepseek flash》单页；主线保留四条部署线，历史 7 卡 950PR 开发机只进附录 A。本副本基线为 module `2026-12-13.2`（`out/MANIFEST.json` 与 `portal-module/module.json` 一致）；下方 `[待公网发布] 2026-12-13` 段落是更早的本地记录，不描述本轮基线。
+- 页面变更（`gen_pages.py` + `page-data.json`）：
+  - 页首新增 **表 1：DeepSeek 推理部署线一览**（K8s / 昇腾 950PR ×8 v2.5 / B300 / OpenRouter；五列：部署线/形态/状态（验收/现态，含时间）/口径边界/详见）；KPI 与状态拆开验收与当前态：K8s `已验收（单组非 HA，12-08）` + `当前公网 503 · 未在服务（12-10 18:01）`；950PR `已验收 · 主上游` + `2026-12-13 18:22 服务验收完成` + 非 SLA；B300 `规划中 · 未实施`；OpenRouter 950PR `已公网验证`，K8s 线入口保留当前 503。
+  - 保留 **表 2**（950PR v2.5 五点）、**表 3**（B300 规划）、**表 4**（OpenRouter 售卖入口）；表 2 注压缩为六点必读口径（整节点 / 重复与统计 / 相对基线 / Prefill / 不可混读 / 时延量级），保留不按单卡折算、NPU 利用率未采集、PCIe 单 run 不可称两轮、+0.2830%～+1.1289% 与 ±1% 漂移重叠、第 6 列是耗时降幅非吞吐提升、N=1 五点口径与生产 profile 不可混读、N=4 边际 Prefill −6.256%（严格时间 −6.194%）、N=32 跨 3 步、历史不可混比。
+  - 新增 **附录 A：7 卡 950PR 开发机历史实验（历史/实验，非生产，不与表 2 混比）** 与 **附表 A1**：7×950PR PCIe 开发机（无 UB）、EP7 + HCCL 回退、Graph-safe 7/7、112 路并发（7×16）、v13.5 N=16 的 Prefill 1674.5 tok/s/卡、Decode 174.8 tok/s/卡、单路 10.93 tok/s、TTFT_est 999 ms、TTFT_batch 2526.1 ms、v6 历史峰值 11696/8589 tok/s（仅历史对照，v6 旧配置）、v13.6–v13.8 为 gated 门控版本默认关闭（OFF）；冻结 2026-11-08。
+  - 脱敏：不含 IP、SSH、frps、TLS、`/home/mch` 等内部路径、旧仓库 a5 命令、判定码、哈希或运行时开关；旧页复杂实验表、SVG、版本调优与复现命令不合并。
+  - 页脚增加 `分类门户 llm-deploy` 链接（`../../../llm-deploy/index.html`）；面包屑链接保持；`title` / `h1` 仍为 `deepseek flash`。
+  - `page-data.json`：新增 `history_7card` 块，`load_data` 校验 4 行 × 3 列、冻结日期 2026-11-08 与必需历史事实；`edited_at=2026-12-15T11:20:00+08:00`、`module_version=2026-12-15.1`、`captured_at` 保持 `2026-12-13T18:22:42+08:00`；`build_registry` 的 summary 增加附录 A 说明。
+  - 打印版式：三页连续 ≤2 页 A4；打印字号/间距小幅收紧（正文 8pt、表格 6.9pt、页边距 9mm 不变），表 1–4 与附录 A 仍可见。
+- 本地门禁与产物（私有副本日志在 `logs/`，A4 证据在 `tmp/a4_final/`）：
+  - `SITE_GEN verdict=PASS pages=3 bytes=30402 edited_at=2026-12-15T11:20:00+08:00 release_ready=yes`；`SITE_GEN_GUARD_SELFTEST verdict=PASS want=7 caught=7`；两次生成 6 个文件 sha256 MATCH（`logs/hashes_final_run1.txt` / `logs/hashes_final_run2.txt`）。
+  - 生成物 sha256（前 16 位）：llm `e611d94da79d62bf`、deepseek `1c1d6ffe45744802`、flash `f34d0ae8ee977ac6`；`MANIFEST.json` `2fc36bb19d161c52`；`module.json` `2b28c1a7efe67776`；`repo-fragment.json` `4ace9323b910f647`。
+  - `PAGE_SANITIZED_SELFTEST verdict=PASS want=8 caught=8 clean_sample_findings=0`；`PAGE_SANITIZED verdict=PASS files=5 findings=0 rules_fired=0`。
+  - `SITE_A4_BUDGET verdict=PASS cluster_pages=2 max_pages=2 per_page=llm:1,deepseek:1,flash:2 cluster_pdf_bytes=760966`。
+- 发布状态：**本地合并与门禁已通过，尚未发布**。本轮只写私有副本，不联网、不 ssh、不 git push；正式发布由 owner 走 opensource module-release 路线，并在发布前现读确认 `module_version 2026-12-15.1` 未被占用。发布命令（本任务未执行）：
+  ```bash
+  python3 -B site/gen_pages.py --data site/page-data.json --out site/out \
+    --module-dir site/portal-module --repo-fragment site/portal-module/repo-fragment.json
+  python3 -B site/check_page_sanitized.py --selftest && python3 -B site/check_page_sanitized.py
+  python3 -B site/check_a4_budget.py --evidence /data/dev/tmp/<EVIDENCE_DIR>
+  # 然后按既有 module_release / compose / 公网回读流程发布并留证
+  ```
+- 上游文档待同步（不在本副本）：`docs/PLAN-20261209-ascend-ul950pr-ub-deploy.md`（补记 module `2026-12-15.1` 合并范围、门禁判定行与发布/回滚状态）；`docs/openrouter-950pr-provider.md`、`ascend/deploy/serving/README.md` 如需引用新表号，补附录 A / 附表 A1；分类门户 `llm-deploy/index.html` 与栏目页 `llm/deepseek/index.html` 按 IA 建议同步卡片状态（本任务不改）；旧 `ascend-950pr-dsv41f.html` 历史页脱敏/重定向待办。
 
 ## 2026-12-12 修订（module `2026-12-12.1`：v2.4 五点同窗口重测 + 售卖服务复验）
 

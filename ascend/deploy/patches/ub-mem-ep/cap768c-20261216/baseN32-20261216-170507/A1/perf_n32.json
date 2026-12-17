@@ -1,0 +1,307 @@
+{
+ "generated_at": "2026-12-16 17:08:02 +0800",
+ "host": "localhost.localdomain",
+ "script": "examples/experiments_pcie_metrics.py",
+ "mode": "baseline_cap768c_abba_A1_n32",
+ "protocol": {
+  "method": "direct engine.step() wall-clock per-step timing (no margin differencing)",
+  "prefill_step": "sum of all engine.step walls in max_tokens=1 run (covers chunked prefill; excludes final flush)",
+  "prefill_tok_s_whole_node": "(pt_long-pt_short)*N / (t_long-t_short) [tok/s, marginal]",
+  "ttft_ms_direct": "t_long: engine-side prefill total wall for N long prompts (excludes HTTP/network; not SLA)",
+  "decode_step": "requests max_tokens=1+K; decode walls = steps with all N outputs present and num_output_tokens>=2; median",
+  "decode_tok_s_user": "1000/decode_step_ms",
+  "decode_tok_s_whole_node": "N*1000/decode_step_ms",
+  "K": 16,
+  "repeats": 3,
+  "long_tokens_chars": 200,
+  "cudagraph_batch_size_interval": null,
+  "zero_overhead_scheduling": "1",
+  "prefill_attempt_interval": "1",
+  "nextn": "0",
+  "eplb": 0
+ },
+ "config": {
+  "ep": 8,
+  "dp_size": 8,
+  "batch": 2048,
+  "max_model_len": 32768,
+  "max_num_seqs": 32,
+  "gpu_mem": 0.85,
+  "ub_ep": "1",
+  "pcie_ep": "0",
+  "prompt_tokens_short": 1,
+  "prompt_tokens_long": 96
+ },
+ "ladder": [
+  {
+   "N": 32,
+   "prefill_step_ms_short": 256.291,
+   "prefill_step_ms_long": 1832.175,
+   "prefill_tok_s": 1929.08,
+   "ttft_ms_direct": 1832.17,
+   "decode_step_ms": 77.1334,
+   "decode_tok_s_user": 12.965,
+   "decode_tok_s_whole_node": 414.87,
+   "samples": {
+    "prefill_short_ms": [
+     257.923,
+     256.291,
+     254.293
+    ],
+    "prefill_long_ms": [
+     1829.887,
+     1837.157,
+     1832.175
+    ],
+    "prefill_long_step_counts": [
+     3,
+     3,
+     3
+    ],
+    "prefill_long_step_detail": [
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.7875,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1197.2456,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 629.8538,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ],
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.7782,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1204.4175,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 629.9617,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ],
+     [
+      {
+       "i": 0,
+       "kind": "step",
+       "wall_ms": 2.7822,
+       "outs": 0,
+       "min_out": null,
+       "max_out": null
+      },
+      {
+       "i": 1,
+       "kind": "step",
+       "wall_ms": 1198.4353,
+       "outs": 21,
+       "min_out": 1,
+       "max_out": 1
+      },
+      {
+       "i": 2,
+       "kind": "step",
+       "wall_ms": 630.9572,
+       "outs": 11,
+       "min_out": 1,
+       "max_out": 1
+      }
+     ]
+    ],
+    "decode_walls_median_ms": [
+     76.7314,
+     77.2226,
+     77.5502
+    ],
+    "decode_walls_min_ms": [
+     63.7622,
+     64.4722,
+     64.7175
+    ],
+    "decode_walls_max_ms": [
+     78.8534,
+     78.5856,
+     79.5502
+    ],
+    "decode_walls_all_ms": [
+     [
+      63.7622,
+      68.2802,
+      71.6901,
+      72.9656,
+      73.6654,
+      74.7745,
+      76.4873,
+      76.5422,
+      77.758,
+      77.5711,
+      77.6413,
+      78.1769,
+      76.9206,
+      78.0794,
+      78.5398,
+      78.8534
+     ],
+     [
+      64.4722,
+      69.1542,
+      71.5043,
+      73.7689,
+      75.2198,
+      75.0609,
+      75.7872,
+      76.9718,
+      77.4734,
+      77.5126,
+      77.8307,
+      78.2754,
+      78.1985,
+      78.2841,
+      78.2846,
+      78.5856
+     ],
+     [
+      64.7175,
+      69.1562,
+      71.7041,
+      74.0169,
+      74.5767,
+      74.7695,
+      75.8737,
+      77.2951,
+      77.8052,
+      77.8558,
+      78.3469,
+      77.9985,
+      78.0413,
+      78.8823,
+      79.1637,
+      79.5502
+     ]
+    ],
+    "decode_steps_per_rep": [
+     16,
+     16,
+     16
+    ]
+   },
+   "capacity_overflow": {
+    "rank": 0,
+    "n_buffers": 1,
+    "capacity": 0,
+    "pad": 0,
+    "bad_meta": 0,
+    "buffers": [
+     {
+      "capacity": 0,
+      "pad": 0,
+      "bad_meta": 0
+     }
+    ],
+    "path": {
+     "required": false,
+     "fast_tn_env_enabled": true,
+     "fast_env_enabled": true,
+     "report": [
+      {
+       "cap_policy": "tiered",
+       "cap_tiers": [
+        [
+         4,
+         6.0,
+         16,
+         "cap6"
+        ],
+        [
+         16,
+         8.0,
+         32,
+         "default"
+        ],
+        [
+         32,
+         8.0,
+         80,
+         "margin80"
+        ]
+       ],
+       "cap_sigma": 8.0,
+       "cap_margin": 32,
+       "watch_overflow": true,
+       "last_cap_tier": "cap6",
+       "last_fast_tn": false,
+       "num_max_tokens_per_rank": 2048,
+       "hidden": 5120,
+       "num_topk": 6,
+       "capA": 98304,
+       "capB": 24576,
+       "last_n": 192,
+       "last_capacity": 12,
+       "last_m_recv": 98,
+       "last_m_pad_max": 3328
+      }
+     ],
+     "static_cache_TN": [
+      {
+       "T": 32,
+       "K": 6,
+       "E": 416,
+       "align": 64,
+       "C": 180,
+       "m_recv": 720,
+       "n": 192,
+       "fast_tn": true,
+       "fast_t1": false
+      }
+     ],
+     "checks": [],
+     "ok": true
+    },
+    "gate": "PASS"
+   }
+  }
+ ],
+ "updated_at": "2026-12-16 17:08:18 +0800",
+ "capacity_gate": {
+  "verdict": "PASS",
+  "rank": 0,
+  "require_fast_tn": false,
+  "cap_sigma_env": null,
+  "cap_margin_env": null,
+  "fast_tn_env": "1",
+  "fast_tn_enabled": true,
+  "fast_env": "1",
+  "fast_env_enabled": true,
+  "failures": []
+ }
+}

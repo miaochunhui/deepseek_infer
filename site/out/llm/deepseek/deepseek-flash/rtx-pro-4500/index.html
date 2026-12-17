@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deepseek flash · RTX Pro 4500（K8s 单组非 HA） · ai4everyone 公开页</title>
+<meta name="description" content="K8s RTX Pro 4500 线：形态与验收、当前公网 503 现态、对外售卖入口与限电、能力与边界。">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
+*{box-sizing:border-box}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:20px 20px 36px}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.crumbs{font-size:12px;color:var(--ink2);margin-bottom:8px}
+h1{font-size:24px;margin:0 0 4px;line-height:1.25}
+h2{font-size:16.5px;margin:16px 0 6px;padding-top:7px;border-top:1px solid var(--line)}
+h3{font-size:14px;margin:10px 0 4px}
+p{margin:4px 0}ul,ol{margin:4px 0;padding-left:20px}li{margin:1px 0}
+.lead{color:var(--ink2)}
+table{border-collapse:collapse;width:100%;margin:4px 0;font-size:12px;line-height:1.42;background:var(--card)}
+th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{background:#eef1f6;white-space:nowrap}
+caption{caption-side:top;text-align:left;font-size:11.5px;font-weight:700;color:var(--ink2);padding:6px 0 2px}
+code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}
+.card h3{margin-top:0}
+.note{border-left:3px solid var(--accent);background:#eef3ff;padding:6px 10px;border-radius:0 6px 6px 0;margin:8px 0;font-size:12px;color:var(--ink2)}
+.kpi{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;min-width:130px;flex:1 1 130px}
+.kpi b{display:block;font-size:13.5px;color:var(--ink)}.kpi span{font-size:11px;color:var(--ink2);line-height:1.35;display:block}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;border:1px solid transparent;vertical-align:middle}
+.pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
+.pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
+.pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.history{background:#eef1f6;color:#475467;border-color:#d0d5dd}
+.curve{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 10px 6px;background:var(--card)}
+.curve svg{display:block;width:100%;height:auto}
+.curve figcaption{font-size:11.5px;color:var(--ink2);margin-top:4px}
+footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
+.small{font-size:11.5px;color:var(--ink2)}
+.subnav{margin:6px 0 10px;font-size:12px}.subnav a{margin-right:10px}
+@page{size:A4;margin:9mm}
+@media print{
+body{background:#fff;font-size:8pt;line-height:1.3}
+.wrap{max-width:none;padding:0}
+h1{font-size:14pt}h2{font-size:9.8pt;margin:4pt 0 1.5pt;padding-top:2pt}h3{font-size:8.4pt;margin:3pt 0 1pt}
+p{margin:1.5pt 0}ul,ol{margin:1.5pt 0;padding-left:13pt}li{margin:0.3pt 0}
+table{font-size:6.9pt;line-height:1.23;margin:1pt 0}
+th,td{padding:1pt 2.7pt}caption{font-size:7.2pt;padding:1.8pt 0 0.4pt}
+code{font-size:6.8pt}
+.card{padding:3pt 6pt;margin:3pt 0;border-radius:4pt}
+.note{padding:2pt 5pt;margin:3pt 0}
+.kpi{margin:2.5pt 0;gap:3pt}.kpi div{padding:2.5pt 4pt;min-width:0;flex:1 1 0;border-radius:3pt}.kpi b{font-size:8pt}.kpi span{font-size:6.6pt;line-height:1.22}
+.lead,.small,.note{font-size:7.2pt}.small{line-height:1.28}
+.curve{margin:3pt 0;padding:2pt 4pt 1pt;border-radius:4pt}
+.curve figcaption{font-size:6.6pt;margin-top:1pt}
+footer{font-size:6.5pt;margin-top:3pt;padding-top:2pt}
+.crumbs{font-size:7pt;margin-bottom:2pt}
+.pill{font-size:6.4pt;padding:0 3.5pt}
+.screen-only{display:none}
+tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="crumbs"><a href="../../../../index.html">开源项目</a> / <a href="../../../../llm/index.html">LLM部署</a> / <a href="../../../../llm/deepseek/index.html">deepseek</a> / <a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash</a> / RTX Pro 4500</nav>
+
+<h1>RTX Pro 4500</h1>
+<p class="small subnav"><a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash 总览</a> · <a href="../../../../llm/deepseek/deepseek-flash/950pr/index.html">950PR</a> · <b>RTX Pro 4500</b> · <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
+<p class="lead"><b>K8s RTX Pro 4500</b>：4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA；已验收（单组非 HA，12-08），当前公网 503（12-10 18:01，未在服务）。</p>
+<h2 id="status">1. 形态、验收与现态</h2>
+<table><caption>表 1：K8s RTX Pro 4500 形态、验收与现态（主快照 2026-12-13 18:22（+08））</caption>
+<thead><tr><th>项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>形态</td><td>4 节点 × 6 卡 = 24 卡（TP24 / EP24），SGLang，共享存储只读权重 475.24 GiB（48 分片）</td></tr>
+<tr><td>验收</td><td>12-08 23:06:26 与 23:17:48 两次真实验收通过（间隔 681.74 s，副本集合、所在节点与重启计数均未变化）</td></tr>
+<tr><td>现态</td><td>2026-12-10 18:01（+08）：公网 /v1 健康探针 503（无健康上游，未在服务）；入口与限电配置保留，恢复时间由 owner 决定</td></tr>
+<tr><td>边界</td><td>单组四节点任一节点故障即停（非高可用）；整组调度需四节点同时各 ≥6 张空闲卡，共享池上要等窗口；不发布性能、并发与长上下文数据</td></tr>
+</tbody></table>
+<h2 id="api">2. 对外售卖入口与限电（K8s 线）</h2>
+<table><caption>表 2：K8s 线对外售卖入口与限电（主快照 2026-12-13 18:22（+08））</caption>
+<thead><tr><th>项</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>OpenAI 兼容 Base URL</td><td><code>https://api.ai4everyone.top/v1</code></td></tr>
+<tr><td>Models API URL</td><td><code>https://api.ai4everyone.top/v1/models</code></td></tr>
+<tr><td>模型与形态</td><td><code>deepseek-v4.1-flash</code>；4×6 卡 TP24 单组</td></tr>
+<tr><td>限电/上下文</td><td>并发 <b>1</b>；输出 ≤<b>512</b>；请求体 ≤<b>128</b> KiB；300 s 滑窗执行 ≤<b>20%</b>；超限 429 + <code>Retry-After: 30</code>；上下文 32768 token</td></tr>
+<tr><td>能力/声明</td><td>声明：流式、工具调用（非流式 / 流式 / 多轮）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）；不声明：并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延</td></tr>
+<tr><td>状态</td><td><span class="pill ok">已验收（单组非 HA，12-08）</span> <span class="pill bad">当前公网 503 · 未在服务（12-10 18:01）</span><br><span class="small">2026-12-10 18:01（+08）公网探针 503；入口保留，恢复由 owner 决定</span></td></tr>
+</tbody></table>
+<p class="small"><b>说明</b>：不发布性能、并发与长上下文数据；功能验证非性能测试；非高可用。售卖入口总览与 950PR 线见 <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter 子页</a>；部署线总览见 <a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash</a>。</p>
+
+<footer>ai4everyone 公开页 · deepseek flash · RTX Pro 4500 · 快照 2026-12-13T18:22:42+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+</div>
+</body>
+</html>

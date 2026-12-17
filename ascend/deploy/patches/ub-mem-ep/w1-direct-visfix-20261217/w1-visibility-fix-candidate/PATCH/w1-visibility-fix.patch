@@ -1,0 +1,100 @@
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp
+@@ -733,6 +733,9 @@
+     asc_copy_ub2gm_align(meta_out, reinterpret_cast<__ubuf__ uint8_t*>(out_pack), 1, total_bytes, 0, 0, 0);
+     asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+     asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    // Visibility fix: publish meta_pack (perm/order_back/valid_back) to DDR before the following
++    // SIMT/MTE2 consumers (ub_direct_back_meta, gather_rows) read it on another engine.
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
+ }
+ #endif
+ 
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+@@ -190,27 +190,36 @@
+ #include <simt_api/device_sync_functions.h>
+ namespace deep_ep_direct {
+ constexpr int kBackMetaThreads = 160;
++constexpr int64_t kBackMetaExtStride = 32;  // extension prefix covering rid/kind/need (64 B total)
++static_assert(kBackMetaExtStride >= kExtKindOff + 4, "staged extension prefix must cover rid/kind");
++constexpr int64_t kBackMetaValidBytes = ((kMaxRecv + 31) / 32) * 32;
++struct alignas(32) DirectBackMetaUB {
++    alignas(32) int64_t perm[kMaxRecv];
++    alignas(32) int64_t order_back[kMaxRecv];
++    alignas(32) uint8_t valid_back[kBackMetaValidBytes];
++    alignas(32) uint8_t ext[kMaxRecv * kBackMetaExtStride];
++};
++static_assert(sizeof(DirectBackMetaUB) <= kUbBudget,
++              "ub_direct_back_meta_kernel staged UB exceeds the 64 KiB direct budget");
+ __simt_vf__ __aicore__ __launch_bounds__(kBackMetaThreads) void direct_back_meta_simt(
+-        __gm__ uint8_t* recv_pad, __gm__ int64_t* perm, __gm__ int64_t* order_back,
+-        __gm__ uint8_t* valid_back, __gm__ int32_t* rid_back, __gm__ int32_t* kind_back,
+-        int32_t m_recv, int32_t n, int32_t H, int32_t M) {
++        __ubuf__ DirectBackMetaUB* ub, __gm__ int32_t* rid_back, __gm__ int32_t* kind_back,
++        int32_t m_recv, int32_t n) {
+     const int tid = static_cast<int>(threadIdx.x);
+-    const int64_t rb = static_cast<int64_t>(M) * 2;
+-    const int64_t ext_off = static_cast<int64_t>(H) * 2 + kExtOff;
+     for (int j = tid; j < m_recv; j += kBackMetaThreads) {
+         int32_t rid = -1;
+         int32_t kind = 0;
+-        const int32_t vb_word = asc_ldcg(reinterpret_cast<__gm__ int32_t*>(valid_back) + (j >> 2));
+-        const uint8_t vb = static_cast<uint8_t>((vb_word >> ((j & 3) * 8)) & 0xff);
++        // Visibility fix: read everything from UB staged by MTE2 below; no SIMT GM loads of the
++        // freshly written metadata/extension. valid_back is read byte-wise (no 4 B packing assumption).
++        const uint8_t vb = ub->valid_back[j];
+         if (vb != 0) {
+-            const int64_t pos = asc_ldcg(order_back + j);
++            const int64_t pos = ub->order_back[j];
+             if (pos >= 0 && pos < m_recv) {
+-                const int64_t r = asc_ldcg(perm + pos);
++                const int64_t r = ub->perm[pos];
+                 if (r >= 0 && r < m_recv) {
+-                    __gm__ uint8_t* e = recv_pad + r * rb + ext_off;
+-                    const int32_t erid = asc_ldcg(reinterpret_cast<__gm__ int32_t*>(e + kExtRidOff));
++                    __ubuf__ uint8_t* e = ub->ext + r * kBackMetaExtStride;
++                    const int32_t erid = *reinterpret_cast<__ubuf__ int32_t*>(e + kExtRidOff);
+                     const uint32_t ekind = static_cast<uint32_t>(
+-                        asc_ldcg(reinterpret_cast<__gm__ int32_t*>(e + kExtKindOff)));
++                        *reinterpret_cast<__ubuf__ uint32_t*>(e + kExtKindOff));
+                     if (erid >= 0 && erid < n && (ekind == 1U || ekind == 2U)) {
+                         rid = erid;
+                         kind = static_cast<int32_t>(ekind);
+@@ -232,15 +241,29 @@
+     AscendC::InitSocState();
+     if (AscendC::GetBlockIdx() != 0)
+         return;
+-    asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
+-    asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
+-    asc_vf_call<direct_back_meta_simt>(dim3(kBackMetaThreads, 1, 1),
+-        recv_pad, reinterpret_cast<__gm__ int64_t*>(perm),
+-        reinterpret_cast<__gm__ int64_t*>(order_back), valid_back,
++    __ubuf__ __align__(32) uint8_t ub_bytes[sizeof(DirectBackMetaUB)];
++    auto* ub = reinterpret_cast<__ubuf__ DirectBackMetaUB*>(ub_bytes);
++    const int64_t row_bytes = M * 2;
++    const uint32_t perm_bytes = static_cast<uint32_t>((m_recv * 8 + 31) & ~static_cast<int64_t>(31));
++    const uint32_t vb_bytes = static_cast<uint32_t>(((m_recv + 31) / 32) * 32);
++    // Stage the recv_meta outputs (perm/order_back/valid_back) and the 32 B rid/kind prefix of each
++    // recv_pad extension into UB with MTE2.  The producer ub_tn_recv_meta ends with a DDR barrier;
++    // MTE2 reads bypass the scalar/SIMT DCache so no stale line can be observed.
++    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->perm), perm, 1, perm_bytes,
++                         0, 0, true, 0, 0, 0);
++    asc_copy_gm2ub_align(reinterpret_cast<__ubuf__ uint8_t*>(ub->order_back), order_back, 1, perm_bytes,
++                         0, 0, true, 0, 0, 0);
++    asc_copy_gm2ub_align(ub->valid_back, valid_back, 1, vb_bytes, 0, 0, true, 0, 0, 0);
++    asc_copy_gm2ub_align(ub->ext, recv_pad + H * 2 + kExtOff,
++                         static_cast<uint32_t>(m_recv), static_cast<uint32_t>(kBackMetaExtStride),
++                         0, 0, true, 0, static_cast<uint64_t>(row_bytes),
++                         static_cast<uint32_t>(kBackMetaExtStride));
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_vf_call<direct_back_meta_simt>(dim3(kBackMetaThreads, 1, 1), ub,
+         reinterpret_cast<__gm__ int32_t*>(rid_back),
+         reinterpret_cast<__gm__ int32_t*>(kind_back),
+-        static_cast<int32_t>(m_recv), static_cast<int32_t>(n),
+-        static_cast<int32_t>(H), static_cast<int32_t>(M));
++        static_cast<int32_t>(m_recv), static_cast<int32_t>(n));
+     asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
+     asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
+     AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();

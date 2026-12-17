@@ -1,0 +1,87 @@
+{
+  "verdict": "W1_HOST_SIM_PASS_WITH_FINDINGS",
+  "runtime_s": 33.03,
+  "clean_cases": 211,
+  "clean_pass": 211,
+  "clean_fail": 0,
+  "tier_cases": 60,
+  "cross_cases": 147,
+  "all_invalid_cases": 4,
+  "replay_cases": 7,
+  "replay_pass": 7,
+  "negative_cases": 49,
+  "negative_pass": 48,
+  "layout_checks": 43,
+  "layout_pass": 43,
+  "assoc_probe_cases": 2,
+  "protocol_failures": [],
+  "failed_assertions": [
+    {
+      "case": "neg:twin_need_coverage_unexpected_slot",
+      "assertion": "expected_detection",
+      "detail": "P1 relay_reduce has no coverage scan: relay_err=0 token_err=0 bad_combine=0 y_differs_from_ref=True",
+      "severity": "gap"
+    },
+    {
+      "case": "assoc_probe:catastrophic_cancellation_T1",
+      "assertion": "fp32_assoc_ulp_le_1_gate",
+      "detail": "old=0 new=1 exact=2 ulp=16256 (>1)",
+      "severity": "finding"
+    },
+    {
+      "case": "assoc_probe:wide_exponent_random_T32",
+      "assertion": "fp32_assoc_ulp_le_1_gate",
+      "detail": "max_ulp=7 diff_tokens=30/256 max_abs=2048.0",
+      "severity": "finding"
+    }
+  ],
+  "known_findings": [
+    {
+      "case": "layout:tight_doc",
+      "assertion": "DESIGN_tight_old_rows_range_typo",
+      "detail": "DESIGN table says tight old rows 0..5759; actual old_rows=capA+capB+8=5768 (0..5767); direct_base=62,017,536 and total_rows=6,136 match 5,768+368"
+    },
+    {
+      "case": "neg:twin_need_coverage_unexpected_slot",
+      "assertion": "expected_detection_NOT_OBSERVED",
+      "detail": "P1 relay_reduce has no coverage scan: relay_err=0 token_err=0 bad_combine=0 y_differs_from_ref=True"
+    },
+    {
+      "case": "assoc_probe",
+      "assertion": "fp32_assoc_ulp_le_1_gate_FAILED_ON_CONSTRUCTED_CANCELLATION",
+      "detail": "CONSTRUCTED cancellation shows old=0 new=1 exact=2 ulp=16256 > 1; route multiset identical"
+    },
+    {
+      "case": "assoc_probe",
+      "assertion": "wide_random_ulp_le_1_gate_FAILED",
+      "detail": "max_ulp=7 diff_tokens=30/256 max_abs=2048.0 order_changed=209/256"
+    }
+  ],
+  "protocol_failure_count": 0,
+  "failed_assertion_count": 3,
+  "known_finding_count": 4,
+  "tier_C": {
+    "1": 12,
+    "2": 24,
+    "4": 36,
+    "8": 70,
+    "16": 101,
+    "24": 205,
+    "32": 224
+  },
+  "tier_m": {
+    "1": 48,
+    "2": 96,
+    "4": 144,
+    "8": 280,
+    "16": 404,
+    "24": 820,
+    "32": 896
+  },
+  "design_sha256": "8a92966730c91c466e5dc895ba6d9f410fb8c0a82da3a22df889c52ddf67250a",
+  "snapshot_pins": {
+    "ub_ep.py": "1cfafbd97a742c4ec54c79fcb318ab02eba299a10c9060c9111b0d5324357c63",
+    "ub_ep_tn.hpp": "98fc93ee0a663c6f784caa9492de6058ae2eb08d4917f0c8829c5ada53b04ad5",
+    "ub_ep_t1.hpp": "0d3579337fa26cae66a7f1eb6c7eedeaacf8b698e987df6283c9cdfc23e7c766"
+  }
+}

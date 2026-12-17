@@ -1,0 +1,191 @@
+HOST_CHECK name=matrix_root_cases ok=True got=45
+HOST_CHECK name=matrix_output_entries ok=True got=53
+HOST_CHECK name=matrix_class_counts ok=True {'root_cases': 45, 'output_entries': 53, 'parity': 12, 'neg': 25, 'graph': 4, 'multistep': 4}
+HOST_CHECK name=matrix_T_4_8_16_32 ok=True [4, 8, 16, 32]
+HOST_CHECK name=matrix_bias_0_1_2 ok=True [0, 1, 2]
+HOST_CHECK name=matrix_fault_injections ok=True ['bad_flags', 'bad_kind', 'bad_rid', 'bad_seq', 'bad_status', 'invalid_route', 'none']
+HOST_CHECK name=matrix_has_multistep ok=True 
+HOST_CHECK name=matrix_has_graph ok=True 
+HOST_CHECK name=matrix_short_n ok=True 
+HOST_CHECK name=gate_layer_us_45 ok=True 
+HOST_CHECK name=gate_chunk_64 ok=True 
+HOST_CHECK name=target_band_info ok=True 
+HOST_CHECK name=patch_copy_exists ok=True 
+HOST_CHECK name=patch_sha ok=True ed1a86629b46b75a6752d51278dfa6b64ad615b765d43a9dd79c5f38ea85d8af
+HOST_CHECK name=probe_sha_matches_candidate ok=True 8b0482bdd6b5bf3a712df3b905c692610f71835deee1341d0ffa3f2fe62b48ab
+HOST_CHECK name=header_sha_matches_candidate ok=True b035a77607ad9d6961e9dfd57ad5a74c8d503464ab91f1a7961ea35668bd5389
+HOST_CHECK name=pin_format_py ok=True e70aff8a6ff3
+HOST_CHECK name=base_pins_distinct_probe ok=True 
+HOST_CHECK name=base_c_so_pin_expected ok=True 
+HOST_CHECK name=bf16_round_basic ok=True [16256, 32768, 32640, 0]
+HOST_CHECK name=bf16_round_tie_to_even ok=True [16258, 16256]
+HOST_CHECK name=bf16_to_f32 ok=True 
+HOST_CHECK name=slot_stride ok=True 
+HOST_CHECK name=oracle_valid_counts ok=True {'token_err': 0, 'bad_combine': 0}
+HOST_CHECK name=oracle_route_pattern ok=True [1, 1, 2, 0, 1, 2]
+HOST_CHECK name=oracle_token0_bit_exact ok=True 
+HOST_CHECK name=oracle_nonzero_y ok=True 
+HOST_CHECK name=oracle_fault_T4_bad_seq ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T4_bad_rid ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T4_bad_kind ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T4_bad_flags ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T4_invalid_route ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T4_bad_status ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T8_bad_seq ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T16_bad_rid ok=True err_tokens=1
+HOST_CHECK name=oracle_fault_T32_bad_status ok=True err_tokens=1
+HOST_CHECK name=oracle_short_n ok=True [0, 0, 0, 1]
+HOST_CHECK name=oracle_T4_bias0_parity ok=True 
+HOST_CHECK name=oracle_T4_bias1_parity ok=True 
+HOST_CHECK name=oracle_T4_bias2_parity ok=True 
+HOST_CHECK name=oracle_T8_bias0_parity ok=True 
+HOST_CHECK name=oracle_T8_bias1_parity ok=True 
+HOST_CHECK name=oracle_T8_bias2_parity ok=True 
+HOST_CHECK name=oracle_T16_bias0_parity ok=True 
+HOST_CHECK name=oracle_T16_bias1_parity ok=True 
+HOST_CHECK name=oracle_T16_bias2_parity ok=True 
+HOST_CHECK name=oracle_T32_bias0_parity ok=True 
+HOST_CHECK name=oracle_T32_bias1_parity ok=True 
+HOST_CHECK name=oracle_T32_bias2_parity ok=True 
+HOST_CHECK name=chunk64_equal_positive ok=True 
+HOST_CHECK name=chunk64_equal_detects_byte_diff ok=True 
+HOST_CHECK name=chunk64_equal_detects_len_diff ok=True 
+HOST_CHECK name=chunk64_equal_nonmultiple_len ok=True 
+HOST_CHECK name=microbench_gate_boundary ok=True 
+HOST_CHECK name=microbench_gate_below ok=True 
+HOST_CHECK name=compare_positive_pass ok=True verdict=PASS errs=[] entries=53
+HOST_CHECK name=compare_positive_microbench ok=True 
+HOST_CHECK name=compare_negative_byte_diff ok=True errs=2
+HOST_CHECK name=compare_negative_microbench_gate ok=True ['microbench_gate_fail:persistent_layer_us=45.500>45.000']
+HOST_CHECK name=compare_negative_graph_skip ok=True ['env1_graph_not_pass:T4_graph_replay']
+HOST_CHECK name=compare_negative_missing_case ok=True ['missing_case:T8_graph_replay', 'entry_set_mismatch']
+HOST_CHECK name=compare_negative_envflag ok=True ['env1:env1 persistent flag not on']
+HOST_CHECK name=compare_negative_expected_error ok=True ['env1_expected_err_min:T4_bad_seq']
+HOST_CHECK name=abba_benefit ok=True {'a_mean': 10.0, 'b_mean': 9.0, 'savings_ms': 1.0, 'savings_pct': 10.0, 'drift_a': 0.0, 'drift_b': 0.0, 'floor_ms': 0.5, 'pair1': 1.0, 'pair2': 1.0, 'verdict': 'BENEFIT'}
+HOST_CHECK name=abba_no_benefit ok=True {'a_mean': 10.0, 'b_mean': 9.8, 'savings_ms': 0.1999999999999993, 'savings_pct': 1.9999999999999927, 'drift_a': 0.0, 'drift_b': 0.0, 'floor_ms': 0.5, 'pair1': 0.1999999999999993, 'pair2': 0.1999999999999993, 'verdict': 'NO_BENEFIT'}
+HOST_CHECK name=abba_drift_fail ok=True {'a_mean': 10.05, 'b_mean': 9.0, 'savings_ms': 1.0500000000000007, 'savings_pct': 10.447761194029857, 'drift_a': 0.9999999999999963, 'drift_b': 0.0, 'floor_ms': 0.5, 'pair1': 1.0, 'pair2': 1.0999999999999996, 'verdict': 'HARD_FAIL'}
+HOST_CHECK name=abba_pair_fail ok=True {'a_mean': 10.0, 'b_mean': 9.55, 'savings_ms': 0.4499999999999993, 'savings_pct': 4.499999999999993, 'drift_a': 0.0, 'drift_b': 14.606741573033696, 'floor_ms': 0.5, 'pair1': -0.1999999999999993, 'pair2': 1.0999999999999996, 'verdict': 'HARD_FAIL'}
+HOST_CHECK name=abba_threshold_arg ok=True 
+HOST_CHECK name=decider_benefit ok=True BENEFIT
+HOST_CHECK name=decider_gate5_flag_required ok=True ['A1 repeat 1 gate5_pass false']
+HOST_CHECK name=decider_cap8_required ok=True ['A1 repeat 0 cap_pass=7 want=8']
+HOST_CHECK name=decider_env_required ok=True ['A1 repeat 0 env=1 want=0']
+HOST_CHECK name=decider_repeats_ge3 ok=True ['B2 repeats=2 want>=3']
+HOST_CHECK name=py_compile_all ok=True files=5
+HOST_CHECK name=bash_n_run_w22_device_parity_window.sh ok=True 
+HOST_CHECK name=bash_n_build_w22_isolated.sh ok=True 
+HOST_CHECK name=bash_n_npu_w22_gate5_abba_n32_prereg.sh ok=True 
+HOST_CHECK name=runner_has_UB950_EP_COMB_FINAL_PERSISTENT ok=True 
+HOST_CHECK name=runner_has_UB950_EP_COMBINE_DIRECT ok=True 
+HOST_CHECK name=runner_has_ub_tn_combine_final_direct ok=True 
+HOST_CHECK name=runner_has_ub_direct_error_scan ok=True 
+HOST_CHECK name=runner_has_NPUGraph ok=True 
+HOST_CHECK name=runner_has_g.replay() ok=True 
+HOST_CHECK name=runner_has_oracle_output ok=True 
+HOST_CHECK name=runner_has_final_only ok=True 
+HOST_CHECK name=runner_has_final_plus_scan ok=True 
+HOST_CHECK name=runner_has_LAYER_US_GATE ok=True 
+HOST_CHECK name=runner_has_token_err ok=True 
+HOST_CHECK name=runner_has_bad_combine ok=True 
+HOST_CHECK name=runner_has_pins_file ok=True 
+HOST_CHECK name=runner_has__C.cpython-312-x86_64-linux-gnu.so ok=True 
+HOST_CHECK name=runner_has_64 ok=True 
+HOST_CHECK name=runner_graph_fail_not_skip_as_pass ok=True 
+HOST_CHECK name=runner_requires_env1_flag ok=True 
+HOST_CHECK name=window_has_flock_-n ok=True 
+HOST_CHECK name=window_has_window.lock ok=True 
+HOST_CHECK name=window_has_trap_on_exit_EXIT ok=True 
+HOST_CHECK name=window_has_trap_'on_signal_INT_130'_INT ok=True 
+HOST_CHECK name=window_has_trap_'on_signal_TERM_143'_TERM ok=True 
+HOST_CHECK name=window_has_systemctl_stop_ub950-api.service ok=True 
+HOST_CHECK name=window_has_systemctl_start_ub950-api.service ok=True 
+HOST_CHECK name=window_has_healthz ok=True 
+HOST_CHECK name=window_has_NRestarts ok=True 
+HOST_CHECK name=window_has_npu-smi ok=True 
+HOST_CHECK name=window_has_PREFLIGHT_ONLY ok=True 
+HOST_CHECK name=window_has_PROD_DJ ok=True 
+HOST_CHECK name=window_has_EP_JIT_CACHE_DIR ok=True 
+HOST_CHECK name=window_has_UB950_EP_COMB_FINAL_PERSISTENT ok=True 
+HOST_CHECK name=window_has_run_arm_E0_0 ok=True 
+HOST_CHECK name=window_has_run_arm_E1_1 ok=True 
+HOST_CHECK name=window_has_W22_DEVICE_PARITY_PREFLIGHT ok=True 
+HOST_CHECK name=window_has_W22_DEVICE_PARITY_WINDOW ok=True 
+HOST_CHECK name=window_has_exit_98 ok=True 
+HOST_CHECK name=window_has_exit_5 ok=True 
+HOST_CHECK name=window_has_exit_4 ok=True 
+HOST_CHECK name=window_has_exit_3 ok=True 
+HOST_CHECK name=window_has_compare_w22_parity.py ok=True 
+HOST_CHECK name=window_has_FATAL_OUT_exists ok=True 
+HOST_CHECK name=window_has_pins_file_missing ok=True 
+HOST_CHECK name=window_has_ub_tn_combine_final_direct_persistent ok=True 
+HOST_CHECK name=window_has_CACHE_ISOLATION ok=True 
+HOST_CHECK name=window_has_RESTORE_DONE ok=True 
+HOST_CHECK name=window_has_EXPECT_RUNNER_SHA ok=True 
+HOST_CHECK name=window_has_EXPECT_COMPARE_SHA ok=True 
+HOST_CHECK name=window_has_EXPECT_CASES_SHA ok=True 
+HOST_CHECK name=window_placeholders_replaced ok=True 
+HOST_CHECK name=window_preflight_exits_before_stop ok=True 
+HOST_CHECK name=window_restore_before_verdict ok=True 
+HOST_CHECK name=build_has_cp_-a ok=True 
+HOST_CHECK name=build_has_patch_-p1 ok=True 
+HOST_CHECK name=build_has_setup.py_build_ext_--build-lib ok=True 
+HOST_CHECK name=build_has_--build-temp ok=True 
+HOST_CHECK name=build_has_EP_JIT_CACHE_DIR ok=True 
+HOST_CHECK name=build_has_refuse_site_packages ok=True 
+HOST_CHECK name=build_has_refuse_prod ok=True 
+HOST_CHECK name=build_has_WANT_PROBE ok=True 
+HOST_CHECK name=build_has_WANT_HEADER ok=True 
+HOST_CHECK name=build_has_WANT_PATCH ok=True 
+HOST_CHECK name=build_has__C.baseline.so ok=True 
+HOST_CHECK name=build_has_strings ok=True 
+HOST_CHECK name=build_has_c_so_sha256 ok=True 
+HOST_CHECK name=build_has_probe_sha256 ok=True 
+HOST_CHECK name=build_has_header_sha256 ok=True 
+HOST_CHECK name=build_has_base_pins_unchanged ok=True 
+HOST_CHECK name=build_has_prod_cache_changed_during_build ok=True 
+HOST_CHECK name=build_refuses_existing_fork ok=True 
+HOST_CHECK name=build_probe_post_check ok=True 
+HOST_CHECK name=build_c_so_rebuilt_differs ok=True 
+HOST_CHECK name=abba_has_TEMPLATE_ONLY ok=True 
+HOST_CHECK name=abba_has_ALLOW_TEMPLATE_EXEC ok=True 
+HOST_CHECK name=abba_has_W22_DEVICE_PARITY_WINDOW_verdict=PASS ok=True 
+HOST_CHECK name=abba_has_A1_B1_B2_A2 ok=True 
+HOST_CHECK name=abba_has_N_TOKENS:_32 ok=True 
+HOST_CHECK name=abba_has_N_RANKS:_8 ok=True 
+HOST_CHECK name=abba_has_REPEATS:_3 ok=True 
+HOST_CHECK name=abba_has_EXPECT_DRIFT_MAX="0.5" ok=True 
+HOST_CHECK name=abba_has_EXPECT_FLOOR_MS="0.5" ok=True 
+HOST_CHECK name=abba_has_EXPECT_FLOOR_PCT="1.0" ok=True 
+HOST_CHECK name=abba_has_W22_GATE5_ABBA_WINDOW ok=True 
+HOST_CHECK name=abba_has_RESTORE_CMD ok=True 
+HOST_CHECK name=abba_has_EP_JIT_CACHE_DIR ok=True 
+HOST_CHECK name=abba_has_WARM_SEED_DIR ok=True 
+HOST_CHECK name=abba_has_gate5_abba_decider.py ok=True 
+HOST_CHECK name=abba_has_device_parity_not_passed_file ok=True 
+HOST_CHECK name=abba_has_W22_GATE5_PREREG ok=True 
+HOST_CHECK name=abba_inert_by_default ok=True 
+HOST_CHECK name=report_has_W22_2_DEVICE_PARITY_PACKAGE ok=True 
+HOST_CHECK name=report_has_build_w22_isolated.sh ok=True 
+HOST_CHECK name=report_has_run_w22_device_parity_window.sh ok=True 
+HOST_CHECK name=report_has_compare_w22_parity.py ok=True 
+HOST_CHECK name=report_has_w22_device_runner.py ok=True 
+HOST_CHECK name=report_has_w22_device_cases.py ok=True 
+HOST_CHECK name=report_has_selftest_w22_package.py ok=True 
+HOST_CHECK name=report_has_npu_w22_gate5_abba_n32_prereg.sh ok=True 
+HOST_CHECK name=report_has_gate5_abba_decider.py ok=True 
+HOST_CHECK name=report_has_45 ok=True 
+HOST_CHECK name=report_has_64 ok=True 
+HOST_CHECK name=report_has_T_4 ok=True 
+HOST_CHECK name=report_has_T_8 ok=True 
+HOST_CHECK name=report_has_T_16 ok=True 
+HOST_CHECK name=report_has_T_32 ok=True 
+HOST_CHECK name=report_has_bias ok=True 
+HOST_CHECK name=report_has_bad_token ok=True 
+HOST_CHECK name=report_has_graph ok=True 
+HOST_CHECK name=report_has_multi-step ok=True 
+HOST_CHECK name=report_has_window.lock ok=True 
+HOST_CHECK name=report_has_trap ok=True 
+HOST_CHECK name=report_has_prod_cache ok=True 
+HOST_CHECK name=report_has_ABBA ok=True 
+HOST_CHECK name=report_has_PREREG_GATE5_ABBA.md ok=True 
+SELFTEST_W22_PACKAGE verdict=PASS checks=190 failed=0

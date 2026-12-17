@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-12-17T17:05:00+08:00",
+  "verified_mode": "remote read-only sha256sum (no NPU run, no remote write)",
+  "root": "/home/mch/dev/bench-noub/perf-curve-20261215",
+  "prod_di": "/home/mch/dev/DeepInfer",
+  "model": "/home/mch/dev/models/DeepSeek-V4.1-Flash-1214",
+  "iso_root": "/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation",
+  "exp_engram": "/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/DeepInfer-exp-engram",
+  "meta_engram": "/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/meta-engram",
+  "iso_scripts": "/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/iso-scripts",
+  "warm_seed_src": "/home/mch/dev/bench-noub/perf-curve-20261215/engram_abba/engram-20261216-232120/shared-cache/deepinfer",
+  "warm_seed_files": 896,
+  "warm_seed_manifest_sha256": "d0072233b42b39b1093876b8cb627548b6c49d8017780419877634cfcae329bf",
+  "fork_a": "/home/mch/dev/bench-noub/DeepEP-Ascend-ub950-capfix-c2b-cap768c-p1b",
+  "fork_b": "/home/mch/dev/bench-noub/perf-curve-20261215/p2-w1-direct/forks/DeepEP-direct-visfix2",
+  "fork_a_files": {
+    "deep_ep/buffers/ub_ep.py": "1cfafbd97a742c4ec54c79fcb318ab02eba299a10c9060c9111b0d5324357c63",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp": "98fc93ee0a663c6f784caa9492de6058ae2eb08d4917f0c8829c5ada53b04ad5",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_t1.hpp": "0d3579337fa26cae66a7f1eb6c7eedeaacf8b698e987df6283c9cdfc23e7c766",
+    "csrc/ub_ep_probe.hpp": "2d13fda7c9868fe4bd7c841f14de4fa6eab12bb25637fe6b2b30e7b2e340bb3e",
+    "deep_ep/_C.cpython-312-x86_64-linux-gnu.so": "3faa3ec1ccc4dcb34fadbac2df3ba221728e2c57ac9e59e819b3098be7d4895b"
+  },
+  "fork_b_files": {
+    "deep_ep/buffers/ub_ep.py": "e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_tn.hpp": "d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_t1.hpp": "0d3579337fa26cae66a7f1eb6c7eedeaacf8b698e987df6283c9cdfc23e7c766",
+    "csrc/ub_ep_probe.hpp": "847c84e711e53ec6993279088397392878bc6dd0fc55b0faaf70f6a5f2f9985b",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp": "0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2",
+    "deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp": "6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b",
+    "deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp": "e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0",
+    "deep_ep/_C.cpython-312-x86_64-linux-gnu.so": "df3b849022a36d0139e6e26d26147a0f855f9eb9b3ebb5ffc19bbe23da878201"
+  },
+  "engram_files": {
+    "deepinfer/pcie_engram.py": "f3dab1a77384bccb059e5e7100a80d54f06d3119a888d67d833f12337390b858",
+    "examples/experiments_pcie_metrics_gate5.py": "28234031d8d7c0c3db8a04c8c11b9596c84c375e782d58280f119688cc9c11fe",
+    "build/ascend-x86_64/lib.linux-x86_64-cpython-312/deepinfer/_C.cpython-312-x86_64-linux-gnu.so": "3f72914613291ad2918293549b84a900f369071b62cb32b3fbcc91c1fb07c697"
+  },
+  "prod_files": {
+    "deepinfer/pcie_engram.py": "1f9a47a1c044560c9208fedd934b770af6cd309bf733fd83a24ebfb3ccfb6261"
+  },
+  "iso_script_files": {
+    "env_exp.sh": "49e06ebd65561f1c8843eb82632f768673efbfe6ddb5d642bff7834d1710dea1",
+    "verify_isolation.py": "28c8cef62761693912c66e17cf5afd498bdcede2c3d98900cc2bec418c14e139"
+  },
+  "direct_env": {
+    "A1": "0",
+    "A2": "0",
+    "B1": "1",
+    "B2": "1"
+  },
+  "direct_kernels": [
+    "ub_tn_direct_dispatch_sender",
+    "ub_tn_direct_dispatch_expand",
+    "ub_direct_back_meta",
+    "ub_tn_combine_direct",
+    "ub_tn_relay_reduce",
+    "ub_tn_combine_final_direct",
+    "ub_direct_error_scan",
+    "ub_t1_direct_dispatch_ext",
+    "ub_t1_direct_dispatch_twin_need"
+  ],
+  "expected_capacity": {
+    "4": {
+      "C": 36,
+      "m_recv": 144,
+      "tier": "cap6"
+    },
+    "8": {
+      "C": 70,
+      "m_recv": 280,
+      "tier": "default"
+    },
+    "16": {
+      "C": 101,
+      "m_recv": 404,
+      "tier": "default40"
+    },
+    "32": {
+      "C": 224,
+      "m_recv": 896,
+      "tier": "margin124"
+    }
+  },
+  "parity_ns": "4,8,16,32",
+  "parity_scenarios": "diverse",
+  "golden_len": 65,
+  "top_logprobs": 3,
+  "arms": "A1(old)->B1(direct)->B2(direct)->A2(old)",
+  "A": "P1b fork + old _C/old path + isolated DeepInfer-exp-engram + UB950_EP_COMBINE_DIRECT=0",
+  "B": "DeepEP-direct-visfix2 fork + new _C + same DeepInfer-exp-engram + UB950_EP_COMBINE_DIRECT=1"
+}

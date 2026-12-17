@@ -1,0 +1,1554 @@
+diff --git a/csrc/ub_ep_probe.hpp b/csrc/ub_ep_probe.hpp
+--- a/csrc/ub_ep_probe.hpp
++++ b/csrc/ub_ep_probe.hpp
+@@ -20,6 +20,7 @@
+ //   HcclChannelDesc 496 B (16 B header; remoteRank@16; channelProtocol@20; localEndpoint@24; remoteEndpoint@184;
+ //   notifyNum@344; memHandles@352; memHandleNum@360; 128 B union@364), CommMem 24 B (type@0; addr@8; size@16).
+ 
++#include <cctype>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -510,6 +511,80 @@
+ 
+ // Compile all kernels used by the UB_MEM EP data plane ahead of any NPU graph capture so that no JIT loading
+ // happens inside a capture context.
++// ---- W1 P1 direct-combine kernels (ub_ep_direct.hpp; prewarmed/launched only when UB950_EP_COMBINE_DIRECT=1) ----
++inline auto compile_ub_direct_kernel(const char* name, const char* macro, const char* kernel) {
++    return jit->compile(name, std::format(R"(
++#define {}
++#include <deep_ep/impls/comm/ub_ep_direct.hpp>
++static void __instantiate_kernel() {{
++    auto ptr = reinterpret_cast<void*>(&{});
++}}
++)", macro, kernel));
++}
++inline auto compile_ub_tn_direct_dispatch_sender() {
++    return compile_ub_direct_kernel("ub_tn_direct_dispatch_sender", "UB_IMPL_TN_DIRECT_DISP_SENDER",
++                                    "ub_tn_direct_dispatch_sender_kernel");
++}
++inline auto compile_ub_tn_direct_dispatch_expand() {
++    return compile_ub_direct_kernel("ub_tn_direct_dispatch_expand", "UB_IMPL_TN_DIRECT_DISP_EXPAND",
++                                    "ub_tn_direct_dispatch_expand_kernel");
++}
++inline auto compile_ub_t1_direct_dispatch_ext() {
++    return compile_ub_direct_kernel("ub_t1_direct_dispatch_ext", "UB_IMPL_T1_DIRECT_DISP_EXT",
++                                    "ub_t1_direct_dispatch_ext_kernel");
++}
++inline auto compile_ub_t1_direct_twin_need() {
++    return compile_ub_direct_kernel("ub_t1_direct_twin_need", "UB_IMPL_T1_DIRECT_TWIN_NEED",
++                                    "ub_t1_direct_twin_need_kernel");
++}
++inline auto compile_ub_direct_back_meta() {
++    return compile_ub_direct_kernel("ub_direct_back_meta", "UB_IMPL_DIRECT_BACK_META",
++                                    "ub_direct_back_meta_kernel");
++}
++inline auto compile_ub_tn_combine_direct() {
++    return compile_ub_direct_kernel("ub_tn_combine_direct", "UB_IMPL_TN_COMB_DIRECT",
++                                    "ub_tn_combine_direct_kernel");
++}
++inline auto compile_ub_tn_relay_reduce() {
++    return compile_ub_direct_kernel("ub_tn_relay_reduce", "UB_IMPL_TN_RELAY_REDUCE",
++                                    "ub_tn_relay_reduce_kernel");
++}
++inline auto compile_ub_tn_combine_final_direct() {
++    return compile_ub_direct_kernel("ub_tn_combine_final_direct", "UB_IMPL_TN_COMB_FINAL_DIRECT",
++                                    "ub_tn_combine_final_direct_kernel");
++}
++inline auto compile_ub_direct_error_scan() {
++    return compile_ub_direct_kernel("ub_direct_error_scan", "UB_IMPL_DIRECT_ERROR_SCAN",
++                                    "ub_direct_error_scan_kernel");
++}
++
++inline bool ub_ep_env_flag_enabled(const char* name) {
++    const char* raw = std::getenv(name);
++    if (raw == nullptr)
++        return false;
++    std::string value(raw);
++    for (char& c : value)
++        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++    const auto first = value.find_first_not_of(" \t\r\n");
++    if (first == std::string::npos)
++        return false;
++    const auto last = value.find_last_not_of(" \t\r\n");
++    const auto token = value.substr(first, last - first + 1);
++    return token != "0" && token != "false" && token != "no" && token != "off";
++}
++
++static void ub_ep_prewarm_direct() {
++    (void)compile_ub_tn_direct_dispatch_sender();
++    (void)compile_ub_tn_direct_dispatch_expand();
++    (void)compile_ub_t1_direct_dispatch_ext();
++    (void)compile_ub_t1_direct_twin_need();
++    (void)compile_ub_direct_back_meta();
++    (void)compile_ub_tn_combine_direct();
++    (void)compile_ub_tn_relay_reduce();
++    (void)compile_ub_tn_combine_final_direct();
++    (void)compile_ub_direct_error_scan();
++}
++
+ static void ub_ep_prewarm() {
+     (void)compile_ub_signal_auto();
+     (void)compile_ub_wait_auto();
+@@ -536,6 +611,10 @@
+     (void)compile_ub_tn_recv_meta();
+     (void)compile_ub_tn_combine_prep();
+     (void)compile_ub_tn_combine_final();
++    // W1 direct-combine kernels are opt-in (default off). Keep the old TN cache/compile set unchanged
++    // when the flag is off, and prewarm the direct kernels before graph capture when it is on.
++    if (ub_ep_env_flag_enabled("UB950_EP_COMBINE_DIRECT"))
++        ub_ep_prewarm_direct();
+ }
+ 
+ static void launch_ub_signal_auto(const int64_t& peer_ptrs, const int64_t& flags_base_bytes, const int64_t& my_rank,
+@@ -814,6 +893,119 @@
+                 reinterpret_cast<void*>(twin_in), reinterpret_cast<void*>(bias),
+                 reinterpret_cast<void*>(y_out),
+                 T, n, H, M, m_recv, bias_mode);
++}
++
++// ---- W1 P1 direct-combine launchers ----
++static void launch_ub_tn_direct_dispatch_sender(
++        const int64_t& topk_idx, const int64_t& own, const int64_t& route_kind,
++        const int64_t& n, const int64_t& K, const int64_t& T, const int64_t& H, const int64_t& M,
++        const int64_t& E, const int64_t& E_r, const int64_t& board, const int64_t& S,
++        const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_tn_direct_dispatch_sender();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(topk_idx), reinterpret_cast<void*>(own),
++                reinterpret_cast<void*>(route_kind), n, K, T, H, M, E, E_r, board, S);
++}
++static void launch_ub_tn_direct_dispatch_expand(
++        const int64_t& recv_idx, const int64_t& recv_hand, const int64_t& twin_need,
++        const int64_t& n, const int64_t& K, const int64_t& T, const int64_t& H, const int64_t& M,
++        const int64_t& E, const int64_t& E_r, const int64_t& board, const int64_t& S,
++        const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_tn_direct_dispatch_expand();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(recv_idx), reinterpret_cast<void*>(recv_hand),
++                reinterpret_cast<void*>(twin_need), n, K, T, H, M, E, E_r, board, S);
++}
++static void launch_ub_t1_direct_dispatch_ext(
++        const int64_t& topk_idx, const int64_t& hand, const int64_t& own, const int64_t& route_kind,
++        const int64_t& n, const int64_t& H, const int64_t& M, const int64_t& E,
++        const int64_t& E_r, const int64_t& E_half, const int64_t& board, const int64_t& S) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_direct_dispatch_ext();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(topk_idx), reinterpret_cast<void*>(hand),
++                reinterpret_cast<void*>(own), reinterpret_cast<void*>(route_kind),
++                n, H, M, E, E_r, E_half, board, S);
++}
++static void launch_ub_t1_direct_twin_need(
++        const int64_t& recv_hand, const int64_t& twin_need,
++        const int64_t& n, const int64_t& H, const int64_t& M) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_t1_direct_twin_need();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(recv_hand), reinterpret_cast<void*>(twin_need), n, H, M);
++}
++static void launch_ub_direct_back_meta(
++        const int64_t& recv_pad, const int64_t& perm, const int64_t& order_back,
++        const int64_t& valid_back, const int64_t& rid_back, const int64_t& kind_back,
++        const int64_t& m_recv, const int64_t& n, const int64_t& H, const int64_t& M) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_direct_back_meta();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(recv_pad), reinterpret_cast<void*>(perm),
++                reinterpret_cast<void*>(order_back), reinterpret_cast<void*>(valid_back),
++                reinterpret_cast<void*>(rid_back), reinterpret_cast<void*>(kind_back),
++                m_recv, n, H, M);
++}
++static void launch_ub_tn_combine_direct(
++        const int64_t& x, const int64_t& comb_idx, const int64_t& valid_back,
++        const int64_t& rid_back, const int64_t& kind_back, const int64_t& peer_ptrs,
++        const int64_t& local_off, const int64_t& relay_off,
++        const int64_t& m_recv, const int64_t& n, const int64_t& H, const int64_t& M,
++        const int64_t& C, const int64_t& m_rows, const int64_t& my_brank, const int64_t& S,
++        const int64_t& bad_route, const int64_t& epoch_ptr, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_tn_combine_direct();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(x), reinterpret_cast<void*>(comb_idx),
++                reinterpret_cast<void*>(valid_back), reinterpret_cast<void*>(rid_back),
++                reinterpret_cast<void*>(kind_back), reinterpret_cast<void*>(peer_ptrs),
++                local_off, relay_off, m_recv, n, H, M, C, m_rows, my_brank, S,
++                reinterpret_cast<void*>(bad_route), reinterpret_cast<void*>(epoch_ptr));
++}
++static void launch_ub_tn_relay_reduce(
++        const int64_t& relay_slot, const int64_t& twin_need, const int64_t& recv_idx,
++        const int64_t& local_flags, const int64_t& epoch_ptr, const int64_t& relay_part,
++        const int64_t& relay_err, const int64_t& T, const int64_t& K, const int64_t& n,
++        const int64_t& H, const int64_t& S, const int64_t& E, const int64_t& E_r,
++        const int64_t& origin_board, const int64_t& max_spins) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(T > 0 ? T : 1);
++    const auto kernel = compile_ub_tn_relay_reduce();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(relay_slot), reinterpret_cast<void*>(twin_need),
++                reinterpret_cast<void*>(recv_idx), reinterpret_cast<void*>(local_flags),
++                reinterpret_cast<void*>(epoch_ptr), reinterpret_cast<void*>(relay_part),
++                reinterpret_cast<void*>(relay_err),
++                T, K, n, H, S, E, E_r, origin_board, max_spins);
++}
++static void launch_ub_tn_combine_final_direct(
++        const int64_t& local_slot, const int64_t& route_kind, const int64_t& remote_part,
++        const int64_t& bias, const int64_t& y_out, const int64_t& epoch_ptr,
++        const int64_t& token_err, const int64_t& T, const int64_t& K, const int64_t& n,
++        const int64_t& H, const int64_t& bias_mode, const int64_t& num_blocks) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto blocks = static_cast<int>(num_blocks > 0 ? num_blocks : 1);
++    const auto kernel = compile_ub_tn_combine_final_direct();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = blocks},
++                reinterpret_cast<void*>(local_slot), reinterpret_cast<void*>(route_kind),
++                reinterpret_cast<void*>(remote_part), reinterpret_cast<void*>(bias),
++                reinterpret_cast<void*>(y_out), reinterpret_cast<void*>(epoch_ptr),
++                reinterpret_cast<void*>(token_err), T, K, n, H, bias_mode);
++}
++static void launch_ub_direct_error_scan(
++        const int64_t& token_err, const int64_t& relay_err, const int64_t& T,
++        const int64_t& bad_combine, const int64_t& bad_route, const int64_t& m_recv) {
++    const auto stream = c10_npu::getCurrentNPUStream();
++    const auto kernel = compile_ub_direct_error_scan();
++    jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
++                reinterpret_cast<void*>(token_err), reinterpret_cast<void*>(relay_err), T,
++                reinterpret_cast<void*>(bad_combine), reinterpret_cast<void*>(bad_route), m_recv);
+ }
+ 
+ static void register_ub_ep_host_apis(pybind11::module_& m) {
+@@ -929,6 +1121,50 @@
+           pybind11::arg("twin_in"), pybind11::arg("bias"), pybind11::arg("y_out"),
+           pybind11::arg("T"), pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"),
+           pybind11::arg("m_recv"), pybind11::arg("bias_mode"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_tn_direct_dispatch_sender", &launch_ub_tn_direct_dispatch_sender,
++          pybind11::arg("topk_idx"), pybind11::arg("own"), pybind11::arg("route_kind"),
++          pybind11::arg("n"), pybind11::arg("K"), pybind11::arg("T"), pybind11::arg("H"),
++          pybind11::arg("M"), pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("board"),
++          pybind11::arg("S"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_tn_direct_dispatch_expand", &launch_ub_tn_direct_dispatch_expand,
++          pybind11::arg("recv_idx"), pybind11::arg("recv_hand"), pybind11::arg("twin_need"),
++          pybind11::arg("n"), pybind11::arg("K"), pybind11::arg("T"), pybind11::arg("H"),
++          pybind11::arg("M"), pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("board"),
++          pybind11::arg("S"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_t1_direct_dispatch_ext", &launch_ub_t1_direct_dispatch_ext,
++          pybind11::arg("topk_idx"), pybind11::arg("hand"), pybind11::arg("own"),
++          pybind11::arg("route_kind"), pybind11::arg("n"), pybind11::arg("H"),
++          pybind11::arg("M"), pybind11::arg("E"), pybind11::arg("E_r"), pybind11::arg("E_half"),
++          pybind11::arg("board"), pybind11::arg("S"));
++    m.def("ub_t1_direct_twin_need", &launch_ub_t1_direct_twin_need,
++          pybind11::arg("recv_hand"), pybind11::arg("twin_need"), pybind11::arg("n"),
++          pybind11::arg("H"), pybind11::arg("M"));
++    m.def("ub_direct_back_meta", &launch_ub_direct_back_meta,
++          pybind11::arg("recv_pad"), pybind11::arg("perm"), pybind11::arg("order_back"),
++          pybind11::arg("valid_back"), pybind11::arg("rid_back"), pybind11::arg("kind_back"),
++          pybind11::arg("m_recv"), pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"));
++    m.def("ub_tn_combine_direct", &launch_ub_tn_combine_direct,
++          pybind11::arg("x"), pybind11::arg("comb_idx"), pybind11::arg("valid_back"),
++          pybind11::arg("rid_back"), pybind11::arg("kind_back"), pybind11::arg("peer_ptrs"),
++          pybind11::arg("local_off"), pybind11::arg("relay_off"), pybind11::arg("m_recv"),
++          pybind11::arg("n"), pybind11::arg("H"), pybind11::arg("M"), pybind11::arg("C"),
++          pybind11::arg("m_rows"), pybind11::arg("my_brank"), pybind11::arg("S"),
++          pybind11::arg("bad_route"), pybind11::arg("epoch_ptr"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_tn_relay_reduce", &launch_ub_tn_relay_reduce,
++          pybind11::arg("relay_slot"), pybind11::arg("twin_need"), pybind11::arg("recv_idx"),
++          pybind11::arg("local_flags"), pybind11::arg("epoch_ptr"), pybind11::arg("relay_part"),
++          pybind11::arg("relay_err"), pybind11::arg("T"), pybind11::arg("K"), pybind11::arg("n"),
++          pybind11::arg("H"), pybind11::arg("S"), pybind11::arg("E"), pybind11::arg("E_r"),
++          pybind11::arg("origin_board"), pybind11::arg("max_spins") = 2000000000LL);
++    m.def("ub_tn_combine_final_direct", &launch_ub_tn_combine_final_direct,
++          pybind11::arg("local_slot"), pybind11::arg("route_kind"), pybind11::arg("remote_part"),
++          pybind11::arg("bias"), pybind11::arg("y_out"), pybind11::arg("epoch_ptr"),
++          pybind11::arg("token_err"), pybind11::arg("T"), pybind11::arg("K"), pybind11::arg("n"),
++          pybind11::arg("H"), pybind11::arg("bias_mode"), pybind11::arg("num_blocks") = 56);
++    m.def("ub_direct_error_scan", &launch_ub_direct_error_scan,
++          pybind11::arg("token_err"), pybind11::arg("relay_err"), pybind11::arg("T"),
++          pybind11::arg("bad_combine"), pybind11::arg("bad_route"), pybind11::arg("m_recv"));
++    m.def("ub_ep_prewarm_direct", &ub_ep_prewarm_direct);
+     m.def("ub_ep_prewarm", &ub_ep_prewarm);
+     m.def("ub_ep_prewarm_tn", &ub_ep_prewarm_tn);
+ }
+diff --git a/deep_ep/buffers/ub_ep.py b/deep_ep/buffers/ub_ep.py
+--- a/deep_ep/buffers/ub_ep.py
++++ b/deep_ep/buffers/ub_ep.py
+@@ -52,6 +52,67 @@
+ 
+ from .ep import EPBuffer, EPHandle
+ from ..utils.event import EventOverlap, EventHandle
++
++
++# W1 one-pass direct-write combine (isolated Python prototype; default off).
++_UB950_EP_COMBINE_DIRECT_ENV = 'UB950_EP_COMBINE_DIRECT'
++_DIRECT_MAX_SLOTS = 192
++_DIRECT_SLOT_META_BYTES = 64
++# Row-padding extension, relative to H*2 payload end; MUST match ub_ep_direct_layout.hpp kExtOff/kExtBytes.
++_DIRECT_EXT_REL_OFF = 32
++_DIRECT_EXT_BYTES = 64
++_DIRECT_WAIT_MAX_SPINS = 2000000000
++_DIRECT_TN_KERNELS = (
++    'ub_tn_direct_dispatch_sender',
++    'ub_tn_direct_dispatch_expand',
++    'ub_direct_back_meta',
++    'ub_tn_combine_direct',
++    'ub_tn_relay_reduce',
++    'ub_tn_combine_final_direct',
++    'ub_direct_error_scan',
++)
++
++
++def _env_flag_enabled(name: str, default: bool = False) -> bool:
++    val = os.environ.get(name)
++    if val is None:
++        return default
++    return val.strip().lower() not in ('', '0', 'false', 'no', 'off')
++
++
++def _combine_direct_env_enabled() -> bool:
++    return _env_flag_enabled(_UB950_EP_COMBINE_DIRECT_ENV, False)
++
++
++def _ub_row_len(hidden: int) -> int:
++    return (int(hidden) + 8 + 255) // 256 * 256
++
++
++def _direct_sym_layout(hidden: int, capA: int, capB: int, tail_rows: int = 8,
++                       n_max: int = _DIRECT_MAX_SLOTS) -> dict:
++    """Pure host-side layout for the W1 direct inbox appended after the old sym tail."""
++    H = int(hidden)
++    M = _ub_row_len(H)
++    row_bytes = M * 2
++    slot_stride = H * 2 + _DIRECT_SLOT_META_BYTES
++    ext_off = H * 2 + _DIRECT_EXT_REL_OFF
++    base_bytes = (int(capA) + int(capB) + int(tail_rows)) * row_bytes
++    direct_base = (base_bytes + 63) // 64 * 64
++    local_bytes = int(n_max) * slot_stride
++    relay_bytes = int(n_max) * slot_stride
++    raw_direct_bytes = local_bytes + relay_bytes
++    direct_rows = (raw_direct_bytes + row_bytes - 1) // row_bytes
++    direct_bytes = direct_rows * row_bytes
++    return dict(H=H, M=M, row_bytes=row_bytes, slot_stride=slot_stride, ext_off=ext_off,
++                ext_end=ext_off + _DIRECT_EXT_BYTES, n_max=int(n_max),
++                base_bytes=base_bytes, direct_base=direct_base,
++                local_bytes=local_bytes, relay_bytes=relay_bytes,
++                raw_direct_bytes=raw_direct_bytes, direct_rows=direct_rows,
++                direct_bytes=direct_bytes, local_off=direct_base,
++                relay_off=direct_base + local_bytes,
++                total_bytes=direct_base + direct_bytes,
++                old_rows=int(capA) + int(capB) + int(tail_rows),
++                new_rows=int(capA) + int(capB) + int(tail_rows) + direct_rows)
+ 
+ 
+ class _DummyEvent:
+@@ -178,6 +239,19 @@
+         self._cap_over: torch.Tensor | None = None
+         self._pad_over: torch.Tensor | None = None
+         self._seg_dst_rank: torch.Tensor | None = None
++        self._bad_combine: torch.Tensor | None = None
++        self._bad_wait: torch.Tensor | None = None
++        self._direct_alloc = False
++        self._direct_base = 0
++        self._direct_bytes = 0
++        self._direct_local_off = 0
++        self._direct_relay_off = 0
++        self._direct_slot_stride = 0
++        self._direct_n_max = _DIRECT_MAX_SLOTS
++        self._direct_ext_off = 0
++        self._direct_guard_reason = ''
++        self._sym_base_bytes = 0
++        self._sym_bytes = 0
+         self._static_cache: dict = {}
+         self._cast_bufs: dict = {}
+         self.last_n = 0
+@@ -203,7 +277,20 @@
+             self._ev_pos = 0
+ 
+         if self.hidden > 0 and self.num_topk > 0 and self.num_max_tokens_per_rank > 0:
+-            self._alloc_sym(self.hidden, torch.device('npu'))
++            if _combine_direct_env_enabled():
++                direct_plan = self._plan_direct_sym(self.hidden)
++                if direct_plan.get('ok'):
++                    self._alloc_sym(self.hidden, torch.device('npu'),
++                                    extra_bytes=int(direct_plan['direct_bytes']))
++                    self._enable_direct_sym(torch.device('npu'), direct_plan)
++                else:
++                    self._direct_guard_reason = str(direct_plan.get('reason', 'direct_guard_failed'))
++                    self._alloc_sym(self.hidden, torch.device('npu'))
++                    if os.environ.get('UB_EP_DEBUG'):
++                        print('[ub_ep][r%d] direct disabled: %s' % (
++                            self.rank_idx, self._direct_guard_reason), flush=True)
++            else:
++                self._alloc_sym(self.hidden, torch.device('npu'))
+ 
+     # ------------------------------------------------------------------ buffer management
+     @staticmethod
+@@ -242,12 +329,17 @@
+         self._sym_tag = None
+         self._peer_ptrs_dev = None
+         self._epoch = None
++        self._bad_combine = None
++        self._bad_wait = None
++        self._direct_alloc = False
++        self._direct_base = 0
++        self._direct_bytes = 0
+         self._static_cache.clear()
+         self._cast_bufs.clear()
+         self._dyn_cache.clear()
+         self.destroyed = True
+ 
+-    def _alloc_sym(self, hidden: int, dev: torch.device) -> None:
++    def _alloc_sym(self, hidden: int, dev: torch.device, extra_bytes: int = 0) -> None:
+         """Allocate the symmetric buffer once with worst-case-safe capacity for the dynamic path.
+ 
+         The buffer is allocated with aclrtMalloc (huge pages) rather than from the torch NPU caching allocator:
+@@ -262,6 +354,16 @@
+         capB = self.num_boards * n_max
+         num_rows = capA + capB + 8
+         num_bytes = num_rows * M * 2
++        self._sym_base_bytes = num_bytes
++        self._direct_base = 0
++        self._direct_bytes = 0
++        if extra_bytes:
++            assert extra_bytes > 0 and extra_bytes % 64 == 0, extra_bytes
++            direct_base = (num_bytes + 63) // 64 * 64
++            num_bytes = direct_base + extra_bytes
++            self._direct_base = direct_base
++            self._direct_bytes = extra_bytes
++        self._sym_bytes = num_bytes
+         sym_ptr = int(_C.ub_ep_alloc(num_bytes, True))
+         torch.npu.synchronize()
+         self._tag_seq += 1
+@@ -295,6 +397,148 @@
+             print('[ub_ep][r%d] sym alloc: rows=%d bytes=%d capA=%d capB=%d M=%d' % (
+                 self.rank_idx, num_rows, num_bytes, capA, capB, M), flush=True)
+ 
++    def _plan_direct_sym(self, hidden: int) -> dict:
++        from deep_ep import _C
++        H = int(hidden)
++        W, S, D = self.num_ranks, self.board_size, self.num_boards
++        M = self._row_len(H)
++        n_cap = max(1, self.num_max_tokens_per_rank * max(1, self.num_topk))
++        capA = W * n_cap
++        capB = D * n_cap
++        lay = _direct_sym_layout(H, capA, capB, tail_rows=8, n_max=_DIRECT_MAX_SLOTS)
++
++        def _bad(reason: str) -> dict:
++            d = dict(lay)
++            d.update(ok=False, reason=reason, capA=capA, capB=capB)
++            return d
++
++        if H <= 0 or H % 128 != 0:
++            return _bad('H%128!=0')
++        if S <= 0 or S > 8:
++            return _bad('board_size_out_of_range')
++        if lay['slot_stride'] % 64 != 0 or lay['local_bytes'] % 64 != 0 or lay['relay_bytes'] % 64 != 0:
++            return _bad('slot_alignment')
++        if lay['ext_off'] % 32 != 0 or lay['ext_end'] > lay['row_bytes']:
++            return _bad('dispatch_extension_does_not_fit')
++        flags_off = (capA + capB) * M * 2
++        meta_off = flags_off + 64 * S
++        if lay['direct_base'] % 64 != 0 or lay['direct_base'] < meta_off + 64 * S:
++            return _bad('direct_base_overlap_with_meta')
++        if lay['local_off'] + lay['local_bytes'] > lay['relay_off']:
++            return _bad('local_relay_overlap')
++        if lay['relay_off'] + lay['relay_bytes'] > lay['total_bytes']:
++            return _bad('relay_out_of_region')
++        missing = [name for name in _DIRECT_TN_KERNELS if not hasattr(_C, name)]
++        if missing:
++            return _bad('missing_C_kernels:' + ','.join(missing))
++        d = dict(lay)
++        d.update(ok=True, reason='', capA=capA, capB=capB, flags_off=flags_off, meta_off=meta_off)
++        return d
++
++    def _enable_direct_sym(self, dev: torch.device, plan: dict) -> None:
++        assert int(plan['direct_base']) == self._direct_base, (plan['direct_base'], self._direct_base)
++        assert int(plan['direct_bytes']) == self._direct_bytes, (plan['direct_bytes'], self._direct_bytes)
++        assert self._sym_bytes == int(plan['total_bytes'])
++        self._direct_alloc = True
++        self._direct_local_off = int(plan['local_off'])
++        self._direct_relay_off = int(plan['relay_off'])
++        self._direct_slot_stride = int(plan['slot_stride'])
++        self._direct_n_max = int(plan['n_max'])
++        self._direct_ext_off = int(plan['ext_off'])
++        self._direct_guard_reason = ''
++        self._bad_combine = torch.zeros((), dtype=torch.int64, device=dev)
++        self._bad_wait = torch.zeros((), dtype=torch.int64, device=dev)
++
++    @staticmethod
++    def _direct_cache_guard(T: int, K: int, H: int, M: int, n: int, m_recv: int, E_r: int,
++                            S: int, n_slot_max: int = _DIRECT_MAX_SLOTS) -> tuple[bool, str]:
++        if T <= 1:
++            return False, 't1_deferred'
++        if T > 64:
++            return False, 'T>64'
++        if K <= 0 or H <= 0:
++            return False, 'bad_shape'
++        if H % 128 != 0:
++            return False, 'H%128!=0'
++        if M != _ub_row_len(H):
++            return False, 'M_mismatch'
++        if n <= 0 or n != T * K:
++            return False, 'n!=T*K'
++        if n > n_slot_max:
++            return False, 'n>direct_slots'
++        if m_recv <= 0 or m_recv > 896 or m_recv % 4 != 0:
++            return False, 'm_recv_out_of_range'
++        if E_r <= 0 or E_r > 128:
++            return False, 'E_r_out_of_range'
++        if S <= 0 or S > 8:
++            return False, 'S_out_of_range'
++        slot_stride = H * 2 + _DIRECT_SLOT_META_BYTES
++        if slot_stride % 64 != 0:
++            return False, 'slot_stride_alignment'
++        ext_off = H * 2 + _DIRECT_EXT_REL_OFF
++        if ext_off % 32 != 0 or ext_off + _DIRECT_EXT_BYTES > M * 2:
++            return False, 'dispatch_extension_does_not_fit'
++        if T > H // 2:
++            return False, 'status_row_capacity'
++        return True, ''
++
++    def _attach_direct_cache(self, dev: torch.device, c: dict) -> None:
++        if not self._direct_alloc or not _combine_direct_env_enabled():
++            return
++        if not c.get('fast_tn'):
++            return
++        T, K, H, M, n = int(c['T']), int(c['K']), int(c['H']), int(c['M']), int(c['n'])
++        m_recv, E_r, S = int(c['m_recv']), int(c['E_r']), int(c['S'])
++        ok, reason = self._direct_cache_guard(T, K, H, M, n, m_recv, E_r, S, self._direct_n_max)
++        if ok and int(S) != int(self.board_size):
++            ok, reason = False, 'S!=board_size'
++        if ok and int(H) != int(self.hidden):
++            ok, reason = False, 'H!=hidden'
++        if ok and (self._direct_slot_stride != H * 2 + _DIRECT_SLOT_META_BYTES
++                   or int(M) != _ub_row_len(H)):
++            ok, reason = False, 'layout_mismatch'
++        if not ok:
++            c['direct_ready'] = False
++            c['direct_guard_reason'] = reason
++            if os.environ.get('UB_EP_DEBUG'):
++                print('[ub_ep][r%d] direct cache T=%d disabled: %s' % (self.rank_idx, T, reason), flush=True)
++            return
++        relay_part = torch.zeros((T + 1, H), dtype=torch.float32, device=dev)
++        remote_part = torch.zeros((T + 1, H), dtype=torch.float32, device=dev)
++        c['relay_part'] = relay_part
++        c['remote_part'] = remote_part
++        c['relay_status_row'] = relay_part[T]
++        c['remote_status_row'] = remote_part[T]
++        c['status'] = relay_part[T].view(torch.int64)[:T]
++        c['remote_status'] = remote_part[T].view(torch.int64)[:T]
++        c['route_kind'] = torch.zeros((n,), dtype=torch.uint8, device=dev)
++        c['twin_need'] = torch.zeros((n,), dtype=torch.uint8, device=dev)
++        c['rid_back'] = torch.zeros((m_recv,), dtype=torch.int32, device=dev)
++        c['kind_back'] = torch.zeros((m_recv,), dtype=torch.int32, device=dev)
++        c['token_err'] = torch.zeros((T,), dtype=torch.int32, device=dev)
++        c['relay_err'] = torch.zeros((T,), dtype=torch.int32, device=dev)
++        c['bad_route'] = torch.zeros((m_recv,), dtype=torch.int32, device=dev)
++        c['bad_combine'] = self._bad_combine
++        c['bad_wait'] = self._bad_wait
++        c['direct_splits'] = self._twin_splits(T + 1)
++        c['direct_local_off'] = self._direct_local_off
++        c['direct_relay_off'] = self._direct_relay_off
++        c['direct_slot_stride'] = self._direct_slot_stride
++        c['direct_ext_off'] = self._direct_ext_off
++        c['direct_ready'] = True
++        c['direct_guard_reason'] = ''
++
++    def _maybe_attach_direct_cache(self, dev: torch.device, c: dict) -> None:
++        if self._direct_alloc and _combine_direct_env_enabled():
++            self._attach_direct_cache(dev, c)
++
++    def _direct_meta_ready(self, c: dict) -> bool:
++        return (_combine_direct_env_enabled() and self._direct_alloc
++                and self._bad_combine is not None and c.get('direct_ready') is True)
++
++    def _direct_combine_ready(self, meta: dict, c: dict) -> bool:
++        return bool(meta.get('direct') is True and self._direct_meta_ready(c))
++
+     def _require_sym(self, hidden: int, dev: torch.device) -> int:
+         if not self._sym_ptr:
+             self._alloc_sym(hidden, dev)
+@@ -302,28 +546,42 @@
+         return self._sym_M
+ 
+     def check_capacity_overflow(self, raise_on_overflow: bool = False, reset: bool = False) -> dict:
+-        info = {'capacity': 0, 'pad': 0, 'bad_meta': 0}
++        info = {'capacity': 0, 'pad': 0, 'bad_meta': 0, 'bad_combine': 0, 'bad_wait': 0}
+         if self._cap_over is not None:
+             info['capacity'] = int(self._cap_over.item())
+             info['pad'] = int(self._pad_over.item())
+             info['bad_meta'] = int(self._bad_meta.item())
+-        if raise_on_overflow and (info['capacity'] > 0 or info['pad'] > 0 or info['bad_meta'] > 0):
++            if self._bad_combine is not None:
++                info['bad_combine'] = int(self._bad_combine.item())
++            if self._bad_wait is not None:
++                info['bad_wait'] = int(self._bad_wait.item())
++        if raise_on_overflow and (info['capacity'] > 0 or info['pad'] > 0 or info['bad_meta'] > 0
++                                  or info['bad_combine'] > 0 or info['bad_wait'] > 0):
+             raise RuntimeError('UBMemEPBuffer capacity/pad/metadata overflow: %s' % info)
+         if reset and self._cap_over is not None:
+             self._cap_over.zero_()
+             self._pad_over.zero_()
+             self._bad_meta.zero_()
++            if self._bad_combine is not None:
++                self._bad_combine.zero_()
++            if self._bad_wait is not None:
++                self._bad_wait.zero_()
+         return info
+ 
+     def capacity_report(self) -> dict:
+-        return {'cap_policy': self._cap_policy,
+-                'cap_tiers': [list(t) for t in self._CAP_POLICY_TIERS],
+-                'cap_sigma': self._cap_sigma, 'cap_margin': self._cap_margin, 'watch_overflow': self._watch_overflow,
+-                'last_cap_tier': self.last_cap_tier, 'last_fast_tn': self.last_fast_tn,
+-                'num_max_tokens_per_rank': self.num_max_tokens_per_rank, 'hidden': self.hidden,
+-                'num_topk': self.num_topk, 'capA': self._capA, 'capB': self._capB,
+-                'last_n': self.last_n, 'last_capacity': self.last_capacity, 'last_m_recv': self.last_m_recv,
+-                'last_m_pad_max': self.last_m_pad_max}
++        rep = {'cap_policy': self._cap_policy,
++               'cap_tiers': [list(t) for t in self._CAP_POLICY_TIERS],
++               'cap_sigma': self._cap_sigma, 'cap_margin': self._cap_margin, 'watch_overflow': self._watch_overflow,
++               'last_cap_tier': self.last_cap_tier, 'last_fast_tn': self.last_fast_tn,
++               'num_max_tokens_per_rank': self.num_max_tokens_per_rank, 'hidden': self.hidden,
++               'num_topk': self.num_topk, 'capA': self._capA, 'capB': self._capB,
++               'last_n': self.last_n, 'last_capacity': self.last_capacity, 'last_m_recv': self.last_m_recv,
++               'last_m_pad_max': self.last_m_pad_max}
++        if self._direct_base or self._direct_guard_reason:
++            rep.update({'direct_base': self._direct_base, 'direct_bytes': self._direct_bytes,
++                        'direct_slot_stride': self._direct_slot_stride, 'direct_n_max': self._direct_n_max,
++                        'direct_guard_reason': self._direct_guard_reason})
++        return rep
+ 
+     # ------------------------------------------------------------------ helpers
+     @staticmethod
+@@ -687,6 +945,7 @@
+             # P1b: invalid gather rows (perm = -1) are skipped and stay zero-initialized.
+             c["gathered"] = torch.zeros((m_recv, H), dtype=torch.bfloat16, device=dev)
+         self._static_cache[key] = c
++        self._maybe_attach_direct_cache(dev, c)
+         return c
+ 
+     # ------------------------------------------------------------------ dispatch
+@@ -756,6 +1015,8 @@
+                     and int(x.shape[0]) == c.get('m_rows') and int(x.shape[1]) == c.get('H')
+                     and int(c.get('H', 0)) % 128 == 0
+                     and self._tn_bias_ok(bias, meta)):
++                if self._direct_combine_ready(meta, c):
++                    return self._combine_direct_tn(x, meta, bias)
+                 return self._combine_static_tn(x, meta, bias)
+             return self._combine_static(x, meta, bias)
+         return self._combine_dynamic(x, meta, bias)
+@@ -1058,11 +1319,16 @@
+         n, S, E_r, E_half = c["n"], c["S"], c["E_r"], c["E_half"]
+         C, m_recv, m_pad_max, m_rows, M = c["C"], c["m_recv"], c["m_pad_max"], c["m_rows"], c["M"]
+         row_bytes = M * 2
++        use_direct = self._direct_meta_ready(c)
+ 
+         _C.ub_tn_dispatch_prep(x.data_ptr(), topk_idx.data_ptr(), topk_weights.data_ptr(),
+                                c["hand_compact"].data_ptr(), c["own"].data_ptr(),
+                                c["rem_valid"].data_ptr(), c["rem_tok"].data_ptr(),
+                                n, K, T, H, M, E, E_r, E_half, self.board, S, min(self._NBLOCKS, n))
++        if use_direct:
++            _C.ub_tn_direct_dispatch_sender(topk_idx.data_ptr(), c["own"].data_ptr(),
++                                            c["route_kind"].data_ptr(),
++                                            n, K, T, H, M, E, E_r, self.board, S, min(self._NBLOCKS, n))
+ 
+         dist.all_to_all_single(c["recv_compact"], c["hand_compact"],
+                                output_split_sizes=c["compact_splits"],
+@@ -1074,6 +1340,11 @@
+                                c["recv_hand"].data_ptr(), c["own"].data_ptr(),
+                                c["rem_valid"].data_ptr(), c["rem_tok"].data_ptr(),
+                                n, K, T, H, M, E, E_r, E_half, -(peer_board + 1), S, min(self._NBLOCKS, n))
++        if use_direct:
++            _C.ub_tn_direct_dispatch_expand(int(c["recv_idx_view"].data_ptr()),
++                                            c["recv_hand"].data_ptr(), c["twin_need"].data_ptr(),
++                                            n, K, T, H, M, E, E_r, -(peer_board + 1),
++                                            S, min(self._NBLOCKS, n))
+ 
+         _C.ub_tn_dispatch_meta(c["own"].data_ptr(), c["recv_hand"].data_ptr(), c["rows_order"].data_ptr(),
+                                c["cum_fast"].data_ptr(), c["counts_dst"].data_ptr(),
+@@ -1092,6 +1363,11 @@
+         _C.ub_tn_recv_meta(c["recv_pad"].data_ptr(), c["meta_buf"].data_ptr(), c["meta_pack"].data_ptr(),
+                            c["rw_pad"].data_ptr(), self._pad_over.data_ptr(),
+                            m_recv, S, C, E_r, E_half, self.brank, align, m_pad_max, H, M)
++        if use_direct:
++            _C.ub_direct_back_meta(c["recv_pad"].data_ptr(), c["perm"].data_ptr(),
++                                   c["order_back"].data_ptr(), c["valid_back"].data_ptr(),
++                                   c["rid_back"].data_ptr(), c["kind_back"].data_ptr(),
++                                   m_recv, n, H, M)
+         _C.ub_t1_gather_rows(c["recv_pad"].data_ptr(), c["perm"].data_ptr(),
+                              c["gathered"].data_ptr(), m_recv, H, M, min(self._NBLOCKS, m_recv))
+         rx_perm = c["gathered"]
+@@ -1125,6 +1401,8 @@
+                     comb_idx=c["comb_idx"], rs_back=c["rs_back"], valid_back=c["valid_back"],
+                     rem_valid_pad=c["rem_valid"], rem_tok_pad=c["rem_tok"],
+                     T=T, K=K, n=n, H=H, M=M)
++        if use_direct:
++            meta["direct"] = True
+         return _SyncOverlap(recv_x, None, c["rw_pad"], UBMemEPHandle(c["psum"], meta))
+ 
+     def _combine_side_tn(self, x: torch.Tensor, meta: dict) -> None:
+@@ -1177,6 +1455,65 @@
+         """n4opt: T>1 static combine using fused pack/prep/twin/final kernels."""
+         self._combine_side_tn(x, meta)
+         return self._combine_final_tn(meta, bias)
++
++    # ------------------------------------------------------------------ W1 direct combine (env-gated, T>1)
++    def _combine_side_direct_tn(self, x: torch.Tensor, meta: dict) -> None:
++        """W1 direct token-mailbox side chain: direct writes -> signal -> fused wait/reduce -> twin a2a."""
++        from deep_ep import _C
++        c = meta["cache"]
++        T, K, H, M, n = meta["T"], meta["K"], meta["H"], meta["M"], meta["n"]
++        m_recv = c["m_recv"]
++        S = self.board_size
++        assert c.get("direct_ready") is True and self._direct_alloc, "direct cache not ready"
++        stride = self._direct_slot_stride
++        assert stride == H * 2 + _DIRECT_SLOT_META_BYTES, (stride, H)
++        nb_direct = min(self._NBLOCKS, max(1, m_recv))
++        _C.ub_tn_combine_direct(
++            x.data_ptr(), c["comb_idx"].data_ptr(), c["valid_back"].data_ptr(),
++            c["rid_back"].data_ptr(), c["kind_back"].data_ptr(),
++            self._peer_ptrs_dev.data_ptr(), self._direct_local_off, self._direct_relay_off,
++            m_recv, n, H, M, c["C"], c["m_rows"], self.brank, S,
++            c["bad_route"].data_ptr(), self._epoch.data_ptr(), nb_direct)
++        _C.ub_signal_auto(self._peer_ptrs_dev.data_ptr(), self._flags_off, self.brank, S,
++                          self._epoch.data_ptr())
++        origin_board = self.twin_rank // self.board_size
++        _C.ub_tn_relay_reduce(
++            self._sym_ptr + self._direct_relay_off, c["twin_need"].data_ptr(),
++            int(c["recv_idx_view"].data_ptr()),
++            self._sym_ptr + self._flags_off, self._epoch.data_ptr(),
++            c["relay_part"].data_ptr(), c["relay_err"].data_ptr(),
++            T, K, n, H, S, c["E"], c["E_r"], origin_board, _DIRECT_WAIT_MAX_SPINS)
++        dist.all_to_all_single(c["remote_part"], c["relay_part"],
++                               output_split_sizes=c["direct_splits"],
++                               input_split_sizes=c["direct_splits"], group=self.group)
++
++    def _combine_final_direct_tn(self, meta: dict, bias: Any) -> EventOverlap:
++        """W1 direct final: validate token completion and reduce local slots + remote_part + bias once to bf16."""
++        from deep_ep import _C
++        c = meta["cache"]
++        T, K, H, M, n = meta["T"], meta["K"], meta["H"], meta["M"], meta["n"]
++        m_recv = int(c["m_recv"])
++        assert c.get("direct_ready") is True and self._direct_alloc, "direct cache not ready"
++        bias_mode = 0
++        bias_ptr = 0
++        if bias is not None:
++            assert isinstance(bias, torch.Tensor) and bias.dtype == torch.bfloat16 and bias.is_contiguous() \
++                and bias.ndim == 2 and int(bias.shape[1]) == H and int(bias.shape[0]) in (1, T), \
++                "fast_tn direct combine bias must be contiguous bf16 [1, H] or [T, H]"
++            bias_mode = 2 if int(bias.shape[0]) == T else 1
++            bias_ptr = bias.data_ptr()
++        _C.ub_tn_combine_final_direct(
++            self._sym_ptr + self._direct_local_off, c["route_kind"].data_ptr(),
++            c["remote_part"].data_ptr(), bias_ptr, c["y_out"].data_ptr(),
++            self._epoch.data_ptr(), c["token_err"].data_ptr(),
++            T, K, n, H, bias_mode, T * (H // 128))
++        _C.ub_direct_error_scan(c["token_err"].data_ptr(), c["relay_err"].data_ptr(),
++                                T, self._bad_combine.data_ptr(), c["bad_route"].data_ptr(), m_recv)
++        return _SyncOverlap(c["y_out"], None)
++
++    def _combine_direct_tn(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
++        self._combine_side_direct_tn(x, meta)
++        return self._combine_final_direct_tn(meta, bias)
+ 
+     # ------------------------------------------------------------------ split combine (shared-expert overlap)
+     def combine_begin(self, x: torch.Tensor, handle: EPHandle) -> dict | None:
+@@ -1228,12 +1565,18 @@
+             kind = "tn"
+         if kind is None:
+             return None
++        direct = bool(kind == "tn" and self._direct_combine_ready(meta, c))
+         state = {"meta": meta, "cache": c, "ev_comb": ev_comb, "kind": kind}
++        if direct:
++            state["direct"] = True
+         ev_routed.record(main)
+         with torch.npu.stream(self._side_stream):
+             self._side_stream.wait_event(ev_routed)
+             if kind == "tn":
+-                self._combine_side_tn(x, meta)
++                if direct:
++                    self._combine_side_direct_tn(x, meta)
++                else:
++                    self._combine_side_tn(x, meta)
+             else:
+                 self._combine_side_t1(x, meta)
+             ev_comb.record(self._side_stream)
+@@ -1246,6 +1589,8 @@
+             return self._combine_final_dyn(state["meta"], state["y"], state["twin_in"], bias,
+                                            side_rem=bool(state.get("side_rem", False)))
+         if state.get("kind") == "tn":
++            if state.get("direct") is True:
++                return self._combine_final_direct_tn(state["meta"], bias)
+             return self._combine_final_tn(state["meta"], bias)
+         return self._combine_final_t1(state["meta"], bias)
+ 
+diff --git a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+new file mode 100644
+--- /dev/null
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+@@ -0,0 +1,635 @@
++#pragma once
++
++// W1 P1 isolated direct-combine kernels (Direct Token Mailbox + relay_reduce + combine_final_direct).
++//
++// Isolation contract:
++//  * Old ub_ep_tn.hpp / ub_ep_t1.hpp kernels and their JIT keys are untouched. This header is only
++//    compiled/launched when UB950_EP_COMBINE_DIRECT is enabled (default off in ub_ep.py).
++//  * Exactly one __global__ kernel per compiled unit; each launcher defines one UB_IMPL_* macro.
++//  * No device run is claimed by this revision; host g++ syntax + static_assert gates only.
++
++#include <kernel_operator.h>
++#include <c_api/sync/sync.h>
++#include <c_api/vector_datamove/vector_datamove.h>
++#include <deep_ep/impls/comm/ub_ep_direct_layout.hpp>
++
++namespace deep_ep_direct {
++
++__aicore__ __forceinline__ int32_t rd32(__gm__ uint8_t* p) {
++    return AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ int32_t*>(p));
++}
++__aicore__ __forceinline__ int64_t rd64(__gm__ uint8_t* p) {
++    return AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ int64_t*>(p));
++}
++__aicore__ __forceinline__ uint32_t rd_u32(__gm__ uint8_t* p) {
++    return static_cast<uint32_t>(AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ int32_t*>(p)));
++}
++__aicore__ __forceinline__ uint64_t rd_u64(__gm__ uint8_t* p) {
++    return AscendC::ReadGmByPassDCache(reinterpret_cast<__gm__ uint64_t*>(p));
++}
++__aicore__ __forceinline__ uint8_t rd8(__gm__ uint8_t* p) {
++    return AscendC::ReadGmBypassDCache(reinterpret_cast<__gm__ uint8_t*>(p));
++}
++__aicore__ __forceinline__ void wr8(__gm__ uint8_t* p, uint8_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ uint8_t*>(p), v);
++}
++__aicore__ __forceinline__ void wr32(__gm__ uint8_t* p, int32_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ int32_t*>(p), v);
++}
++__aicore__ __forceinline__ void wr_u32(__gm__ uint8_t* p, uint32_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ uint32_t*>(p), v);
++}
++__aicore__ __forceinline__ void wr64(__gm__ uint8_t* p, int64_t v) {
++    AscendC::WriteGmBypassDCache(reinterpret_cast<__gm__ int64_t*>(p), v);
++}
++__aicore__ __forceinline__ void ub_wr32(__ubuf__ uint8_t* p, uint32_t v) {
++    *reinterpret_cast<__ubuf__ uint32_t*>(p) = v;
++}
++__aicore__ __forceinline__ void ub_wr64(__ubuf__ uint8_t* p, uint64_t v) {
++    *reinterpret_cast<__ubuf__ uint64_t*>(p) = v;
++}
++
++// Zero the 64 B row-padding extension, then write its three fields (rid/kind/need).
++__aicore__ __forceinline__ void write_ext(__gm__ uint8_t* row_base, int64_t H,
++                                         int32_t rid, uint32_t kind, uint32_t need) {
++    __gm__ uint8_t* e = row_base + H * 2 + kExtOff;
++    for (int i = 0; i < 8; ++i)
++        wr64(e + i * 8, 0);
++    wr_u32(e + kExtRidOff, static_cast<uint32_t>(rid));
++    wr_u32(e + kExtKindOff, kind);
++    wr_u32(e + kExtNeedOff, need);
++}
++
++}  // namespace deep_ep_direct
++
++#if defined(UB_IMPL_TN_DIRECT_DISP_SENDER)
++// Sender-side combine extension for T > 1 (runs after old ub_tn_dispatch_prep(board >= 0)).
++// Writes 64 B extension into own[n, M] row padding and the origin route_kind[n] (0 invalid/1 local/2 remote).
++extern "C" __global__ __vector__ void ub_tn_direct_dispatch_sender_kernel(
++        __gm__ uint8_t* topk_idx, __gm__ uint8_t* own, __gm__ uint8_t* route_kind,
++        int64_t n, int64_t K, int64_t T, int64_t H, int64_t M,
++        int64_t E, int64_t E_r, int64_t board, int64_t S) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
++    const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
++    (void)K; (void)T;
++    for (int64_t r = block_idx; r < n; r += num_blocks) {
++        const int64_t v = rd64(topk_idx + r * 8);
++        const bool valid = (v >= 0) && (v < E);
++        const int64_t safe = valid ? v : 0;
++        const int64_t dest_rank = safe / E_r;
++        const int64_t dest_board = dest_rank / S;
++        const bool is_own = valid && (dest_board == board);
++        const uint32_t rk = is_own ? 1U : (valid ? 2U : 0U);
++        write_ext(own + r * (M * 2), H, static_cast<int32_t>(r), rk, (rk == 2U) ? 1U : 0U);
++        wr8(route_kind + r, static_cast<uint8_t>(rk));
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_TN_DIRECT_DISP_EXPAND)
++// Receiver-side (twin board) extension for T > 1 (runs after old ub_tn_dispatch_prep(board < 0)).
++// Writes extension into recv_hand[n, M] and twin_need[n] indexed by the origin board's rid.
++extern "C" __global__ __vector__ void ub_tn_direct_dispatch_expand_kernel(
++        __gm__ uint8_t* recv_idx, __gm__ uint8_t* recv_hand, __gm__ uint8_t* twin_need,
++        int64_t n, int64_t K, int64_t T, int64_t H, int64_t M,
++        int64_t E, int64_t E_r, int64_t board, int64_t S) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
++    const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
++    (void)K; (void)T;
++    const int64_t real_board = -board - 1;
++    for (int64_t r = block_idx; r < n; r += num_blocks) {
++        const int64_t v = rd64(recv_idx + r * 8);
++        const bool valid = (v >= 0) && (v < E);
++        const int64_t safe = valid ? v : 0;
++        const int64_t dest_rank = safe / E_r;
++        const int64_t dest_board = dest_rank / S;
++        const bool is_rem = valid && (dest_board != real_board);
++        write_ext(recv_hand + r * (M * 2), H, static_cast<int32_t>(r), is_rem ? 2U : 0U,
++                  is_rem ? 1U : 0U);
++        wr8(twin_need + r, is_rem ? 1U : 0U);
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_T1_DIRECT_DISP_EXT)
++// T=1 sender extension (runs after old ub_t1_dispatch_prep). Old prep sorts remote routes to the
++// front of hand[]; this kernel mirrors that sort to stamp orig_rid into hand extension rows and
++// stamps own[] extension + origin route_kind[n].
++extern "C" __global__ __vector__ void ub_t1_direct_dispatch_ext_kernel(
++        __gm__ uint8_t* topk_idx, __gm__ uint8_t* hand, __gm__ uint8_t* own,
++        __gm__ uint8_t* route_kind,
++        int64_t n, int64_t H, int64_t M, int64_t E, int64_t E_r, int64_t E_half,
++        int64_t board, int64_t S) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    (void)E_half;
++    bool is_rem_buf[kMaxN];
++    int64_t rem_n = 0;
++    for (int64_t b = 0; b < n; ++b) {
++        write_ext(hand + b * (M * 2), H, -1, 0U, 0U);
++        is_rem_buf[b] = false;
++    }
++    for (int64_t r = 0; r < n; ++r) {
++        const int64_t v = rd64(topk_idx + r * 8);
++        const bool valid = (v >= 0) && (v < E);
++        const int64_t safe = valid ? v : 0;
++        const int64_t dest_rank = safe / E_r;
++        const int64_t dest_board = dest_rank / S;
++        const bool is_own = valid && (dest_board == board);
++        const bool is_rem = valid && (dest_board != board);
++        const uint32_t rk = is_own ? 1U : (is_rem ? 2U : 0U);
++        write_ext(own + r * (M * 2), H, static_cast<int32_t>(r), rk, is_rem ? 1U : 0U);
++        wr8(route_kind + r, static_cast<uint8_t>(rk));
++        is_rem_buf[r] = is_rem;
++    }
++    for (int64_t r = 0; r < n; ++r) {
++        if (is_rem_buf[r]) {
++            if (rem_n < n)
++                write_ext(hand + rem_n * (M * 2), H, static_cast<int32_t>(r), 2U, 1U);
++            ++rem_n;
++        }
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_T1_DIRECT_TWIN_NEED)
++// T=1 relay-side twin_need[n] built from the received hand extension (after twin a2a).
++extern "C" __global__ __vector__ void ub_t1_direct_twin_need_kernel(
++        __gm__ uint8_t* recv_hand, __gm__ uint8_t* twin_need,
++        int64_t n, int64_t H, int64_t M) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    for (int64_t r = 0; r < n; ++r)
++        wr8(twin_need + r, 0U);
++    for (int64_t b = 0; b < n; ++b) {
++        __gm__ uint8_t* e = recv_hand + b * (M * 2) + H * 2 + kExtOff;
++        const int32_t rid = rd32(e + kExtRidOff);
++        const uint32_t kind = rd_u32(e + kExtKindOff);
++        if (kind == 2U && rid >= 0 && rid < n)
++            wr8(twin_need + rid, 1U);
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_DIRECT_BACK_META)
++// Back-row metadata mapper: old recv_meta stays untouched; this kernel maps order_back/perm to the
++// 64 B extension carried in recv_pad rows and emits rid_back[m_recv]/kind_back[m_recv] for combine_direct.
++#include <simt_api/asc_simt.h>
++#include <simt_api/device_sync_functions.h>
++namespace deep_ep_direct {
++constexpr int kBackMetaThreads = 160;
++__simt_vf__ __aicore__ __launch_bounds__(kBackMetaThreads) void direct_back_meta_simt(
++        __gm__ uint8_t* recv_pad, __gm__ int64_t* perm, __gm__ int64_t* order_back,
++        __gm__ uint8_t* valid_back, __gm__ int32_t* rid_back, __gm__ int32_t* kind_back,
++        int32_t m_recv, int32_t n, int32_t H, int32_t M) {
++    const int tid = static_cast<int>(threadIdx.x);
++    const int64_t rb = static_cast<int64_t>(M) * 2;
++    const int64_t ext_off = static_cast<int64_t>(H) * 2 + kExtOff;
++    for (int j = tid; j < m_recv; j += kBackMetaThreads) {
++        int32_t rid = -1;
++        int32_t kind = 0;
++        const int32_t vb_word = asc_ldcg(reinterpret_cast<__gm__ int32_t*>(valid_back) + (j >> 2));
++        const uint8_t vb = static_cast<uint8_t>((vb_word >> ((j & 3) * 8)) & 0xff);
++        if (vb != 0) {
++            const int64_t pos = asc_ldcg(order_back + j);
++            if (pos >= 0 && pos < m_recv) {
++                const int64_t r = asc_ldcg(perm + pos);
++                if (r >= 0 && r < m_recv) {
++                    __gm__ uint8_t* e = recv_pad + r * rb + ext_off;
++                    const int32_t erid = asc_ldcg(reinterpret_cast<__gm__ int32_t*>(e + kExtRidOff));
++                    const uint32_t ekind = static_cast<uint32_t>(
++                        asc_ldcg(reinterpret_cast<__gm__ int32_t*>(e + kExtKindOff)));
++                    if (erid >= 0 && erid < n && (ekind == 1U || ekind == 2U)) {
++                        rid = erid;
++                        kind = static_cast<int32_t>(ekind);
++                    }
++                }
++            }
++        }
++        asc_stcg(rid_back + j, rid);
++        asc_stcg(kind_back + j, kind);
++    }
++    asc_threadfence();
++}
++}  // namespace deep_ep_direct
++extern "C" __global__ __vector__ void ub_direct_back_meta_kernel(
++        __gm__ uint8_t* recv_pad, __gm__ uint8_t* perm, __gm__ uint8_t* order_back,
++        __gm__ uint8_t* valid_back, __gm__ uint8_t* rid_back, __gm__ uint8_t* kind_back,
++        int64_t m_recv, int64_t n, int64_t H, int64_t M) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    asc_sync_notify(PIPE_S, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_S, PIPE_V, EVENT_ID0);
++    asc_vf_call<direct_back_meta_simt>(dim3(kBackMetaThreads, 1, 1),
++        recv_pad, reinterpret_cast<__gm__ int64_t*>(perm),
++        reinterpret_cast<__gm__ int64_t*>(order_back), valid_back,
++        reinterpret_cast<__gm__ int32_t*>(rid_back),
++        reinterpret_cast<__gm__ int32_t*>(kind_back),
++        static_cast<int32_t>(m_recv), static_cast<int32_t>(n),
++        static_cast<int32_t>(H), static_cast<int32_t>(M));
++    asc_sync_notify(PIPE_V, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_S, EVENT_ID0);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_TN_COMB_DIRECT)
++// Direct Token Mailbox writer (T=1 and T>1: layout/geometry are parameterized).
++// For each valid back row r (src_peer = r/C): MTE2 reads x[comb_idx[r]] payload, scalar stamps
++// [seq=epoch+1, rid, src_brank, kind, flags=1] into the trailing 64 B, MTE3 writes one 64 B-aligned
++// slot_stride row into peer_ptrs[src_peer] + (local_off|relay_off) + rid*slot_stride.
++extern "C" __global__ __vector__ void ub_tn_combine_direct_kernel(
++        __gm__ uint8_t* x, __gm__ uint8_t* comb_idx, __gm__ uint8_t* valid_back,
++        __gm__ uint8_t* rid_back, __gm__ uint8_t* kind_back,
++        __gm__ uint8_t* peer_ptrs, int64_t local_off, int64_t relay_off,
++        int64_t m_recv, int64_t n, int64_t H, int64_t M, int64_t C, int64_t m_rows,
++        int64_t my_brank, int64_t S, __gm__ uint8_t* bad_route, __gm__ uint8_t* epoch_ptr) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    __ubuf__ __align__(64) uint8_t ub[kDirectCombineUbBytes];
++    const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
++    const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
++    const int64_t payload_bytes = H * 2;
++    const int64_t stride = H * 2 + kMetaBytes;
++    const uint64_t seq = rd_u64(epoch_ptr) + 1ULL;
++    for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
++        if (rd8(valid_back + r) == 0) {
++            wr32(bad_route + r * 4, 0);
++            continue;
++        }
++        const int64_t xrow = rd64(comb_idx + r * 8);
++        const int32_t rid = rd32(rid_back + r * 4);
++        const int32_t kind = rd32(kind_back + r * 4);
++        const int64_t src_peer = r / C;
++        const bool bad = (xrow < 0) || (xrow >= m_rows) || (rid < 0) || (rid >= n)
++                       || (kind != 1 && kind != 2) || (src_peer < 0) || (src_peer >= S);
++        if (bad) {
++            wr32(bad_route + r * 4, 1);
++            continue;
++        }
++        const uint64_t peer_ptr = AscendC::ReadGmByPassDCache(
++            reinterpret_cast<__gm__ uint64_t*>(peer_ptrs) + src_peer);
++        const int64_t base_off = (kind == 1) ? local_off : relay_off;
++        __gm__ uint8_t* dst = reinterpret_cast<__gm__ uint8_t*>(
++            peer_ptr + static_cast<uint64_t>(base_off + static_cast<int64_t>(rid) * stride));
++        asc_copy_gm2ub_align(ub, x + xrow * payload_bytes, 1,
++                             static_cast<uint32_t>(payload_bytes), 0, 0, true, 0, 0, 0);
++        asc_sync_notify(PIPE_MTE2, PIPE_S, EVENT_ID0);
++        asc_sync_wait(PIPE_MTE2, PIPE_S, EVENT_ID0);
++        for (int i = 0; i < 8; ++i)
++            ub_wr64(ub + payload_bytes + i * 8, 0ULL);
++        ub_wr64(ub + payload_bytes + kMetaSeqOff, seq);
++        ub_wr32(ub + payload_bytes + kMetaRidOff, static_cast<uint32_t>(rid));
++        ub_wr32(ub + payload_bytes + kMetaSrcOff,
++                static_cast<uint32_t>(static_cast<uint16_t>(my_brank))
++                | (static_cast<uint32_t>(static_cast<uint16_t>(kind)) << 16));
++        ub_wr32(ub + payload_bytes + kMetaFlagsOff, 1U);
++        asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
++        asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
++        asc_copy_ub2gm_align(dst, ub, 1, static_cast<uint32_t>(stride), 0, 0, 0);
++        asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++        asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++        wr32(bad_route + r * 4, 0);
++    }
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_TN_RELAY_REDUCE)
++// Fused per-peer epoch wait + relay_slot validation + token fp32 reduction + timeout error.
++// Grid = T blocks (one token per block); relay_part is [T+1, H] fp32, row T is the uint64 status row.
++#include <c_api/asc_simd.h>
++namespace deep_ep_direct {
++__simd_vf__ __forceinline__ void direct_relay_tile_vf(
++        __ubuf__ bfloat16_t* rows, int cnt, __ubuf__ float* out) {
++    vector_bool m32 = asc_create_mask_b32(PAT_ALL);
++    vector_bfloat16_t bfz;
++    asc_duplicate_scalar(bfz, 0);
++    vector_float a0, a1;
++    asc_intlv(reinterpret_cast<vector_bfloat16_t&>(a0),
++              reinterpret_cast<vector_bfloat16_t&>(a1), bfz, bfz);
++    for (int i = 0; i < cnt; ++i) {
++        vector_bfloat16_t v;
++        asc_loadalign(v, rows + i * kTile);
++        vector_float f0, f1;
++        asc_intlv(reinterpret_cast<vector_bfloat16_t&>(f0),
++                  reinterpret_cast<vector_bfloat16_t&>(f1), bfz, v);
++        asc_add(a0, a0, f0, m32);
++        asc_add(a1, a1, f1, m32);
++    }
++    asc_storealign(out, a0, m32);
++    asc_storealign(out + 64, a1, m32);
++}
++}  // namespace deep_ep_direct
++extern "C" __global__ __vector__ void ub_tn_relay_reduce_kernel(
++        __gm__ uint8_t* relay_slot, __gm__ uint8_t* twin_need,
++        __gm__ uint8_t* recv_idx, __gm__ uint8_t* local_flags, __gm__ uint8_t* epoch_ptr,
++        __gm__ uint8_t* relay_part, __gm__ uint8_t* relay_err,
++        int64_t T, int64_t K, int64_t n, int64_t H, int64_t S,
++        int64_t E, int64_t E_r, int64_t origin_board, int64_t max_spins) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    const int64_t t = static_cast<int64_t>(AscendC::GetBlockIdx());
++    if (t >= T)
++        return;
++    __ubuf__ __align__(64) bfloat16_t ub_rows[kMaxK * kTile];
++    __ubuf__ __align__(64) float ub_out[kTile];
++    const int64_t stride = H * 2 + kMetaBytes;
++    const int64_t hb = H * 2;
++    const uint64_t expected = rd_u64(epoch_ptr);
++    bool err = false;
++    for (int64_t src = 0; src < S; ++src) {
++        __gm__ uint8_t* flag = local_flags + src * 64;
++        int64_t spins = 0;
++        while (rd_u64(flag) < expected && spins < max_spins)
++            ++spins;
++        if (rd_u64(flag) < expected) {
++            err = true;
++            break;
++        }
++    }
++    int64_t cnt = 0;
++    int64_t rids[kMaxK];
++    if (!err) {
++        for (int64_t k = 0; k < K; ++k) {
++            const int64_t rid = t * K + k;
++            if (rid >= n) {
++                err = true;
++                break;
++            }
++            // Independent coverage source: origin's raw top-k index for this rid (received in the twin
++            // compact packet). A route is relay-needed iff it is valid and its expert lives off the
++            // origin board. This catches cleared twin_need bits (missing contribution) and stale bits.
++            const int64_t v = rd64(recv_idx + rid * 8);
++            const bool vvalid = (v >= 0) && (v < E);
++            const int64_t safe = vvalid ? v : 0;
++            const int64_t dest_board = (safe / E_r) / S;
++            const bool exp_remote = vvalid && (dest_board != origin_board);
++            const bool need = rd8(twin_need + rid) != 0U;
++            if (exp_remote != need) {
++                err = true;
++                break;
++            }
++            __gm__ uint8_t* slot = relay_slot + rid * stride;
++            const uint64_t seq = rd_u64(slot + hb + kMetaSeqOff);
++            const uint32_t srid = rd_u32(slot + hb + kMetaRidOff);
++            const uint32_t srckind = rd_u32(slot + hb + kMetaSrcOff);
++            const uint32_t sflags = rd_u32(slot + hb + kMetaFlagsOff);
++            const uint32_t skind = srckind >> 16;
++            const bool current_kind2 = (seq == expected) && (srid == static_cast<uint32_t>(rid))
++                && (skind == 2U) && ((sflags & 1U) != 0U);
++            if (need) {
++                if (!current_kind2) {
++                    err = true;
++                    break;
++                }
++                if (cnt >= kMaxK) {
++                    err = true;
++                    break;
++                }
++                rids[cnt++] = rid;
++            } else if (current_kind2) {
++                // Unexpected current-epoch relay contribution for a non-remote/invalid route.
++                err = true;
++                break;
++            }
++        }
++    }
++    __gm__ uint8_t* status_row = relay_part + T * H * 4;
++    if (err) {
++        for (int64_t tile = 0; tile < H / kTile; ++tile) {
++            for (int i = 0; i < kTile; ++i)
++                ub_out[i] = 0.0f;
++            asc_sync_notify(PIPE_S, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_S, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(relay_part + (t * H + tile * kTile) * 4,
++                                 reinterpret_cast<__ubuf__ uint8_t*>(ub_out), 1,
++                                 static_cast<uint32_t>(kTile * 4), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++        }
++        wr64(status_row + t * 8, 0);
++        wr32(relay_err + t * 4, 1);
++    } else {
++        for (int64_t tile = 0; tile < H / kTile; ++tile) {
++            const int64_t col_off = tile * kTile * 2;
++            for (int64_t i = 0; i < cnt; ++i) {
++                asc_copy_gm2ub_align(
++                    reinterpret_cast<__ubuf__ uint8_t*>(ub_rows + i * kTile),
++                    relay_slot + rids[i] * stride + col_off, 1,
++                    static_cast<uint32_t>(kTile * 2), 0, 0, true, 0, 0, 0);
++            }
++            asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++            direct_relay_tile_vf(ub_rows, static_cast<int>(cnt), ub_out);
++            asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
++            asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
++            asc_copy_ub2gm_align(relay_part + (t * H + tile * kTile) * 4,
++                                 reinterpret_cast<__ubuf__ uint8_t*>(ub_out), 1,
++                                 static_cast<uint32_t>(kTile * 4), 0, 0, 0);
++            asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++            asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++        }
++        wr64(status_row + t * 8, static_cast<int64_t>(expected));
++        wr32(relay_err + t * 4, 0);
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_TN_COMB_FINAL_DIRECT)
++// Direct final (T=1 and T>1 parameterized): per (token, 128-bf16 tile) block.
++// local_slot rows are validated (seq/rid/kind/valid) and fp32-summed in k ascending order;
++// remote_part[t] fp32 is added after status[t]==expected; bias added; single RNE write to y_out.
++#include <c_api/asc_simd.h>
++namespace deep_ep_direct {
++__simd_vf__ __forceinline__ void direct_final_tile_vf(
++        __ubuf__ bfloat16_t* rows, int cnt,
++        __ubuf__ float* remote, int has_remote,
++        __ubuf__ bfloat16_t* bias, int has_bias,
++        int error, __ubuf__ bfloat16_t* out) {
++    vector_bool m16 = asc_create_mask_b16(PAT_ALL);
++    vector_bool m32 = asc_create_mask_b32(PAT_ALL);
++    vector_bfloat16_t bfz;
++    asc_duplicate_scalar(bfz, 0);
++    vector_float a0, a1;
++    asc_intlv(reinterpret_cast<vector_bfloat16_t&>(a0),
++              reinterpret_cast<vector_bfloat16_t&>(a1), bfz, bfz);
++    if (!error) {
++        for (int i = 0; i < cnt; ++i) {
++            vector_bfloat16_t v;
++            asc_loadalign(v, rows + i * kTile);
++            vector_float f0, f1;
++            asc_intlv(reinterpret_cast<vector_bfloat16_t&>(f0),
++                      reinterpret_cast<vector_bfloat16_t&>(f1), bfz, v);
++            asc_add(a0, a0, f0, m32);
++            asc_add(a1, a1, f1, m32);
++        }
++        if (has_remote) {
++            vector_float r0, r1;
++            asc_loadalign(r0, remote);
++            asc_loadalign(r1, remote + 64);
++            asc_add(a0, a0, r0, m32);
++            asc_add(a1, a1, r1, m32);
++        }
++        if (has_bias) {
++            vector_bfloat16_t vb;
++            asc_loadalign(vb, bias);
++            vector_float f0, f1;
++            asc_intlv(reinterpret_cast<vector_bfloat16_t&>(f0),
++                      reinterpret_cast<vector_bfloat16_t&>(f1), bfz, vb);
++            asc_add(a0, a0, f0, m32);
++            asc_add(a1, a1, f1, m32);
++        }
++    }
++    vector_bfloat16_t b0, b1;
++    asc_float2bfloat16_rn(b0, a0, m32);
++    asc_float2bfloat16_rn(b1, a1, m32);
++    asc_deintlv(b0, b1, b0, b1);
++    asc_storealign(out, b0, m16);
++}
++}  // namespace deep_ep_direct
++extern "C" __global__ __vector__ void ub_tn_combine_final_direct_kernel(
++        __gm__ uint8_t* local_slot, __gm__ uint8_t* route_kind, __gm__ uint8_t* remote_part,
++        __gm__ uint8_t* bias, __gm__ uint8_t* y_out, __gm__ uint8_t* epoch_ptr,
++        __gm__ uint8_t* token_err, int64_t T, int64_t K, int64_t n, int64_t H,
++        int64_t bias_mode) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    const int64_t ntiles = H / kTile;
++    const int64_t task = static_cast<int64_t>(AscendC::GetBlockIdx());
++    if (task >= T * ntiles)
++        return;
++    const int64_t t = task / ntiles;
++    const int64_t tile = task - t * ntiles;
++    const int64_t stride = H * 2 + kMetaBytes;
++    const int64_t hb = H * 2;
++    const uint64_t expected = rd_u64(epoch_ptr);
++    __ubuf__ __align__(64) bfloat16_t ub_rows[kMaxK * kTile];
++    __ubuf__ __align__(64) float ub_remote[kTile];
++    __ubuf__ __align__(64) bfloat16_t ub_bias[kTile];
++    __ubuf__ __align__(64) bfloat16_t ub_out[kTile];
++    bool err = false;
++    bool has_remote = false;
++    int cnt = 0;
++    int64_t local_rids[kMaxK];
++    for (int64_t k = 0; k < K; ++k) {
++        const int64_t rid = t * K + k;
++        if (rid >= n) {
++            err = true;
++            break;
++        }
++        const uint8_t rk = rd8(route_kind + rid);
++        if (rk == 0U)
++            continue;
++        if (rk == 1U) {
++            __gm__ uint8_t* slot = local_slot + rid * stride;
++            const uint64_t seq = rd_u64(slot + hb + kMetaSeqOff);
++            const uint32_t srid = rd_u32(slot + hb + kMetaRidOff);
++            const uint32_t srckind = rd_u32(slot + hb + kMetaSrcOff);
++            const uint32_t sflags = rd_u32(slot + hb + kMetaFlagsOff);
++            const uint32_t skind = srckind >> 16;
++            if (seq != expected || srid != static_cast<uint32_t>(rid) || skind != 1U
++                || (sflags & 1U) == 0U)
++                err = true;
++            if (cnt < kMaxK)
++                local_rids[cnt++] = rid;
++            else
++                err = true;
++        } else if (rk == 2U) {
++            has_remote = true;
++        } else {
++            err = true;
++        }
++    }
++    if (has_remote) {
++        const uint64_t status = rd_u64(remote_part + T * H * 4 + t * 8);
++        if (status != expected)
++            err = true;
++    }
++    if (err) {
++        cnt = 0;
++        has_remote = false;
++    }
++    const int64_t col_off_bf = tile * kTile * 2;
++    for (int i = 0; i < cnt; ++i) {
++        asc_copy_gm2ub_align(
++            reinterpret_cast<__ubuf__ uint8_t*>(ub_rows + i * kTile),
++            local_slot + local_rids[i] * stride + col_off_bf, 1,
++            static_cast<uint32_t>(kTile * 2), 0, 0, true, 0, 0, 0);
++    }
++    if (has_remote) {
++        asc_copy_gm2ub_align(
++            reinterpret_cast<__ubuf__ uint8_t*>(ub_remote),
++            remote_part + t * H * 4 + tile * kTile * 4, 1,
++            static_cast<uint32_t>(kTile * 4), 0, 0, true, 0, 0, 0);
++    }
++    if (bias_mode != 0) {
++        const int64_t brow = (bias_mode == 2) ? t : 0;
++        asc_copy_gm2ub_align(
++            reinterpret_cast<__ubuf__ uint8_t*>(ub_bias),
++            bias + brow * H * 2 + col_off_bf, 1,
++            static_cast<uint32_t>(kTile * 2), 0, 0, true, 0, 0, 0);
++    }
++    asc_sync_notify(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE2, PIPE_V, EVENT_ID0);
++    direct_final_tile_vf(ub_rows, cnt, ub_remote, has_remote ? 1 : 0,
++                         ub_bias, (bias_mode != 0) ? 1 : 0, err ? 1 : 0, ub_out);
++    asc_sync_notify(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_sync_wait(PIPE_V, PIPE_MTE3, EVENT_ID0);
++    asc_copy_ub2gm_align(y_out + t * H * 2 + col_off_bf,
++                         reinterpret_cast<__ubuf__ uint8_t*>(ub_out), 1,
++                         static_cast<uint32_t>(kTile * 2), 0, 0, 0);
++    asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
++    if (tile == 0)
++        wr32(token_err + t * 4, err ? 1 : 0);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
++
++#if defined(UB_IMPL_DIRECT_ERROR_SCAN)
++// Single-block monotonic error aggregation into bad_combine (int64 device scalar).
++// Consumes token_err[T], relay_err[T] and int32 bad_route[m_recv] written by combine_direct.
++extern "C" __global__ __vector__ void ub_direct_error_scan_kernel(
++        __gm__ uint8_t* token_err, __gm__ uint8_t* relay_err,
++        int64_t T, __gm__ uint8_t* bad_combine,
++        __gm__ uint8_t* bad_route, int64_t m_recv) {
++    using namespace deep_ep_direct;
++    AscendC::InitSocState();
++    if (AscendC::GetBlockIdx() != 0)
++        return;
++    int64_t add = 0;
++    for (int64_t t = 0; t < T; ++t) {
++        if (rd32(token_err + t * 4) != 0)
++            ++add;
++        if (rd32(relay_err + t * 4) != 0)
++            ++add;
++    }
++    for (int64_t r = 0; r < m_recv; ++r) {
++        if (rd32(bad_route + r * 4) != 0)
++            ++add;
++    }
++    if (add > 0) {
++        const int64_t old = rd64(bad_combine);
++        wr64(bad_combine, old + add);
++    }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++}
++#endif
+diff --git a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp
+new file mode 100644
+--- /dev/null
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct_layout.hpp
+@@ -0,0 +1,122 @@
++#pragma once
++
++// W1 P1 isolated direct-combine layout contract (host- and device-shareable, no Ascend headers).
++//
++// Baseline: DeepEP-Ascend-ub950-capfix-c2b-cap768c-p1b (ub_ep.py 1cfafbd9, ub_ep_tn.hpp 98fc93ee).
++// All constants here are pure C++17 so host g++ can evaluate/static_assert the same layout that
++// the JIT devices kernels in ub_ep_direct.hpp consume. Flag UB950_EP_COMBINE_DIRECT defaults off.
++
++#include <cstdint>
++
++namespace deep_ep_direct {
++
++constexpr int64_t kMaxN = 192;          // n = T*K fast_tn limit (matches ub_ep_tn.hpp kMaxN)
++constexpr int64_t kMaxT = 64;           // T limit (matches ub_ep_tn.hpp kMaxT)
++constexpr int64_t kMaxK = 128;          // K bound used for static UB sizing (T=1 n<=64, T>1 n<=192)
++constexpr int64_t kMaxRecv = 896;       // m_recv fast_tn limit
++constexpr int64_t kMaxS = 8;            // board size
++constexpr int64_t kMaxH = 16384;        // direct-path H guard
++constexpr int64_t kTile = 128;          // bf16 columns per SIMD tile (same as existing combine_final)
++constexpr int64_t kMaxNFast = 192;      // direct inbox row slots per kind (local/relay)
++
++// Direct mailbox slot row: [bf16 payload H*2 bytes | 64 B meta]. stride = H*2 + 64.
++constexpr int64_t kMetaBytes = 64;
++constexpr int64_t kMetaSeqOff = 0;      // uint64 seq
++constexpr int64_t kMetaRidOff = 8;      // uint32 orig rid
++constexpr int64_t kMetaSrcOff = 12;     // uint16 writer board-local rank
++constexpr int64_t kMetaKindOff = 14;    // uint16 1=local(origin0), 2=relay(origin1)
++constexpr int64_t kMetaFlagsOff = 16;   // uint32 bit0=valid, rest 0
++
++// 64 B combine extension inside the existing row padding (old slot tail stays [H*2, H*2+16)).
++// extension starts at slot_start + kExtOff so its 64 B read is 32 B aligned and fits H%128==0 rows.
++constexpr int64_t kExtOff = 32;
++constexpr int64_t kExtBytes = 64;
++constexpr int64_t kExtRidOff = 0;       // uint32 orig_rid
++constexpr int64_t kExtKindOff = 4;      // uint32 route_kind: 0 invalid / 1 local(own board) / 2 remote(relay)
++constexpr int64_t kExtNeedOff = 8;      // uint32 remote_need: twin_need selector on relay board
++constexpr int64_t kExtEnd = kExtOff + kExtBytes;
++
++constexpr int64_t align64(int64_t v) { return (v + 63) & ~static_cast<int64_t>(63); }
++
++// Matches UBMemEPBuffer._row_len(hidden) (bf16 elements per row, 512 B aligned).
++constexpr int64_t row_len(int64_t H) { return (H + 8 + 255) / 256 * 256; }
++constexpr int64_t row_bytes(int64_t H) { return row_len(H) * 2; }
++constexpr int64_t slot_stride(int64_t H) { return H * 2 + kMetaBytes; }
++constexpr int64_t direct_bytes(int64_t H, int64_t n_fast_max = kMaxNFast) {
++    return 2 * n_fast_max * slot_stride(H);
++}
++constexpr int64_t direct_base_off(int64_t capA, int64_t capB, int64_t H) {
++    return (capA + capB + 8) * row_bytes(H);  // appended after the existing 8-row flags/meta tail
++}
++constexpr int64_t direct_rows(int64_t H, int64_t /*capA*/, int64_t /*capB*/, int64_t n_fast_max = kMaxNFast) {
++    const int64_t rb = row_bytes(H);
++    return (direct_bytes(H, n_fast_max) + rb - 1) / rb;
++}
++constexpr int64_t local_off(int64_t capA, int64_t capB, int64_t H) {
++    return direct_base_off(capA, capB, H);
++}
++constexpr int64_t relay_off(int64_t capA, int64_t capB, int64_t H, int64_t n_fast_max = kMaxNFast) {
++    return direct_base_off(capA, capB, H) + n_fast_max * slot_stride(H);
++}
++constexpr int64_t total_sym_bytes(int64_t capA, int64_t capB, int64_t H, int64_t n_fast_max = kMaxNFast) {
++    return direct_base_off(capA, capB, H) + 2 * n_fast_max * slot_stride(H);
++}
++
++// Geom guard shared by Python cache construction and host layout test.
++constexpr bool direct_geometry_ok(int64_t H, int64_t T, int64_t K, int64_t n, int64_t m_recv,
++                                  int64_t M, int64_t capA, int64_t capB) {
++    return H > 0 && H <= kMaxH && (H % 128) == 0 && T >= 1 && T <= kMaxT && K >= 1 && K <= kMaxK
++        && n == T * K && n <= kMaxN && m_recv > 0 && m_recv <= kMaxRecv
++        && M == row_len(H) && M * 2 >= H * 2 + kExtEnd
++        && T * 8 <= H * 4
++        && (slot_stride(H) % 64) == 0 && (row_bytes(H) % 64) == 0
++        && (direct_base_off(capA, capB, H) % 64) == 0
++        && (8 * row_bytes(H) >= 2 * kMaxS * 64)
++        && (direct_base_off(capA, capB, H) + direct_bytes(H) <= (capA + capB + 8) * row_bytes(H)
++            + direct_rows(H, capA, capB) * row_bytes(H));
++}
++
++// Static UB sizing (bytes). Device kernels assert against kUbBudget; bisheng compile is still a later gate.
++constexpr int64_t kDirectCombineUbBytes = align64(kMaxH * 2 + kMetaBytes);            // 32832
++constexpr int64_t kDirectRelayRowsBytes = kMaxK * kTile * 2;                          // 32768
++constexpr int64_t kDirectRelayUbBytes = align64(kDirectRelayRowsBytes) + align64(kTile * 4);
++constexpr int64_t kDirectFinalUbBytes = align64(kMaxK * kTile * 2) + align64(kTile * 4)
++                                         + align64(kTile * 2) + align64(kTile * 2);
++constexpr int64_t kUbBudget = 64 * 1024;
++
++// ---- Baseline geometry assertions (H=5120, production and tight96) ----
++static_assert(slot_stride(5120) == 10304, "direct mailbox slot stride for H=5120 must be 10304 B");
++static_assert(slot_stride(5120) % 64 == 0, "slot_stride must be 64 B aligned");
++static_assert((5120 * 2) % 64 == 0, "payload bytes must be 64 B aligned");
++static_assert(kMetaBytes == 64 && kMetaSeqOff == 0 && kMetaRidOff == 8 && kMetaSrcOff == 12
++              && kMetaKindOff == 14 && kMetaFlagsOff == 16, "mailbox meta layout drifted");
++static_assert(kExtOff % 32 == 0 && kExtEnd <= 256, "extension must fit the minimum 256 B row padding for H%128==0");
++static_assert(row_bytes(5120) == 10752, "row bytes H=5120 must be 10752 B (M=5376)");
++static_assert(direct_bytes(5120) == 3956736, "direct inbox bytes must be 3,956,736 B");
++static_assert(direct_rows(5120, 98304, 24576) == 368, "direct region must occupy 368 appended rows");
++static_assert(local_off(98304, 24576, 5120) == 1321291776, "production direct_base must be 1,321,291,776 B");
++static_assert(local_off(4608, 1152, 5120) == 62017536, "tight96 direct_base must be 62,017,536 B");
++static_assert(relay_off(98304, 24576, 5120) == 1321291776 + 1978368, "relay_slot base must follow local_slot");
++static_assert(relay_off(98304, 24576, 5120) % 64 == 0, "relay_slot base must be 64 B aligned");
++static_assert(total_sym_bytes(98304, 24576, 5120) == 1321291776 + 3956736, "direct region end mismatch");
++static_assert(local_off(98304, 24576, 5120) % 64 == 0, "direct_base must be 64 B aligned");
++static_assert(local_off(98304, 24576, 5120) >= (98304 + 24576) * 10752 + 2 * 64 * 4,
++              "direct inbox must not overlap existing flags/meta tail (S=4)");
++static_assert(local_off(98304, 24576, 5120) >= (98304 + 24576) * 10752 + 2 * 64 * 8,
++              "direct inbox must not overlap existing flags/meta tail (S=8 worst case)");
++static_assert(8 * row_bytes(5120) >= 2 * 64 * kMaxS, "flags+meta must stay inside the 8-row tail");
++static_assert(direct_geometry_ok(5120, 32, 6, 192, 896, row_len(5120), 98304, 24576),
++              "production fast_tn geometry failed direct guard");
++static_assert(direct_geometry_ok(5120, 1, 6, 6, 48, row_len(5120), 4608, 1152),
++              "tight fast_t1 geometry failed direct guard");
++static_assert(direct_geometry_ok(5120, 2, 3, 6, 48, row_len(5120), 4608, 1152),
++              "T=2 geometry failed direct guard");
++
++// ---- UB budgets ----
++static_assert(kDirectCombineUbBytes == kMaxH * 2 + kMetaBytes, "combine UB size changed");
++static_assert(kDirectCombineUbBytes <= kUbBudget, "direct combine kernel UB exceeds 64 KiB budget");
++static_assert(kDirectRelayUbBytes <= kUbBudget, "relay_reduce kernel UB exceeds 64 KiB budget");
++static_assert(kDirectFinalUbBytes <= kUbBudget, "combine_final_direct kernel UB exceeds 64 KiB budget");
++static_assert(kMaxT * 8 <= kMaxH * 4, "status row must hold T uint64 entries");
++
++}  // namespace deep_ep_direct

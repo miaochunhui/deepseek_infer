@@ -1,0 +1,26 @@
+--- a/deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_scatter.hpp
+@@ -75,17 +75,22 @@
+ // A Python-side integer epoch cannot be used in a captured NPU graph because its kernel arguments are frozen at
+ // capture time (the flag would stay at the same value across replays and the wait would pass immediately).
+ #elif defined(UB_IMPL_SIGNAL_AUTO)
++// GRAPH_REPLAY_FIX: flags are published before the epoch commit and both stores are fenced with
++// DataSyncBarrier<DDR>.  A captured/replayed relay_reduce must never observe an advanced epoch_ptr
++// while the matching flags are still invisible (that false-timeout produced relay_err=T/status=0).
+ extern "C" __global__ __vector__ void ub_signal_auto_kernel(
+         __gm__ const uint64_t* peer_ptrs, int64_t flags_base_bytes, int64_t my_rank, int64_t num_ranks,
+         __gm__ uint64_t* epoch_ptr) {
+     if (AscendC::GetBlockIdx() != 0)
+         return;
+     const uint64_t epoch = AscendC::ReadGmByPassDCache(epoch_ptr) + 1;
+-    AscendC::WriteGmByPassDCache(epoch_ptr, epoch);
+     for (int64_t dst = 0; dst < num_ranks; ++ dst) {
+         __gm__ uint64_t* flag = reinterpret_cast<__gm__ uint64_t*>(peer_ptrs[dst] + flags_base_bytes + my_rank * 64);
+         AscendC::WriteGmByPassDCache(flag, epoch);
+     }
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
++    AscendC::WriteGmByPassDCache(epoch_ptr, epoch);
++    AscendC::DataSyncBarrier<AscendC::MemDsbT::DDR>();
+ }
+ 
+ #elif defined(UB_IMPL_WAIT_AUTO)

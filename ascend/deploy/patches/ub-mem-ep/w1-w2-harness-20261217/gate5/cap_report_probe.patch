@@ -1,0 +1,25 @@
+--- a/examples/experiments_pcie_metrics.py	2026-12-15 14:33:36.358801256 +0800
+--- b/examples/experiments_pcie_metrics.py
+@@ -348,6 +348,22 @@
+                 print("CAP_PATH_CHECK rank=%d N=%d verdict=%s detail=%s" % (
+                     dp_rank, N, "PASS" if _path.get("ok") else "FAIL",
+                     ",".join(_path.get("checks") or []) or "ok"), flush=True)
++            for _bi, _buf in enumerate(_UB_buffers()):
++                _rep = _buf.capacity_report() if hasattr(_buf, "capacity_report") else {}
++                _caches = {}
++                for _k, _v in getattr(_buf, "_static_cache", {}).items():
++                    try:
++                        _caches[str(_k)] = {
++                            "T": _v.get("T"), "C": _v.get("C"), "m_recv": _v.get("m_recv"),
++                            "cap_tier": _v.get("cap_tier"), "cap_sigma": _v.get("cap_sigma"),
++                            "cap_margin": _v.get("cap_margin"),
++                            "fast_t1": bool(_v.get("fast_t1")), "fast_tn": bool(_v.get("fast_tn")),
++                        }
++                    except Exception:
++                        pass
++                print("CAP_REPORT rank=%d N=%d idx=%d report=%s cache=%s" % (
++                    dp_rank, N, _bi, json.dumps(_rep, sort_keys=True, default=str),
++                    json.dumps(_caches, sort_keys=True, default=str)), flush=True)
+         t_short = median(s_pre)
+         t_long = median(l_pre)
+         all_dec = [x for rep in dec for x in rep]

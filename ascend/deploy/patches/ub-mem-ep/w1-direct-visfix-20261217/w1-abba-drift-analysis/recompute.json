@@ -1,0 +1,648 @@
+{
+  "window_id": "w1dv2-20261217-1715",
+  "source_window_dir": "/home/mch/dev/bench-noub/perf-curve-20261215/w1-direct-abba-visfix2/out/w1dv2-20261217-1715",
+  "original_verdict": "DRIFT_FAIL",
+  "original_window_verdict": "FAIL",
+  "exit_code": 1,
+  "thresholds": {
+    "N": 32,
+    "direct_flag_A": "0",
+    "direct_flag_B": "1",
+    "drift_max_pct": 0.5,
+    "floor_abs_ms": 0.5,
+    "floor_rel_pct": 1.0,
+    "min_savings_pct": 1.0,
+    "no_2x_drift_condition": true,
+    "require_same_positive_pairs": true,
+    "sign_convention": "savings_ms = A_mean - B_mean (positive => B/DeepEP-direct faster)"
+  },
+  "arms": {
+    "A1": {
+      "mode": "w1direct_abba_A1_n32",
+      "generated_at": "2026-12-17 17:16:23 +0800",
+      "updated_at": "2026-12-17 17:16:38 +0800",
+      "decode_step_ms": 62.2649,
+      "decode_tok_s_user": 16.06,
+      "decode_tok_s_whole_node": 513.93,
+      "prefill_tok_s": 1931.62,
+      "ttft_ms_direct": 1830.22,
+      "prefill_short_ms": [
+        259.56,
+        256.409,
+        253.477
+      ],
+      "prefill_long_ms": [
+        1830.22,
+        1833.545,
+        1826.429
+      ],
+      "decode_walls_median_ms": [
+        62.6105,
+        62.5771,
+        61.9596
+      ],
+      "decode_walls_reps_ms": [
+        [
+          50.5806,
+          55.3404,
+          57.7934,
+          59.6747,
+          60.0606,
+          60.5177,
+          61.1384,
+          62.3817,
+          62.8393,
+          63.1856,
+          63.0013,
+          63.1743,
+          63.7763,
+          64.1136,
+          64.0749,
+          64.1727
+        ],
+        [
+          50.1996,
+          55.3802,
+          57.6851,
+          59.6107,
+          60.1127,
+          60.6688,
+          61.6733,
+          61.8804,
+          63.2738,
+          63.6684,
+          63.3237,
+          63.766,
+          63.8993,
+          64.5592,
+          64.0162,
+          64.8829
+        ],
+        [
+          51.0257,
+          54.9654,
+          57.8579,
+          59.7155,
+          60.6914,
+          61.3843,
+          61.771,
+          61.7648,
+          62.1482,
+          62.9637,
+          63.4748,
+          63.2374,
+          63.6481,
+          63.9468,
+          64.7789,
+          65.0025
+        ]
+      ],
+      "decode_steps_per_rep": [
+        16,
+        16,
+        16
+      ],
+      "repeat_means_ms": [
+        60.989094,
+        61.162519,
+        61.148525
+      ],
+      "per_step_median_ms": [
+        50.5806,
+        55.3404,
+        57.7934,
+        59.6747,
+        60.1127,
+        60.6688,
+        61.6733,
+        61.8804,
+        62.8393,
+        63.1856,
+        63.3237,
+        63.2374,
+        63.7763,
+        64.1136,
+        64.0749,
+        64.8829
+      ],
+      "repeat_range_ms": 0.6509,
+      "repeat_range_pct_of_min": 1.0505,
+      "repeat_sd_ms": 0.366536,
+      "capacity_gate": "PASS"
+    },
+    "B1": {
+      "mode": "w1direct_abba_B1_n32",
+      "generated_at": "2026-12-17 17:19:37 +0800",
+      "updated_at": "2026-12-17 17:19:56 +0800",
+      "decode_step_ms": 58.0016,
+      "decode_tok_s_user": 17.241,
+      "decode_tok_s_whole_node": 551.71,
+      "prefill_tok_s": 1950.9,
+      "ttft_ms_direct": 1833.03,
+      "prefill_short_ms": [
+        274.777,
+        275.045,
+        270.773
+      ],
+      "prefill_long_ms": [
+        1833.034,
+        1838.081,
+        1832.088
+      ],
+      "decode_walls_median_ms": [
+        57.6961,
+        58.2211,
+        58.0874
+      ],
+      "decode_walls_reps_ms": [
+        [
+          46.3055,
+          50.5901,
+          53.3213,
+          54.8499,
+          55.0238,
+          55.3905,
+          56.478,
+          57.4966,
+          57.8956,
+          58.2904,
+          58.6487,
+          58.7585,
+          59.4779,
+          59.9362,
+          60.2807,
+          60.0277
+        ],
+        [
+          46.7879,
+          50.4555,
+          53.1656,
+          54.4085,
+          55.296,
+          56.6771,
+          57.8459,
+          58.1076,
+          58.3347,
+          58.4724,
+          58.858,
+          59.0301,
+          59.6341,
+          60.2886,
+          60.1938,
+          60.2916
+        ],
+        [
+          46.7709,
+          51.0166,
+          52.9452,
+          54.64,
+          56.0947,
+          56.8298,
+          57.1937,
+          57.7498,
+          58.4249,
+          59.3046,
+          59.0122,
+          60.1084,
+          59.4844,
+          60.1883,
+          60.3414,
+          61.0505
+        ]
+      ],
+      "decode_steps_per_rep": [
+        16,
+        16,
+        16
+      ],
+      "repeat_means_ms": [
+        56.423212,
+        56.740462,
+        56.947212
+      ],
+      "per_step_median_ms": [
+        46.7709,
+        50.5901,
+        53.1656,
+        54.64,
+        55.296,
+        56.6771,
+        57.1937,
+        57.7498,
+        58.3347,
+        58.4724,
+        58.858,
+        59.0301,
+        59.4844,
+        60.1883,
+        60.2807,
+        60.2916
+      ],
+      "repeat_range_ms": 0.525,
+      "repeat_range_pct_of_min": 0.9099,
+      "repeat_sd_ms": 0.27283,
+      "capacity_gate": "PASS"
+    },
+    "B2": {
+      "mode": "w1direct_abba_B2_n32",
+      "generated_at": "2026-12-17 17:23:03 +0800",
+      "updated_at": "2026-12-17 17:23:17 +0800",
+      "decode_step_ms": 58.3654,
+      "decode_tok_s_user": 17.133,
+      "decode_tok_s_whole_node": 548.27,
+      "prefill_tok_s": 1925.44,
+      "ttft_ms_direct": 1833.34,
+      "prefill_short_ms": [
+        257.719,
+        254.482,
+        254.102
+      ],
+      "prefill_long_ms": [
+        1833.34,
+        1841.704,
+        1827.954
+      ],
+      "decode_walls_median_ms": [
+        58.4981,
+        58.1571,
+        58.3418
+      ],
+      "decode_walls_reps_ms": [
+        [
+          46.3064,
+          49.8865,
+          52.8814,
+          55.4291,
+          56.1331,
+          56.184,
+          57.1174,
+          58.6086,
+          58.3875,
+          58.8103,
+          59.5942,
+          59.9697,
+          58.9997,
+          59.6102,
+          59.7788,
+          60.3489
+        ],
+        [
+          46.7758,
+          50.6229,
+          53.0974,
+          54.4647,
+          55.4233,
+          56.8199,
+          57.0,
+          57.971,
+          58.7178,
+          58.8573,
+          59.222,
+          58.3432,
+          59.2996,
+          59.2143,
+          59.524,
+          58.8218
+        ],
+        [
+          46.734,
+          50.5437,
+          53.3151,
+          54.706,
+          56.77,
+          57.0034,
+          57.4895,
+          58.1943,
+          58.705,
+          58.4893,
+          59.0269,
+          59.9168,
+          60.0782,
+          59.9034,
+          60.6228,
+          60.2052
+        ]
+      ],
+      "decode_steps_per_rep": [
+        16,
+        16,
+        16
+      ],
+      "repeat_means_ms": [
+        56.752862,
+        56.510937,
+        56.981475
+      ],
+      "per_step_median_ms": [
+        46.734,
+        50.5437,
+        53.0974,
+        54.706,
+        56.1331,
+        56.8199,
+        57.1174,
+        58.1943,
+        58.705,
+        58.8103,
+        59.222,
+        59.9168,
+        59.2996,
+        59.6102,
+        59.7788,
+        60.2052
+      ],
+      "repeat_range_ms": 0.341,
+      "repeat_range_pct_of_min": 0.5863,
+      "repeat_sd_ms": 0.170697,
+      "capacity_gate": "PASS"
+    },
+    "A2": {
+      "mode": "w1direct_abba_A2_n32",
+      "generated_at": "2026-12-17 17:25:54 +0800",
+      "updated_at": "2026-12-17 17:26:13 +0800",
+      "decode_step_ms": 62.4938,
+      "decode_tok_s_user": 16.002,
+      "decode_tok_s_whole_node": 512.05,
+      "prefill_tok_s": 1942.03,
+      "ttft_ms_direct": 1833.91,
+      "prefill_short_ms": [
+        269.257,
+        265.957,
+        268.536
+      ],
+      "prefill_long_ms": [
+        1824.708,
+        1834.967,
+        1833.912
+      ],
+      "decode_walls_median_ms": [
+        62.2382,
+        62.0376,
+        63.1592
+      ],
+      "decode_walls_reps_ms": [
+        [
+          50.7251,
+          55.4323,
+          57.651,
+          59.5321,
+          60.6432,
+          61.1638,
+          61.0119,
+          62.2909,
+          62.1855,
+          62.8648,
+          63.4211,
+          63.0354,
+          63.5574,
+          63.6907,
+          63.8523,
+          64.3743
+        ],
+        [
+          50.2345,
+          54.6422,
+          56.9263,
+          58.9424,
+          60.4761,
+          60.7538,
+          61.0238,
+          61.3785,
+          62.6968,
+          63.3497,
+          63.2689,
+          63.3265,
+          64.1651,
+          63.8884,
+          64.6685,
+          64.1451
+        ],
+        [
+          49.8772,
+          54.967,
+          57.7297,
+          59.8457,
+          60.9478,
+          61.5039,
+          62.1901,
+          63.1064,
+          63.212,
+          63.5368,
+          63.6342,
+          64.54,
+          63.8859,
+          64.4556,
+          65.7638,
+          65.4372
+        ]
+      ],
+      "decode_steps_per_rep": [
+        16,
+        16,
+        16
+      ],
+      "repeat_means_ms": [
+        60.964488,
+        60.867913,
+        61.539581
+      ],
+      "per_step_median_ms": [
+        50.2345,
+        54.967,
+        57.651,
+        59.5321,
+        60.6432,
+        61.1638,
+        61.0238,
+        62.2909,
+        62.6968,
+        63.3497,
+        63.4211,
+        63.3265,
+        63.8859,
+        63.8884,
+        64.6685,
+        64.3743
+      ],
+      "repeat_range_ms": 1.1216,
+      "repeat_range_pct_of_min": 1.8079,
+      "repeat_sd_ms": 0.598118,
+      "capacity_gate": "PASS"
+    }
+  },
+  "log_checks": {
+    "A1": {
+      "metrics_row": "METRICS_ROW mode=w1direct_abba_A1_n32 N=32 prefill_tok_s=1931.62 decode_step_ms=62.265 decode_tok_s_user=16.06 decode_tok_s_whole_node=513.9 ttft_ms=1830.2 K_steps=[16, 16, 16]",
+      "metrics_result_pass_count": 8,
+      "cap_gate_final_pass_count": 8
+    },
+    "B1": {
+      "metrics_row": "METRICS_ROW mode=w1direct_abba_B1_n32 N=32 prefill_tok_s=1950.90 decode_step_ms=58.002 decode_tok_s_user=17.24 decode_tok_s_whole_node=551.7 ttft_ms=1833.0 K_steps=[16, 16, 16]",
+      "metrics_result_pass_count": 8,
+      "cap_gate_final_pass_count": 8
+    },
+    "B2": {
+      "metrics_row": "METRICS_ROW mode=w1direct_abba_B2_n32 N=32 prefill_tok_s=1925.44 decode_step_ms=58.365 decode_tok_s_user=17.13 decode_tok_s_whole_node=548.3 ttft_ms=1833.3 K_steps=[16, 16, 16]",
+      "metrics_result_pass_count": 8,
+      "cap_gate_final_pass_count": 8
+    },
+    "A2": {
+      "metrics_row": "METRICS_ROW mode=w1direct_abba_A2_n32 N=32 prefill_tok_s=1942.03 decode_step_ms=62.494 decode_tok_s_user=16.00 decode_tok_s_whole_node=512.0 ttft_ms=1833.9 K_steps=[16, 16, 16]",
+      "metrics_result_pass_count": 8,
+      "cap_gate_final_pass_count": 8
+    }
+  },
+  "window_log_checks": {
+    "perf_lines": [
+      "=== A1_PERF 2026-12-17T17:14:23+08:00 load=9.98 7.00 5.56 exp=/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/DeepInfer-exp-engram fork=/home/mch/dev/bench-noub/DeepEP-Ascend-ub950-capfix-c2b-cap768c-p1b",
+      "PERF_RC label=A1 rc=0 2026-12-17T17:17:07+08:00 load=8.23 8.56 6.46",
+      "=== B1_PERF 2026-12-17T17:17:07+08:00 load=8.23 8.56 6.46 exp=/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/DeepInfer-exp-engram fork=/home/mch/dev/bench-noub/perf-curve-20261215/p2-w1-direct/forks/DeepEP-direct-visfix2",
+      "PERF_RC label=B1 rc=0 2026-12-17T17:20:25+08:00 load=7.53 9.25 7.23",
+      "=== B2_PERF 2026-12-17T17:20:25+08:00 load=7.53 9.25 7.23 exp=/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/DeepInfer-exp-engram fork=/home/mch/dev/bench-noub/perf-curve-20261215/p2-w1-direct/forks/DeepEP-direct-visfix2",
+      "PERF_RC label=B2 rc=0 2026-12-17T17:23:47+08:00 load=10.36 10.56 8.19",
+      "=== A2_PERF 2026-12-17T17:23:47+08:00 load=10.36 10.56 8.19 exp=/home/mch/dev/bench-noub/perf-curve-20261215/p2-engram-impl/isolation/DeepInfer-exp-engram fork=/home/mch/dev/bench-noub/DeepEP-Ascend-ub950-capfix-c2b-cap768c-p1b",
+      "PERF_RC label=A2 rc=0 2026-12-17T17:26:43+08:00 load=9.09 11.21 8.93"
+    ],
+    "cache_new": {
+      "A1": 0,
+      "B1": 80,
+      "B2": 64,
+      "A2": 8
+    },
+    "cap_counts": {
+      "A1": "8/8",
+      "B1": "8/8",
+      "B2": "8/8",
+      "A2": "8/8"
+    },
+    "arm_verdict": [
+      "ARM_VERDICT label=A1 verdict=PASS rc=0 cap_pass=8/8",
+      "ARM_VERDICT label=B1 verdict=PASS rc=0 cap_pass=8/8",
+      "ARM_VERDICT label=B2 verdict=PASS rc=0 cap_pass=8/8",
+      "ARM_VERDICT label=A2 verdict=PASS rc=0 cap_pass=8/8"
+    ],
+    "restore": "RESTORE_DONE ok=1 active=active mainpid=1682587 nrestarts=0 npu_ok=8 2026-12-17T17:28:52+08:00",
+    "cache_iso": "CACHE_ISOLATION prod_dj_new_total=0 prod_dj_removed_total=0 prod_dj_tmp_new_total=0 prod_dj_tmp_removed_total=0 prod_tilelang_new_total=0 prod_tilelang_removed_total=0 prod_dj_new_tn=0"
+  },
+  "computed": {
+    "a_mean_ms": 62.37935,
+    "b_mean_ms": 58.1835,
+    "savings_ms": 4.19585,
+    "savings_pct": 6.7263,
+    "pair1_ms": 4.2633,
+    "pair2_ms": 4.1284,
+    "pair1_vs_pair2_diff_ms": 0.1349,
+    "driftA_pct": 0.3676,
+    "driftB_pct": 0.6272,
+    "floor_ms": 0.623794,
+    "driftA_allowed_ms": 0.311325,
+    "driftB_allowed_ms": 0.290008,
+    "driftB_excess_ms": 0.073792,
+    "savings_over_floor": 6.726,
+    "savings_over_driftB_ms": 11.533,
+    "all_repeat_pair_diffs_ms": {
+      "A1-B1": [
+        4.9144,
+        4.356,
+        3.8722
+      ],
+      "A1-B2": [
+        4.1124,
+        4.42,
+        3.6178
+      ],
+      "A2-B1": [
+        4.5421,
+        3.8165,
+        5.0718
+      ],
+      "A2-B2": [
+        3.7401,
+        3.8805,
+        4.8174
+      ]
+    },
+    "min_repeat_pair_diff_ms": 3.6178,
+    "prefill_long_mean_ms": {
+      "A1": 1830.064667,
+      "B1": 1834.401,
+      "B2": 1834.332667,
+      "A2": 1831.195667
+    },
+    "prefill_short_mean_ms": {
+      "A1": 256.482,
+      "B1": 273.531667,
+      "B2": 255.434333,
+      "A2": 267.916667
+    },
+    "second_occurrence_minus_first_ms": {
+      "A": 0.2289,
+      "B": 0.3638
+    },
+    "second_occurrence_pct": {
+      "A": 0.3676,
+      "B": 0.6272
+    },
+    "permutation_repeat_medians": {
+      "A1_vs_A2": {
+        "obs_abs_mean_diff_ms": 0.095933,
+        "p_two_sided_exact": 0.8,
+        "assignments": 20
+      },
+      "B1_vs_B2": {
+        "obs_abs_mean_diff_ms": 0.3308,
+        "p_two_sided_exact": 0.2,
+        "assignments": 20
+      }
+    },
+    "bootstrap_drift_diagnostic": {
+      "A1_vs_A2": {
+        "p2.5": 0.1259,
+        "p50": 0.5982,
+        "p97.5": 1.9361,
+        "prob_gt_0.5pct": 0.8114,
+        "note": "diagnostic only: resample the 3 repeat medians with replacement within each arm"
+      },
+      "B1_vs_B2": {
+        "p2.5": 0.11,
+        "p50": 0.438,
+        "p97.5": 1.39,
+        "prob_gt_0.5pct": 0.3825,
+        "note": "diagnostic only: resample the 3 repeat medians with replacement within each arm"
+      }
+    },
+    "bootstrap_joint_diagnostic": {
+      "prob_both_drifts_le_0.5pct": 0.1161,
+      "savings_ci95_ms": [
+        3.7393,
+        4.8492
+      ],
+      "savings_min_ms": 3.639,
+      "note": "diagnostic only; independent resampling of 3 repeat medians per arm"
+    },
+    "load_1m_samples_in_decision": [
+      9.98,
+      9.98,
+      8.23,
+      8.23,
+      8.23,
+      7.53,
+      7.53,
+      7.53,
+      10.36,
+      10.36,
+      10.36,
+      9.09,
+      9.09
+    ],
+    "load_max_1m": 10.36,
+    "load_status": "OK",
+    "nproc": 256,
+    "cache_new_files": {
+      "A1": 0,
+      "B1": 80,
+      "B2": 64,
+      "A2": 8
+    }
+  }
+}

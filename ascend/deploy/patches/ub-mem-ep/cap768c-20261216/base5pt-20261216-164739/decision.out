@@ -1,0 +1,12 @@
+TIERED5_ABBA_N N=1 A_mean=19.3209 B_mean=19.6405 delta_ms=-0.3196 delta_pct=-1.654 tok_s_A=51.76 tok_s_B=50.92 tok_delta_pct=-1.627 pair1=-0.3762 pair2=-0.2630 driftA_pct=0.177 driftB_pct=0.404 floor_ms=None req_ms=None verdict=WINDOW_BIAS_WARN
+TIERED5_ABBA_N N=4 A_mean=28.9225 B_mean=27.9962 delta_ms=+0.9263 delta_pct=+3.203 tok_s_A=138.30 tok_s_B=142.88 tok_delta_pct=+3.309 pair1=+0.8662 pair2=+0.9865 driftA_pct=0.389 driftB_pct=0.029 floor_ms=0.2 req_ms=0.2244 verdict=BENEFIT
+TIERED5_ABBA_ERROR A2: N=8 decode_steps_per_rep=[16, 15, 16] want [16,16,16]
+TIERED5_ABBA_ERROR A2: N=8 decode_walls_all_ms shape=[16, 15, 16] want 3x16
+TIERED5_ABBA_ERROR A2: N=16 decode_steps_per_rep=[15, 16, 15] want [16,16,16]
+TIERED5_ABBA_ERROR A2: N=16 decode_walls_all_ms shape=[15, 16, 15] want 3x16
+TIERED5_ABBA_ERROR A2: N=32 decode_steps_per_rep=[15, 15, 15] want [16,16,16]
+TIERED5_ABBA_ERROR A2: N=32 decode_walls_all_ms shape=[15, 15, 15] want 3x16
+TIERED5_ABBA_ERROR N=8 missing in one or more slots
+TIERED5_ABBA_ERROR N=16 missing in one or more slots
+TIERED5_ABBA_ERROR N=32 missing in one or more slots
+TIERED5_ABBA_DECISION overall=GATE_FAIL n4=BENEFIT n8=None n16=None n32=None n1=WINDOW_BIAS_WARN

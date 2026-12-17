@@ -1,0 +1,72 @@
+[
+ {
+  "T": 1,
+  "tier": "cap6",
+  "sigma": 6.0,
+  "margin": 16,
+  "C": 12,
+  "m_recv": 48,
+  "fast_t1": true,
+  "fast_tn": false
+ },
+ {
+  "T": 2,
+  "tier": "cap6",
+  "sigma": 6.0,
+  "margin": 16,
+  "C": 24,
+  "m_recv": 96,
+  "fast_t1": false,
+  "fast_tn": true
+ },
+ {
+  "T": 4,
+  "tier": "cap6",
+  "sigma": 6.0,
+  "margin": 16,
+  "C": 36,
+  "m_recv": 144,
+  "fast_t1": false,
+  "fast_tn": true
+ },
+ {
+  "T": 8,
+  "tier": "cap6",
+  "sigma": 6.0,
+  "margin": 16,
+  "C": 48,
+  "m_recv": 192,
+  "fast_t1": false,
+  "fast_tn": true
+ },
+ {
+  "T": 16,
+  "tier": "default",
+  "sigma": 8.0,
+  "margin": 32,
+  "C": 93,
+  "m_recv": 372,
+  "fast_t1": false,
+  "fast_tn": true
+ },
+ {
+  "T": 24,
+  "tier": "margin80",
+  "sigma": 8.0,
+  "margin": 80,
+  "C": 161,
+  "m_recv": 644,
+  "fast_t1": false,
+  "fast_tn": true
+ },
+ {
+  "T": 32,
+  "tier": "margin80",
+  "sigma": 8.0,
+  "margin": 80,
+  "C": 180,
+  "m_recv": 720,
+  "fast_t1": false,
+  "fast_tn": true
+ }
+]

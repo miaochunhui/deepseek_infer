@@ -1,0 +1,450 @@
+{
+  "schema": "w1-p1-unified-abi-v1",
+  "description": "Single ABI contract table for W1 P1 direct-combine: kernel headers, _C pybind launchers, and Python call sites must all match this file. ABI_CONTRACT.md is generated from this JSON; scripts/check_abi_contract.py enforces it.",
+  "flag": {
+    "name": "UB950_EP_COMBINE_DIRECT",
+    "default": "off",
+    "t1_direct": "deferred (old T=1 path)",
+    "old_path": "unchanged"
+  },
+  "layout_pins": {
+    "H_prod": 5120,
+    "M_prod": 5376,
+    "row_bytes_prod": 10752,
+    "slot_stride_prod": 10304,
+    "direct_base_prod": 1321291776,
+    "direct_rows_prod": 368,
+    "direct_bytes_prod": 3956736,
+    "direct_base_tight96": 62017536,
+    "total_bytes_prod": 1325248512,
+    "ext_off": 10272,
+    "ext_bytes": 64,
+    "meta_bytes": 64
+  },
+  "buffer_contract": [
+    {
+      "name": "kind_back",
+      "dtype": "int32",
+      "shape": "m_recv",
+      "device": "per static cache",
+      "note": "kernel reads rd32(kind_back + r*4); ub_direct_back_meta writes asc_stcg int32"
+    },
+    {
+      "name": "rid_back",
+      "dtype": "int32",
+      "shape": "m_recv",
+      "device": "per static cache",
+      "note": "kernel reads rd32(rid_back + r*4)"
+    },
+    {
+      "name": "bad_route",
+      "dtype": "int32",
+      "shape": "m_recv",
+      "device": "per static cache",
+      "note": "combine_direct writes int32 per row via wr32(bad_route + r*4, 0/1); ub_direct_error_scan reads int32[m_recv] and aggregates nonzero entries into bad_combine"
+    },
+    {
+      "name": "relay_err",
+      "dtype": "int32",
+      "shape": "T",
+      "device": "per static cache",
+      "note": "relay_reduce writes relay_err[t], error_scan reads it"
+    },
+    {
+      "name": "token_err",
+      "dtype": "int32",
+      "shape": "T",
+      "device": "per static cache",
+      "note": "combine_final_direct writes token_err[t], error_scan reads it"
+    },
+    {
+      "name": "route_kind",
+      "dtype": "uint8",
+      "shape": "n",
+      "device": "per static cache",
+      "note": "0 invalid / 1 local / 2 remote"
+    },
+    {
+      "name": "twin_need",
+      "dtype": "uint8",
+      "shape": "n",
+      "device": "per static cache",
+      "note": "checked against recv_idx coverage in relay_reduce"
+    },
+    {
+      "name": "relay_part",
+      "dtype": "fp32",
+      "shape": "[T+1,H]",
+      "device": "per static cache",
+      "note": "row T is uint64 status row"
+    },
+    {
+      "name": "remote_part",
+      "dtype": "fp32",
+      "shape": "[T+1,H]",
+      "device": "per static cache",
+      "note": "row T is uint64 status row from twin a2a"
+    },
+    {
+      "name": "bad_combine",
+      "dtype": "int64 scalar",
+      "shape": "()",
+      "device": "buffer-level",
+      "note": "monotonic error counter written by ub_direct_error_scan"
+    }
+  ],
+  "interfaces": {
+    "ub_tn_direct_dispatch_sender": {
+      "status": "active_tn",
+      "kernel": "ub_tn_direct_dispatch_sender_kernel",
+      "macro": "UB_IMPL_TN_DIRECT_DISP_SENDER",
+      "kernel_args": [
+        "topk_idx",
+        "own",
+        "route_kind",
+        "n",
+        "K",
+        "T",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "board",
+        "S"
+      ],
+      "pybind_args": [
+        "topk_idx",
+        "own",
+        "route_kind",
+        "n",
+        "K",
+        "T",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "board",
+        "S",
+        "num_blocks"
+      ],
+      "pybind_defaults": {
+        "num_blocks": 56
+      },
+      "python_method": "_dispatch_static_tn",
+      "python_call_arity": 13
+    },
+    "ub_tn_direct_dispatch_expand": {
+      "status": "active_tn",
+      "kernel": "ub_tn_direct_dispatch_expand_kernel",
+      "macro": "UB_IMPL_TN_DIRECT_DISP_EXPAND",
+      "kernel_args": [
+        "recv_idx",
+        "recv_hand",
+        "twin_need",
+        "n",
+        "K",
+        "T",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "board",
+        "S"
+      ],
+      "pybind_args": [
+        "recv_idx",
+        "recv_hand",
+        "twin_need",
+        "n",
+        "K",
+        "T",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "board",
+        "S",
+        "num_blocks"
+      ],
+      "pybind_defaults": {
+        "num_blocks": 56
+      },
+      "python_method": "_dispatch_static_tn",
+      "python_call_arity": 13
+    },
+    "ub_direct_back_meta": {
+      "status": "active_tn",
+      "kernel": "ub_direct_back_meta_kernel",
+      "macro": "UB_IMPL_DIRECT_BACK_META",
+      "kernel_args": [
+        "recv_pad",
+        "perm",
+        "order_back",
+        "valid_back",
+        "rid_back",
+        "kind_back",
+        "m_recv",
+        "n",
+        "H",
+        "M"
+      ],
+      "pybind_args": [
+        "recv_pad",
+        "perm",
+        "order_back",
+        "valid_back",
+        "rid_back",
+        "kind_back",
+        "m_recv",
+        "n",
+        "H",
+        "M"
+      ],
+      "pybind_defaults": {},
+      "python_method": "_dispatch_static_tn",
+      "python_call_arity": 10,
+      "note": "Single recv_meta_direct mapping: runs after old ub_tn_recv_meta; maps recv_pad 64B extension to rid_back/kind_back. ub_tn_recv_meta_direct is removed."
+    },
+    "ub_tn_combine_direct": {
+      "status": "active_tn",
+      "kernel": "ub_tn_combine_direct_kernel",
+      "macro": "UB_IMPL_TN_COMB_DIRECT",
+      "kernel_args": [
+        "x",
+        "comb_idx",
+        "valid_back",
+        "rid_back",
+        "kind_back",
+        "peer_ptrs",
+        "local_off",
+        "relay_off",
+        "m_recv",
+        "n",
+        "H",
+        "M",
+        "C",
+        "m_rows",
+        "my_brank",
+        "S",
+        "bad_route",
+        "epoch_ptr"
+      ],
+      "pybind_args": [
+        "x",
+        "comb_idx",
+        "valid_back",
+        "rid_back",
+        "kind_back",
+        "peer_ptrs",
+        "local_off",
+        "relay_off",
+        "m_recv",
+        "n",
+        "H",
+        "M",
+        "C",
+        "m_rows",
+        "my_brank",
+        "S",
+        "bad_route",
+        "epoch_ptr",
+        "num_blocks"
+      ],
+      "pybind_defaults": {
+        "num_blocks": 56
+      },
+      "python_method": "_combine_side_direct_tn",
+      "python_call_arity": 19
+    },
+    "ub_tn_relay_reduce": {
+      "status": "active_tn",
+      "kernel": "ub_tn_relay_reduce_kernel",
+      "macro": "UB_IMPL_TN_RELAY_REDUCE",
+      "kernel_args": [
+        "relay_slot",
+        "twin_need",
+        "recv_idx",
+        "local_flags",
+        "epoch_ptr",
+        "relay_part",
+        "relay_err",
+        "T",
+        "K",
+        "n",
+        "H",
+        "S",
+        "E",
+        "E_r",
+        "origin_board",
+        "max_spins"
+      ],
+      "pybind_args": [
+        "relay_slot",
+        "twin_need",
+        "recv_idx",
+        "local_flags",
+        "epoch_ptr",
+        "relay_part",
+        "relay_err",
+        "T",
+        "K",
+        "n",
+        "H",
+        "S",
+        "E",
+        "E_r",
+        "origin_board",
+        "max_spins"
+      ],
+      "pybind_defaults": {
+        "max_spins": 2000000000
+      },
+      "python_method": "_combine_side_direct_tn",
+      "python_call_arity": 16,
+      "note": "Grid = T blocks. Fused wait + twin_need coverage scan (independent from recv_idx) + slot validation + fp32 token reduction + status/relay_err."
+    },
+    "ub_tn_combine_final_direct": {
+      "status": "active_tn",
+      "kernel": "ub_tn_combine_final_direct_kernel",
+      "macro": "UB_IMPL_TN_COMB_FINAL_DIRECT",
+      "kernel_args": [
+        "local_slot",
+        "route_kind",
+        "remote_part",
+        "bias",
+        "y_out",
+        "epoch_ptr",
+        "token_err",
+        "T",
+        "K",
+        "n",
+        "H",
+        "bias_mode"
+      ],
+      "pybind_args": [
+        "local_slot",
+        "route_kind",
+        "remote_part",
+        "bias",
+        "y_out",
+        "epoch_ptr",
+        "token_err",
+        "T",
+        "K",
+        "n",
+        "H",
+        "bias_mode",
+        "num_blocks"
+      ],
+      "pybind_defaults": {
+        "num_blocks": 56
+      },
+      "python_method": "_combine_final_direct_tn",
+      "python_call_arity": 13,
+      "note": "Python passes num_blocks=T*(H//128) (full token-tile grid)."
+    },
+    "ub_direct_error_scan": {
+      "status": "active_tn",
+      "kernel": "ub_direct_error_scan_kernel",
+      "macro": "UB_IMPL_DIRECT_ERROR_SCAN",
+      "kernel_args": [
+        "token_err",
+        "relay_err",
+        "T",
+        "bad_combine",
+        "bad_route",
+        "m_recv"
+      ],
+      "pybind_args": [
+        "token_err",
+        "relay_err",
+        "T",
+        "bad_combine",
+        "bad_route",
+        "m_recv"
+      ],
+      "pybind_defaults": {},
+      "python_method": "_combine_final_direct_tn",
+      "python_call_arity": 6,
+      "note": "Called after combine_final_direct on the same stream; aggregates token_err/relay_err and int32 bad_route[m_recv] into bad_combine."
+    },
+    "ub_t1_direct_dispatch_ext": {
+      "status": "reserved_t1_deferred",
+      "kernel": "ub_t1_direct_dispatch_ext_kernel",
+      "macro": "UB_IMPL_T1_DIRECT_DISP_EXT",
+      "kernel_args": [
+        "topk_idx",
+        "hand",
+        "own",
+        "route_kind",
+        "n",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "E_half",
+        "board",
+        "S"
+      ],
+      "pybind_args": [
+        "topk_idx",
+        "hand",
+        "own",
+        "route_kind",
+        "n",
+        "H",
+        "M",
+        "E",
+        "E_r",
+        "E_half",
+        "board",
+        "S"
+      ],
+      "pybind_defaults": {},
+      "python_method": null,
+      "python_call_arity": 0
+    },
+    "ub_t1_direct_twin_need": {
+      "status": "reserved_t1_deferred",
+      "kernel": "ub_t1_direct_twin_need_kernel",
+      "macro": "UB_IMPL_T1_DIRECT_TWIN_NEED",
+      "kernel_args": [
+        "recv_hand",
+        "twin_need",
+        "n",
+        "H",
+        "M"
+      ],
+      "pybind_args": [
+        "recv_hand",
+        "twin_need",
+        "n",
+        "H",
+        "M"
+      ],
+      "pybind_defaults": {},
+      "python_method": null,
+      "python_call_arity": 0
+    },
+    "ub_ep_prewarm_direct": {
+      "status": "active_prewarm",
+      "kernel": null,
+      "macro": null,
+      "kernel_args": [],
+      "pybind_args": [],
+      "pybind_defaults": {},
+      "python_method": null,
+      "python_call_arity": 0,
+      "note": "Called from C++ ub_ep_prewarm_tn() only when UB950_EP_COMBINE_DIRECT is truthy."
+    }
+  },
+  "active_tn_call_names": [
+    "ub_tn_direct_dispatch_sender",
+    "ub_tn_direct_dispatch_expand",
+    "ub_direct_back_meta",
+    "ub_tn_combine_direct",
+    "ub_tn_relay_reduce",
+    "ub_tn_combine_final_direct",
+    "ub_direct_error_scan"
+  ]
+}

@@ -1,0 +1,149 @@
+diff --git a/csrc/ub_ep_probe.hpp b/csrc/ub_ep_probe.hpp
+--- a/csrc/ub_ep_probe.hpp
++++ b/csrc/ub_ep_probe.hpp
+@@ -1000,12 +1000,12 @@
+ }
+ static void launch_ub_direct_error_scan(
+         const int64_t& token_err, const int64_t& relay_err, const int64_t& T,
+-        const int64_t& bad_combine) {
++        const int64_t& bad_combine, const int64_t& bad_route, const int64_t& m_recv) {
+     const auto stream = c10_npu::getCurrentNPUStream();
+     const auto kernel = compile_ub_direct_error_scan();
+     jit->launch(kernel, {.stream = stream.stream(), .num_blocks = 1},
+                 reinterpret_cast<void*>(token_err), reinterpret_cast<void*>(relay_err), T,
+-                reinterpret_cast<void*>(bad_combine));
++                reinterpret_cast<void*>(bad_combine), reinterpret_cast<void*>(bad_route), m_recv);
+ }
+ 
+ static void register_ub_ep_host_apis(pybind11::module_& m) {
+@@ -1163,7 +1163,7 @@
+           pybind11::arg("H"), pybind11::arg("bias_mode"), pybind11::arg("num_blocks") = 56);
+     m.def("ub_direct_error_scan", &launch_ub_direct_error_scan,
+           pybind11::arg("token_err"), pybind11::arg("relay_err"), pybind11::arg("T"),
+-          pybind11::arg("bad_combine"));
++          pybind11::arg("bad_combine"), pybind11::arg("bad_route"), pybind11::arg("m_recv"));
+     m.def("ub_ep_prewarm_direct", &ub_ep_prewarm_direct);
+     m.def("ub_ep_prewarm", &ub_ep_prewarm);
+     m.def("ub_ep_prewarm_tn", &ub_ep_prewarm_tn);
+diff --git a/deep_ep/buffers/ub_ep.py b/deep_ep/buffers/ub_ep.py
+--- a/deep_ep/buffers/ub_ep.py
++++ b/deep_ep/buffers/ub_ep.py
+@@ -58,6 +58,9 @@
+ _UB950_EP_COMBINE_DIRECT_ENV = 'UB950_EP_COMBINE_DIRECT'
+ _DIRECT_MAX_SLOTS = 192
+ _DIRECT_SLOT_META_BYTES = 64
++# Row-padding extension, relative to H*2 payload end; MUST match ub_ep_direct_layout.hpp kExtOff/kExtBytes.
++_DIRECT_EXT_REL_OFF = 32
++_DIRECT_EXT_BYTES = 64
+ _DIRECT_WAIT_MAX_SPINS = 2000000000
+ _DIRECT_TN_KERNELS = (
+     'ub_tn_direct_dispatch_sender',
+@@ -92,7 +95,7 @@
+     M = _ub_row_len(H)
+     row_bytes = M * 2
+     slot_stride = H * 2 + _DIRECT_SLOT_META_BYTES
+-    ext_off = ((H * 2 + 16 + 63) // 64) * 64
++    ext_off = H * 2 + _DIRECT_EXT_REL_OFF
+     base_bytes = (int(capA) + int(capB) + int(tail_rows)) * row_bytes
+     direct_base = (base_bytes + 63) // 64 * 64
+     local_bytes = int(n_max) * slot_stride
+@@ -101,7 +104,7 @@
+     direct_rows = (raw_direct_bytes + row_bytes - 1) // row_bytes
+     direct_bytes = direct_rows * row_bytes
+     return dict(H=H, M=M, row_bytes=row_bytes, slot_stride=slot_stride, ext_off=ext_off,
+-                ext_end=ext_off + _DIRECT_SLOT_META_BYTES, n_max=int(n_max),
++                ext_end=ext_off + _DIRECT_EXT_BYTES, n_max=int(n_max),
+                 base_bytes=base_bytes, direct_base=direct_base,
+                 local_bytes=local_bytes, relay_bytes=relay_bytes,
+                 raw_direct_bytes=raw_direct_bytes, direct_rows=direct_rows,
+@@ -415,7 +418,7 @@
+             return _bad('board_size_out_of_range')
+         if lay['slot_stride'] % 64 != 0 or lay['local_bytes'] % 64 != 0 or lay['relay_bytes'] % 64 != 0:
+             return _bad('slot_alignment')
+-        if lay['ext_off'] % 64 != 0 or lay['ext_end'] > lay['row_bytes']:
++        if lay['ext_off'] % 32 != 0 or lay['ext_end'] > lay['row_bytes']:
+             return _bad('dispatch_extension_does_not_fit')
+         flags_off = (capA + capB) * M * 2
+         meta_off = flags_off + 64 * S
+@@ -472,8 +475,8 @@
+         slot_stride = H * 2 + _DIRECT_SLOT_META_BYTES
+         if slot_stride % 64 != 0:
+             return False, 'slot_stride_alignment'
+-        ext_off = ((H * 2 + 16 + 63) // 64) * 64
+-        if ext_off + _DIRECT_SLOT_META_BYTES > M * 2:
++        ext_off = H * 2 + _DIRECT_EXT_REL_OFF
++        if ext_off % 32 != 0 or ext_off + _DIRECT_EXT_BYTES > M * 2:
+             return False, 'dispatch_extension_does_not_fit'
+         if T > H // 2:
+             return False, 'status_row_capacity'
+@@ -1489,6 +1492,7 @@
+         from deep_ep import _C
+         c = meta["cache"]
+         T, K, H, M, n = meta["T"], meta["K"], meta["H"], meta["M"], meta["n"]
++        m_recv = int(c["m_recv"])
+         assert c.get("direct_ready") is True and self._direct_alloc, "direct cache not ready"
+         bias_mode = 0
+         bias_ptr = 0
+@@ -1504,7 +1508,7 @@
+             self._epoch.data_ptr(), c["token_err"].data_ptr(),
+             T, K, n, H, bias_mode, T * (H // 128))
+         _C.ub_direct_error_scan(c["token_err"].data_ptr(), c["relay_err"].data_ptr(),
+-                                T, self._bad_combine.data_ptr())
++                                T, self._bad_combine.data_ptr(), c["bad_route"].data_ptr(), m_recv)
+         return _SyncOverlap(c["y_out"], None)
+ 
+     def _combine_direct_tn(self, x: torch.Tensor, meta: dict, bias: Any) -> EventOverlap:
+diff --git a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+@@ -268,7 +268,7 @@
+     const uint64_t seq = rd_u64(epoch_ptr) + 1ULL;
+     for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
+         if (rd8(valid_back + r) == 0) {
+-            wr8(bad_route + r, 0U);
++            wr32(bad_route + r * 4, 0);
+             continue;
+         }
+         const int64_t xrow = rd64(comb_idx + r * 8);
+@@ -278,7 +278,7 @@
+         const bool bad = (xrow < 0) || (xrow >= m_rows) || (rid < 0) || (rid >= n)
+                        || (kind != 1 && kind != 2) || (src_peer < 0) || (src_peer >= S);
+         if (bad) {
+-            wr8(bad_route + r, 1U);
++            wr32(bad_route + r * 4, 1);
+             continue;
+         }
+         const uint64_t peer_ptr = AscendC::ReadGmByPassDCache(
+@@ -303,7 +303,7 @@
+         asc_copy_ub2gm_align(dst, ub, 1, static_cast<uint32_t>(stride), 0, 0, 0);
+         asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+         asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+-        wr8(bad_route + r, 0U);
++        wr32(bad_route + r * 4, 0);
+     }
+     asc_sync_notify(PIPE_MTE3, PIPE_S, EVENT_ID0);
+     asc_sync_wait(PIPE_MTE3, PIPE_S, EVENT_ID0);
+@@ -606,9 +606,11 @@
+ 
+ #if defined(UB_IMPL_DIRECT_ERROR_SCAN)
+ // Single-block monotonic error aggregation into bad_combine (int64 device scalar).
++// Consumes token_err[T], relay_err[T] and int32 bad_route[m_recv] written by combine_direct.
+ extern "C" __global__ __vector__ void ub_direct_error_scan_kernel(
+         __gm__ uint8_t* token_err, __gm__ uint8_t* relay_err,
+-        int64_t T, __gm__ uint8_t* bad_combine) {
++        int64_t T, __gm__ uint8_t* bad_combine,
++        __gm__ uint8_t* bad_route, int64_t m_recv) {
+     using namespace deep_ep_direct;
+     AscendC::InitSocState();
+     if (AscendC::GetBlockIdx() != 0)
+@@ -620,6 +622,10 @@
+         if (rd32(relay_err + t * 4) != 0)
+             ++add;
+     }
++    for (int64_t r = 0; r < m_recv; ++r) {
++        if (rd32(bad_route + r * 4) != 0)
++            ++add;
++    }
+     if (add > 0) {
+         const int64_t old = rd64(bad_combine);
+         wr64(bad_combine, old + add);

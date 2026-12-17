@@ -1,0 +1,4 @@
+ARM_VERDICT label=A1 verdict=PASS rc=0 cap_pass=8/8
+ARM_VERDICT label=B1 verdict=PASS rc=0 cap_pass=8/8
+ARM_VERDICT label=B2 verdict=PASS rc=0 cap_pass=8/8
+ARM_VERDICT label=A2 verdict=PASS rc=0 cap_pass=8/8

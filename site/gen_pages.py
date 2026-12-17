@@ -9,6 +9,10 @@
                                               ② 昇腾 950PR（8 卡自研 UB_MEM，v2.5 已服务验收）
                                               ③ B300（NVLink；规划中，未实施） ④ OpenRouter 卖 token（限电售卖入口）
 
+2026-12-15 版式合并（owner：将 llm-deploy 入口下的页面合并为《deepseek flash》单页）：页首新增表 1 四线总览；
+  表 2–4 保持；新增附录 A + 附表 A1（7 卡 950PR 开发机历史实验，历史/实验，非生产，不与表 2 混比，冻结 2026-11-08）；
+  页脚增加分类门户 llm-deploy 链接；主数据快照保持 2026-12-13T18:22:42+08:00，module_version 2026-12-15.1。
+
 2026-12-10 改版（owner：「该页及其子网页太冗长，必须压缩到 2 页 A4 以内」+「写入昇腾 950PR 最新状态」）：
   · 三页作为一组连续打印（按 阅读顺序 LLM部署 → deepseek → deepseek flash）总页数 ≤2 页 A4；任一遍单独打印也 ≤2 页。
     可机器复跑的判据与渲染脚本 = site/check_a4_budget.py（无头 Chromium 按 A4、9mm 页边距出 PDF，再用页数计量）。
@@ -42,13 +46,18 @@ import argparse
 import hashlib
 import html
 import json
+import math
 import pathlib
 
 PAGES = {
     "llm": "llm/index.html",
     "deepseek": "llm/deepseek/index.html",
     "flash": "llm/deepseek/deepseek-flash/index.html",
+    "950pr": "llm/deepseek/deepseek-flash/950pr/index.html",
+    "rtx": "llm/deepseek/deepseek-flash/rtx-pro-4500/index.html",
+    "openrouter": "llm/deepseek/deepseek-flash/openrouter/index.html",
 }
+PAGE_KEYS = ("llm", "deepseek", "flash", "950pr", "rtx", "openrouter")
 REPO = "https://gitlab.ai4everyone.top/mch/deepseek_infer"
 PLACEHOLDER = "[待部署后回填]"
 DRAFT_MARKERS = ("[待部署后回填]", "[待现场复验]", "TODO", "FIXME", "N/A", "TBD_AFTER", "TBD", "草案", "未发布", "未上线", "待部署", "待回填", "待确认", "待核", "待补充", "待补", "待定", "候选")
@@ -81,24 +90,32 @@ code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;ove
 .pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.history{background:#eef1f6;color:#475467;border-color:#d0d5dd}
+.curve{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 10px 6px;background:var(--card)}
+.curve svg{display:block;width:100%;height:auto}
+.curve figcaption{font-size:11.5px;color:var(--ink2);margin-top:4px}
 footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
 .small{font-size:11.5px;color:var(--ink2)}
+.subnav{margin:6px 0 10px;font-size:12px}.subnav a{margin-right:10px}
 @page{size:A4;margin:9mm}
 @media print{
-body{background:#fff;font-size:8.6pt;line-height:1.4}
+body{background:#fff;font-size:8pt;line-height:1.3}
 .wrap{max-width:none;padding:0}
-h1{font-size:15pt}h2{font-size:10.4pt;margin:5pt 0 2pt;padding-top:3pt}h3{font-size:9pt;margin:4pt 0 1.5pt}
-p{margin:2pt 0}ul,ol{margin:2pt 0;padding-left:14pt}li{margin:0.5pt 0}
-table{font-size:7.5pt;line-height:1.32;margin:1.5pt 0}
-th,td{padding:1.6pt 3.4pt}caption{font-size:7.8pt;padding:2.5pt 0 0.5pt}
-code{font-size:7.3pt}
-.card{padding:4pt 7pt;margin:4pt 0;border-radius:5pt}
-.note{padding:3pt 6pt;margin:4pt 0}
-.kpi{margin:3pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
-.lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
-footer{font-size:7pt;margin-top:4pt;padding-top:2.5pt}
-.crumbs{font-size:7.4pt;margin-bottom:3pt}
-.pill{font-size:6.9pt;padding:0 4pt}
+h1{font-size:14pt}h2{font-size:9.8pt;margin:4pt 0 1.5pt;padding-top:2pt}h3{font-size:8.4pt;margin:3pt 0 1pt}
+p{margin:1.5pt 0}ul,ol{margin:1.5pt 0;padding-left:13pt}li{margin:0.3pt 0}
+table{font-size:6.9pt;line-height:1.23;margin:1pt 0}
+th,td{padding:1pt 2.7pt}caption{font-size:7.2pt;padding:1.8pt 0 0.4pt}
+code{font-size:6.8pt}
+.card{padding:3pt 6pt;margin:3pt 0;border-radius:4pt}
+.note{padding:2pt 5pt;margin:3pt 0}
+.kpi{margin:2.5pt 0;gap:3pt}.kpi div{padding:2.5pt 4pt;min-width:0;flex:1 1 0;border-radius:3pt}.kpi b{font-size:8pt}.kpi span{font-size:6.6pt;line-height:1.22}
+.lead,.small,.note{font-size:7.2pt}.small{line-height:1.28}
+.curve{margin:3pt 0;padding:2pt 4pt 1pt;border-radius:4pt}
+.curve figcaption{font-size:6.6pt;margin-top:1pt}
+footer{font-size:6.5pt;margin-top:3pt;padding-top:2pt}
+.crumbs{font-size:7pt;margin-bottom:2pt}
+.pill{font-size:6.4pt;padding:0 3.5pt}
+.screen-only{display:none}
 tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 }
 """.strip()
@@ -213,7 +230,7 @@ def load_data(path: pathlib.Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if data.get("schema") != "deepseek-flash-site/1":
         raise SystemExit("FATAL page-data.json schema != deepseek-flash-site/1")
-    for key in ("captured_at", "edited_at", "module_version", "card", "k8s", "ascend", "openrouter", "b300"):
+    for key in ("captured_at", "edited_at", "module_version", "card", "k8s", "ascend", "openrouter", "b300", "history_7card"):
         if not data.get(key):
             raise SystemExit(f"FATAL page-data.json missing {key}")
     asc = data["ascend"]
@@ -226,13 +243,27 @@ def load_data(path: pathlib.Path) -> dict:
         raise SystemExit("FATAL ascend prefill rows/headers missing")
     if [str(row[0]) for row in asc["prefill_rows"]] != expected_n or any(len(row) != 4 for row in asc["prefill_rows"]):
         raise SystemExit("FATAL ascend.prefill_rows must be N=1/4/8/16/32 and 4 columns")
+    hist = data.get("history_7card")
+    if not isinstance(hist, dict):
+        raise SystemExit("FATAL history_7card must be an object")
+    for key in ("label", "frozen_at", "rows", "note"):
+        if not hist.get(key):
+            raise SystemExit(f"FATAL history_7card missing {key}")
+    if str(hist["frozen_at"]) != "2026-11-08":
+        raise SystemExit("FATAL history_7card.frozen_at must be 2026-11-08")
+    if len(hist["rows"]) != 4 or any(not isinstance(row, list) or len(row) != 3 for row in hist["rows"]):
+        raise SystemExit("FATAL history_7card.rows must be 4 rows x 3 columns")
+    hist_blob = json.dumps(hist, ensure_ascii=False)
+    for needle in ("7×950PR", "EP7", "HCCL", "Graph-safe 7/7", "112 路", "1674.5", "174.8", "10.93", "999", "2526.1", "11696", "8589", "v13.6", "v13.8", "默认关闭", "非生产", "不与性能表混比"):
+        if needle not in hist_blob:
+            raise SystemExit(f"FATAL history_7card missing required fact: {needle}")
     return data
 
 
 # --------------------------------------------------------------------------- 《LLM部署》
 def page_llm(data: dict) -> str:
     path = PAGES["llm"]
-    edited_at = esc(data["edited_at"])
+    edited_at = hm(data["edited_at"])
     snapshot = hm(data["captured_at"])
     footer_snapshot = esc(display_stamp(data["captured_at"]))
     draft = draft_suffix(data)
@@ -242,7 +273,7 @@ def page_llm(data: dict) -> str:
 <p class="lead">大语言模型推理部署公开页区：只给对外摘要，判定行、运行手册与复现在 <a href="{repo_html}">deepseek_infer</a>。</p>
 <div class="card">
 <h3><a href="deepseek/index.html">deepseek</a> · DeepSeek 推理部署</h3>
-<p>DeepSeek-V4.1-Flash-1017 部署整体方案：① K8s RTX PRO 4500（单组非 HA；12-10 探针 503）② 昇腾 950PR × 8 v2.5（表 2 及注；2026-12-13 18:22 服务验收完成）③ B300（规划中）④ OpenRouter 限电入口（<code>/ascend-950pr/v1</code>；14 项公网检查全过、0 失败；限电见表 4）。</p>
+<p>DeepSeek-V4.1-Flash-1017 部署整体方案：① K8s RTX Pro 4500（单组非 HA；12-10 探针 503；<a href="deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500 子页</a>）② 昇腾 950PR × 8 v2.5（<a href="deepseek/deepseek-flash/950pr/index.html">950PR 子页</a>；2026-12-13 18:22 服务验收完成）③ B300（规划中）④ OpenRouter 限电入口（<code>/ascend-950pr/v1</code>；14 项公网检查全过、0 失败；<a href="deepseek/deepseek-flash/openrouter/index.html">OpenRouter 子页</a>）。</p>
 <p class="small">内容日期 {edited_at}，快照 {snapshot}；数字带口径；规划项无实测；不写内部地址/路径/凭据。<a href="deepseek/index.html">进入 deepseek 栏目 →</a></p>
 </div>
 """
@@ -283,13 +314,13 @@ def page_deepseek(data: dict) -> str:
     draft = draft_suffix(data)
     rows = [
         ["<b>① K8s RTX PRO 4500</b>", "4×6 卡（TP24/EP24），SGLang，单组",
-         pill(k8s_card["label"], k8s_card["level"]) + '<br><span class="small">12-08 验收；12-10 探针 503（未在服务）；不发布性能</span>', "flash §1"],
+         pill(k8s_card["label"], k8s_card["level"]) + '<br><span class="small">12-08 验收；12-10 探针 503（未在服务）；不发布性能</span>', "<a href=\"deepseek-flash/rtx-pro-4500/index.html\">RTX Pro 4500 子页</a>"],
         ["<b>② 昇腾 950PR × 8</b>", f"单机 8 卡（4P+4P）；UB_MEM 两级 EP {ep_ver}，decode 图捕获",
-         pill(asc_pill["label"], asc_pill["level"]) + f"""<br><span class="small">2026-12-13 服务验收完成；单路 {n1_step} ms/步 ≈ {n1_tok} tok/s（五点口径）</span>""", "flash 表 2 及注"],
+         pill(asc_pill["label"], asc_pill["level"]) + f"""<br><span class="small">2026-12-13 服务验收完成；单路 {n1_step} ms/步 ≈ {n1_tok} tok/s（五点口径）</span>""", "<a href=\"deepseek-flash/950pr/index.html\">950PR 子页</a>"],
         ["<b>③ B300（NVLink）</b>", "规划基线：8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）",
-         pill(b3["status_label"], "build") + '<br><span class="small">仅公开规格/规划值，无实测数字</span>', "flash 表 3"],
+         pill(b3["status_label"], "build") + '<br><span class="small">仅公开规格/规划值，无实测数字</span>', "<a href=\"deepseek-flash/index.html#b300\">flash §3</a>"],
         ["<b>④ OpenRouter 卖 token</b>", "950PR 线 <code>/ascend-950pr/v1</code>；K8s 线 <code>/v1</code>（保留，12-10 503）",
-         pill("已公网验证", "ok") + '<br><span class="small">14 项检查全过、0 失败；公网时延与限电见表 4；KYB/slug/定价由 owner 办理</span>', "flash 表 4"],
+         pill("已公网验证", "ok") + '<br><span class="small">14 项检查全过、0 失败；公网时延与限电见 OpenRouter 子页；KYB/slug/定价由 owner 办理</span>', "<a href=\"deepseek-flash/openrouter/index.html\">OpenRouter 子页</a>"],
     ]
     body = f"""
 <h1>DeepSeek 推理部署</h1>
@@ -297,9 +328,9 @@ def page_deepseek(data: dict) -> str:
 {table("表 1：DeepSeek 推理部署线一览", ["部署线", "形态", "状态", "详见"], rows)}
 <div class="card">
 <h3>子页 · <a href="deepseek-flash/index.html">deepseek flash</a>：部署整体方案</h3>
-<p>① K8s ② 昇腾：表 2 及注 ③ B300 规划与门序 ④ OpenRouter 入口与限电参数；<a href="deepseek-flash/index.html">进入 deepseek flash →</a></p>
+<p>部署线总览与 B300 规划在 flash 总览；三个独立子页：<a href="deepseek-flash/950pr/index.html">950PR</a>（整节点五点性能、形态与验收、7 卡历史附录）、<a href="deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a>（K8s 线形态/验收/现态、API 与限电）、<a href="deepseek-flash/openrouter/index.html">OpenRouter</a>（售卖入口与限电）。<a href="deepseek-flash/index.html">进入 deepseek flash →</a></p>
 </div>
-<p class="small">口径：三条硬件线均非高可用（① 单组四节点任一点故障即停；② 单机；③ 规划单机 8 卡）；昇腾口径见表 2 及注；功能验证非性能测试；三页连续打印 ≤2 页 A4。</p>
+<p class="small">口径：三条硬件线均非高可用（① 单组四节点任一点故障即停；② 单机；③ 规划单机 8 卡）；昇腾口径见 950PR 子页表 1 及注；功能验证非性能测试；主三页连续打印 ≤2 页 A4，子页单独打印 ≤2 页 A4。</p>
 """
     footer = f"ai4everyone 公开页 · deepseek 栏目 · 快照 {footer_snapshot} · site/gen_pages.py 生成{draft}"
     return shell(path, "DeepSeek 推理部署", "DeepSeek-V4.1-Flash-1017 的推理部署总览：K8s RTX PRO 4500（12-10 探针 503）、昇腾 950PR × 8 v2.5（同窗五点筛选口径，2026-12-13 服务验收完成）、B300 规划、OpenRouter 限电售卖入口（14 项公网检查全过）。",
@@ -368,37 +399,278 @@ def _or_status_cell(oa: dict) -> str:
     return (pill(label, level) + f""" {verified}：{total} 项检查，失败 {failed}；{requests} 个极小模型请求，输出上限合计 {max_tokens_sum} token，{seconds} s；{note}""")
 
 
+def _subnav(page_path: str, active: str = "") -> str:
+    items = [
+        ("overview", "deepseek flash 总览", PAGES["flash"]),
+        ("950pr", "950PR", PAGES["950pr"]),
+        ("rtx", "RTX Pro 4500", PAGES["rtx"]),
+        ("openrouter", "OpenRouter", PAGES["openrouter"]),
+    ]
+    out = []
+    for key, label, target in items:
+        if key == active:
+            out.append("<b>%s</b>" % esc(label))
+        else:
+            out.append("<a href=\"%s\">%s</a>" % (esc(rel(page_path, target)), esc(label)))
+    return "<p class=\"small subnav\">" + " · ".join(out) + "</p>"
+
+
+def _decode_curve_svg(rows: list[list[str]]) -> str:
+    """Inline SVG: whole-node Decode tok/s as a function of concurrency N (table 2 column 4)."""
+    pts = sorted((int(str(row[0]).strip()), float(str(row[3]).strip())) for row in rows)
+    W, H = 720, 150
+    ml, mr, mt, mb = 54, 20, 10, 30
+    pw, ph = W - ml - mr, H - mt - mb
+    xmin, xmax = pts[0][0], pts[-1][0]
+    log_lo, log_hi = math.log(xmin), math.log(xmax)
+    ymax = 450.0
+    def x(n): return ml + pw * (math.log(n) - log_lo) / (log_hi - log_lo)
+    def y(v): return mt + ph * (1 - v / ymax)
+    out = ['<svg viewBox="0 0 %d %d" role="img" aria-label="整节点 Decode 吞吐随并发 N（对数坐标）变化的曲线">' % (W, H),
+           '<title>昇腾 950PR ×8 v2.5：整节点 Decode 吞吐 vs 并发 N（对数坐标）</title>',
+           '<desc>横轴为对数坐标的并发 N，纵轴整节点 Decode tok/s；五点数据来自表 1。</desc>']
+    for v in (0, 100, 200, 300, 400):
+        yy = y(v)
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#dfe3e9" stroke-width="1"/>' % (ml, yy, ml + pw, yy))
+        out.append('<text x="%d" y="%.1f" text-anchor="end" font-size="11" fill="#5b6472">%d</text>' % (ml - 8, yy + 4, v))
+    x_ticks = sorted(set([n for n, _ in pts] + [2]))
+    for n in x_ticks:
+        xx = x(n)
+        out.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="#eef1f5" stroke-width="1"/>' % (xx, mt, xx, mt + ph))
+        out.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="11" fill="#5b6472">%d</text>' % (xx, mt + ph + 16, n))
+    out.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="11.5" fill="#5b6472">并发 N（对数坐标；整节点 EP8 实例的 N 路请求）</text>' % (ml + pw / 2, H - 4))
+    cy = mt + ph / 2
+    out.append('<text x="14" y="%.1f" transform="rotate(-90 14 %.1f)" text-anchor="middle" font-size="11.5" fill="#5b6472">整节点 Decode（tok/s）</text>' % (cy, cy))
+    poly = ' '.join('%.1f,%.1f' % (x(n), y(v)) for n, v in pts)
+    out.append('<polyline fill="none" stroke="#1d4ed8" stroke-width="2.2" points="%s"/>' % poly)
+    for i, (n, v) in enumerate(pts):
+        xx, yy = x(n), y(v)
+        out.append('<circle cx="%.1f" cy="%.1f" r="3.4" fill="#1d4ed8"/>' % (xx, yy))
+        if i == len(pts) - 1:
+            out.append('<text x="%.1f" y="%.1f" text-anchor="end" font-size="11.5" font-weight="700" fill="#1f2430">%.2f</text>' % (xx - 6, yy - 9, v))
+        else:
+            out.append('<text x="%.1f" y="%.1f" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1f2430">%.2f</text>' % (xx, yy - 9, v))
+    out.append('</svg>')
+    return '\n'.join(out)
+
+
 def page_flash(data: dict) -> str:
     path = PAGES["flash"]
     asc_pill = data["card"]["ascend_pill"]
     ks = data["k8s"]
     asc = data["ascend"]
     b3 = data["b300"]
-    oa = data["openrouter"]["ascend"]
-    kl = ks["api"]["limits"]
-    ol = oa["limits"]
-    ep_raw = str(asc["ep_version"])
-    ep_ver = esc(ep_raw)
-    asc_label = esc(asc_pill["label"])
+    hist = data["history_7card"]
+    ep_ver = esc(str(asc["ep_version"]))
     snapshot = hm(data["captured_at"])
-    observed = hm(ks["observed_at"])
+    ks_online_md = esc(str(ks["online_at"])[5:])
+    observed_short = esc(str(ks["observed_at"])[5:16].replace("T", " "))
+    hist_frozen = esc(str(hist["frozen_at"]))
     footer_snapshot = esc(display_stamp(data["captured_at"]))
     draft = draft_suffix(data)
-    n1_step_ms, n1_tok_s = _asc_single_user(asc)
-    n1_step_html = esc(n1_step_ms)
-    n1_tok_html = esc(n1_tok_s)
-    n4_row = _asc_row(asc, "4")
-    n4_node_html = esc(n4_row[3])
-    n4_rel_html = esc(n4_row[5])
-    perf_rows = [[esc(cell) for cell in row] for row in asc["perf_rows"]]
+    repo_html = esc(REPO)
+    subnav = _subnav(path, "overview")
+    b3_rows = [["<b>%s</b>" % esc(a), esc(b)] for a, b in b3["rows"]]
+    kpi = (
+        "<div class=\"kpi\">"
+        "<div><b>① K8s RTX Pro 4500 · 已验收 / 当前 503</b><span>单组 4×6 TP24，单组非 HA；12-08 两次验收；12-10 18:01 公网探针 503，未在服务</span></div>"
+        "<div><b>② 昇腾 950PR ×8 · 已验收 · 主上游</b><span>v2.5；2026-12-13 18:22 服务验收完成；同窗五点筛选（字段中位，950PR 子页表 1）；非 SLA</span></div>"
+        "<div><b>③ B300 · 规划中</b><span>8 卡 NVLink；无实测数字；表 2</span></div>"
+        "<div><b>④ OpenRouter · 已公网验证</b><span>950PR 线 14 项检查 0 失败；K8s 线入口保留 · 当前 503；限电与上下文见 OpenRouter 子页</span></div>"
+        "</div>"
+    )
+    overview_rows = [
+        ["<b>① K8s RTX Pro 4500</b>",
+         "4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA",
+         pill("已验收（单组非 HA，%s）" % ks_online_md, "ok") + "<br><span class=\"small\">当前公网 503 · 未在服务（%s）</span>" % observed_short,
+         "不发布性能、并发与长上下文数据",
+         "<a href=\"rtx-pro-4500/index.html\">RTX Pro 4500 子页</a>"],
+        ["<b>② 昇腾 950PR ×8 v2.5</b>",
+         "单机 8 卡（4P+4P）；UB_MEM 两级 EP %s，一个 EP8 实例" % ep_ver,
+         pill(asc_pill["label"], asc_pill["level"]) + "<br><span class=\"small\">2026-12-13 18:22 服务验收完成；主上游 · 非 SLA</span>",
+         "同窗五点、字段中位；整节点口径；性能表见 950PR 子页 表 1",
+         "<a href=\"950pr/index.html\">950PR 子页 / 表 1</a>"],
+        ["<b>③ B300（NVLink）</b>",
+         "8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）",
+         pill(b3["status_label"], "build") + "<br><span class=\"small\">仅公开规格/规划值，无实测数字</span>",
+         "无实测数字；门序见本页 表 2",
+         "<a href=\"#b300\">§3 / 表 2</a>"],
+        ["<b>④ OpenRouter 卖 token</b>",
+         "950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（旧，入口保留）",
+         pill("已公网验证", "ok") + "<br><span class=\"small\">2026-12-13 18:22（+08）；14 项检查 0 失败；非 SLA</span><br><span class=\"small\">K8s 线：入口保留 · 当前 503（12-10 18:01）</span>",
+         "限电、上下文、拒绝能力见 OpenRouter 子页 表 1",
+         "<a href=\"openrouter/index.html\">OpenRouter 子页 / 表 1</a>"],
+    ]
+    overview_table = table("表 1：DeepSeek 推理部署线一览（主快照 %s）" % snapshot,
+                            ["部署线", "形态", "状态（验收/现态，含时间）", "口径/边界", "详见"], overview_rows)
+    cards = (
+        "<div class=\"card\">"
+        "<h3><a href=\"950pr/index.html\">950PR</a> · 昇腾 950PR ×8 v2.5（主上游 · 非 SLA）</h3>"
+        "<p>单机 8 卡（4P+4P）、一个 EP8 实例、UB_MEM 两级 EP %s；整节点五点性能（表 1）、形态与验收、图 1 曲线、7 卡 950PR 开发机历史实验附录 A。</p>"
+        "<p class=\"small\"><a href=\"950pr/index.html\">进入 950PR 子页 →</a></p>"
+        "</div>"
+        "<div class=\"card\">"
+        "<h3><a href=\"rtx-pro-4500/index.html\">RTX Pro 4500</a> · K8s 单组非 HA</h3>"
+        "<p>4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang；12-08 两次验收通过；当前公网 503（%s 未在服务）；不发布性能。</p>"
+        "<p class=\"small\"><a href=\"rtx-pro-4500/index.html\">进入 RTX Pro 4500 子页 →</a></p>"
+        "</div>"
+        "<div class=\"card\">"
+        "<h3><a href=\"openrouter/index.html\">OpenRouter</a> · 限电售卖入口</h3>"
+        "<p>950PR 线 <code>/ascend-950pr/v1</code>（主推，已公网验证）；K8s 线 <code>/v1</code>（旧，入口保留，当前 503）；访问、限电与错误码、能力/拒绝见子页。</p>"
+        "<p class=\"small\"><a href=\"openrouter/index.html\">进入 OpenRouter 子页 →</a></p>"
+        "</div>"
+    ) % (ep_ver, observed_short)
+    b3_table = table("表 2：B300 规划基线与门序（仅公开规格/规划，无实测）", ["项", "内容"], b3_rows)
+    portal_href = esc(rel(path, "llm-deploy/index.html"))
+    body = f"""
+<h1>deepseek flash</h1>
+{subnav}
+<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（MoE，48 分片，张量权重 475.24 GiB）推理部署整体方案：① K8s RTX Pro 4500（已验收，12-08；单组非 HA；当前公网 503，12-10 18:01 未在服务）② 昇腾 950PR ×8 v2.5（主上游 · 非 SLA；2026-12-13 18:22 服务验收完成）③ B300（规划中，未实施）④ OpenRouter 限电售卖入口（950PR 线已公网验证，2026-12-13 18:22；14 项 0 失败）。子页：<a href="950pr/index.html">950PR</a>、<a href="rtx-pro-4500/index.html">RTX Pro 4500</a>、<a href="openrouter/index.html">OpenRouter</a>。主数据快照 {snapshot}；历史附录冻结 {hist_frozen}。</p>
+{kpi}
+<h2 id="overview">1. 部署线总览</h2>
+{overview_table}
+<p class="small">注：本表只列主快照 {snapshot} 下的四条部署线；三条硬件线均非高可用；功能验证非性能测试；950PR 性能表为筛选窗口，不是部署验收；7 卡开发机为历史附录（见 950PR 子页）。</p>
+<h2 id="subpages">2. 部署线子页</h2>
+{cards}
+<h2 id="b300">3. ③ B300（规划中，未实施）</h2>
+{b3_table}
+<h2 id="scope">4. 口径、边界与复现</h2>
+<p class="small"><b>口径</b>：权重 475.24 GiB 为张量总量（整树约 510 GB）；① 只作接口/稳定窗口验证，不发布性能；② 只用 950PR 子页表 1 同窗五点字段中位（筛选窗口非部署验收，历史不混比）；③ 仅公开规格/规划值；三线均非高可用；④ 功能验证非性能测试。<b>复现</b>：<a href="{repo_html}">mch/deepseek_infer</a>（<code>ascend/deploy/serving/</code>、<code>site/</code>）；凭据不进 Git。</p>
+"""
+    footer = f"""ai4everyone 公开页 · deepseek flash · 快照 {footer_snapshot} · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
+    return shell(path, "deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署整体方案",
+                 "DeepSeek-V4.1-Flash-1017 推理部署整体方案：部署线总览与 950PR、RTX Pro 4500、OpenRouter 三个子页；B300 规划；快照 2026-12-13 18:22（+08），非 SLA。",
+                 [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", None)],
+                 body, footer)
+
+
+def page_950pr(data: dict) -> str:
+    path = PAGES["950pr"]
+    asc_pill = data["card"]["ascend_pill"]
+    asc = data["ascend"]
+    hist = data["history_7card"]
+    oa = data["openrouter"]["ascend"]
+    ep_raw = str(asc["ep_version"])
+    ep_ver = esc(ep_raw)
+    snapshot = hm(data["captured_at"])
+    hist_pill = pill(hist["label"], "history")
+    hist_frozen = esc(str(hist["frozen_at"]))
+    hist_note = esc(hist["note"])
+    footer_snapshot = esc(display_stamp(data["edited_at"]))
+    draft = draft_suffix(data)
     asc_form = esc(asc["form"])
     asc_correctness = esc(asc["correctness"])
     asc_equivalence_note = esc(asc["equivalence_note"])
     asc_perf_note = esc(asc["perf_note"])
-    asc_prefill_note = esc(asc["prefill_note"])
     asc_api_note = esc(asc["api_note"])
     orr_latency_note = esc(oa["latency_note"])
-    repo_html = esc(REPO)
+    perf_rows = [[esc(cell) for cell in row] for row in asc["perf_rows"]]
+    curve_svg = _decode_curve_svg(asc["perf_rows"])
+    t1_table = table("表 1：昇腾 950PR 整节点五点推理性能（8×950PR / 一个 EP8 实例，%s UB_MEM；字段中位，N=1…32）" % ep_raw, asc["perf_headers"], perf_rows)
+    hist_rows = [[esc(a), esc(b), esc(c)] for a, b, c in hist["rows"]]
+    hist_table = table("附表 A1：7 卡 950PR 开发机历史实测摘要（历史/实验，非生产，不与性能表混比；EP7/HCCL 回退、无 UB；冻结于 %s）" % hist_frozen, ["项", "数值/说明", "口径/时间与限制"], hist_rows)
+    portal_href = esc(rel(path, "llm-deploy/index.html"))
+    ov_href = esc(rel(path, PAGES["flash"]))
+    orr_href = esc(rel(path, PAGES["openrouter"]))
+    subnav = _subnav(path, "950pr")
+    status_pill = pill(asc_pill["label"], asc_pill["level"])
+    gap_rows = [[esc(a), esc(b), esc(c)] for a, b, c in [
+        ["板间 UB 互联", "单机 8 卡为 2×4 卡板（4P+4P）；公开版 HDK/固件只提供板内 4 卡 UB 链路，跨板仅 SYS/PCIe，无 CLOS 第 1 层与 UB_RTP 通道", "公开 DeepSeek 昇腾通信栈的两级 EP 依赖跨板 UB 互联；本机无法直接建起原生 8 卡 EP；退回 4 卡放不下整模型权重，PCIe 回退则 decode 受限"],
+        ["通信端点与数据面", "公开版固件下 HCOMM 的 UB_MEM 端点不提供监听端口，UBC_CTP 直建 jetty 通道返回不支持/停在 CONNECTING；公开通信库数据面构建在 jetty 上", "需绕开 jetty 自研数据面，改走 HCCL UB_MEM 通道与跨板 HCCL P2P；内核与协议实现成本高"],
+        ["UB 静态容量", "每 AIV 物理 256 KiB、默认预留 8 KiB、用户可用 248 KiB，静态+动态混用上限约 216 KiB；行接收/元数据/打包工作区静态占用约 146 KiB（含 45,056 B 打包区）", "无法按每目的地最坏 2n=384 行分配；容量上调会挤压静态 UB 并增加每步元数据/搬运开销，需做容量分档与余量折中"],
+        ["路由相关性与固定桶容量", "专家分桶容量按均匀独立路由尾界计算，真实提示词路由高度相关；N=16/N=32 真实模型窗口观测到桶计数超过按尾界取的 C（各 +1 行）", "会出现分桶溢出/容量门失败；需按实测上调余量（default40 / margin124 档）并保留每步容量门，不能按独立同分布假设保守估计"],
+        ["跨板带宽与步耗", "板间只有 SYS/PCIe；decode 每步包含跨板交换、元数据/分桶/收集多次同步；N=32 时跨板通信与调度/元数据开销显著", "单步耗时长、N=32 整节点吞吐受限；核内 SIMT/并行化与小内核融合收益直接决定 N=32 表现"],
+    ]]
+    improve_rows = [[esc(a), esc(b), esc(c)] for a, b, c in [
+        ["自研 UB_MEM 两级 EP", "板内 4 卡：HCCL UB_MEM 通道 + aclrtMalloc 大页对称缓冲 + 自写 AIV 散射/收集内核直写远端 UB；跨板：HCCL P2P 孪生 rank 交换；绕开不可用的 jetty/CLOS", "公开版 HDK 上 8 卡组成一个 EP8 实例、整模型可驻留；替代 4 卡放不下/PCIe 回退路径；仍非高可用、非 SLA"],
+        ["推理引擎与图优化", "DeepInfer 引擎接入自研 UB_MEM EP 后端；decode NPU 图捕获；2–64 token 短批融合；prefill 动态融合与多流重叠；预编译覆盖允许的提示词形状", "减少 kernel 启动/调度与首请求编译等待（冷启形状沿用既有部署记录，本轮未逐一复测）；非 SLA"],
+        ["通信/元数据内核优化", "自研五个 DeepJIT 内核（dispatch_prep / dispatch_meta / recv_meta / combine_prep / combine_final）+ T=1 融合/T>1 fast path；C1 有效行重写与静态缓存；C2 将 dispatch_meta 从串行标量改为单 block SIMT；C2b 并行化 dispatch_prep", "元数据/分发准备并行化，降低每步同步与调度开销；实测与门禁见下"],
+        ["容量安全与正确性", "容量分档：T≤4 cap6、T≤8 default、T≤16 default40、17≤T≤32 margin124（kMaxRecv 896、out_pack 45,056 B、静态预算 160 KiB）；保留每步容量门与 M2/M4 正确性门", "真实模型 parity diverse N=4/8/16/32 capacity=0；T=32 正确性门 PASS；相对门为后验统计相对门（非 strict、非模型级等价）；容量仍为统计余量，不宣称最坏上界"],
+    ]]
+    t2_table = table("表 2：昇腾 950PR 上遇到的硬件/软件栈瓶颈", ["环节", "具体瓶颈（公开版硬件/软件栈）", "对推理的影响"], gap_rows)
+    t3_table = table("表 3：相对开源 DeepSeek 推理软件栈的改进（系统层，不改模型）", ["方向", "本项目的改进", "效果/边界"], improve_rows)
+    n32_note = "<b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：均为 8×950PR 单 EP8、N=32、T=32、nextn=0、非 SLA 的同窗四臂 ABBA（预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS、形状完整）。P1b 有效行裁剪：64.4981 ms/步、496.14 tok/s；P2 写回冲突优化：62.6001 ms/步、511.18 tok/s，为当前已接受最佳（窗口级结果；P2 四臂共享同窗可写预热缓存，后续独立缓存复核未过漂移带）。W1 直写 combine + 错误扫描核优化：58.0724 → 55.4203 ms/步（−4.567%），551.04 → 577.41 tok/s（+4.785%），driftA 0.159%/driftB 0.344%，为当前最新实测最佳（窗口级）；其前置 W1 独立两次漂移门未过，最终组合待验收。P1b 为已接受基线；各阶段窗口独立、不跨窗相加；不混 16×950DT；主表为 1017 五点口径，二者不可混比。"
+    n32_rows = [
+        ["P1b 有效行裁剪（已接受基线）", "64.4981", "496.14"],
+        ["P2 写回冲突优化（当前已接受最佳，窗口级）", "62.6001", "511.18"],
+        ["W1 直写 combine + 错误扫描核优化（最新实测最佳，窗口级）", "55.4203", "577.41"],
+    ]
+    n32_table = table("表 1：N=32 整节点 Decode", ["阶段", "Decode 每步（ms）", "整节点 Decode（tok/s）"], n32_rows)
+    body = f"""
+<h1>950PR</h1>
+{subnav}
+<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：最新实测最佳 <b>577.41 tok/s</b>（55.4203 ms/步，窗口级）；当前已接受最佳 511.18 tok/s（62.6001 ms/步）；已接受基线 496.14 tok/s（64.4981 ms/步）。</p>
+{n32_table}
+<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。577.41 tok/s 为 W1 + 错误扫描核优化的窗口级结果（driftA 0.159%/driftB 0.344%），前置 W1 独立两窗漂移未过，组合待最终验收；511.18 tok/s 为当前已接受窗口级结果。非生产验收，尚未部署生产。不混 16×950DT。</p>
+"""
+    footer = f"""ai4everyone 公开页 · deepseek flash · 950PR · 快照 {footer_snapshot} · <a href="{ov_href}">返回 deepseek flash 总览</a> · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
+    return shell(path, "deepseek flash · 950PR（N=32 整节点 Decode）",
+                 "昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：最新实测 577.41 tok/s（窗口级）；当前已接受 511.18 tok/s。",
+                 [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", "llm/deepseek/deepseek-flash/index.html"), ("950PR", None)],
+                 body, footer)
+
+
+def page_rtx4500(data: dict) -> str:
+    path = PAGES["rtx"]
+    ks = data["k8s"]
+    kl = ks["api"]["limits"]
+    snapshot = hm(data["captured_at"])
+    observed = hm(ks["observed_at"])
+    ks_online_md = esc(str(ks["online_at"])[5:])
+    observed_short = esc(str(ks["observed_at"])[5:16].replace("T", " "))
+    footer_snapshot = esc(display_stamp(data["captured_at"]))
+    draft = draft_suffix(data)
+    ks_status_html = (pill("已验收（单组非 HA，%s）" % ks_online_md, "ok") + " " +
+                      pill("当前公网 503 · 未在服务（%s）" % observed_short, "bad") +
+                      "<br><span class=\"small\">2026-12-10 18:01（+08）公网探针 503；入口保留，恢复由 owner 决定</span>")
+    t1_rows = [
+        ["形态", esc(ks["form"])],
+        ["验收", esc(ks["acceptance"])],
+        ["现态", "%s：%s" % (observed, esc(ks["observed"]))],
+        ["边界", esc(ks["boundaries"])],
+    ]
+    t1_table = table("表 1：K8s RTX Pro 4500 形态、验收与现态（主快照 %s）" % snapshot, ["项", "内容"], t1_rows)
+    t2_rows = [
+        ["OpenAI 兼容 Base URL", "<code>%s</code>" % esc(ks["api"]["base_url"])],
+        ["Models API URL", "<code>%s</code>" % esc(ks["api"]["models_url"])],
+        ["模型与形态", "<code>deepseek-v4.1-flash</code>；4×6 卡 TP24 单组"],
+        ["限电/上下文", "%s；上下文 %s token" % (_k8s_limits_cell(kl), esc(kl["max_model_len"]))],
+        ["能力/声明", "声明：%s；不声明：%s" % (esc(ks["api"]["capabilities"]), esc(ks["api"]["not_claimed"]))],
+        ["状态", ks_status_html],
+    ]
+    t2_table = table("表 2：K8s 线对外售卖入口与限电（主快照 %s）" % snapshot, ["项", "内容"], t2_rows)
+    portal_href = esc(rel(path, "llm-deploy/index.html"))
+    ov_href = esc(rel(path, PAGES["flash"]))
+    orr_href = esc(rel(path, PAGES["openrouter"]))
+    subnav = _subnav(path, "rtx")
+    body = f"""
+<h1>RTX Pro 4500</h1>
+{subnav}
+<p class="lead"><b>K8s RTX Pro 4500</b>：4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA；已验收（单组非 HA，{ks_online_md}），当前公网 503（{observed_short}，未在服务）。</p>
+<h2 id="status">1. 形态、验收与现态</h2>
+{t1_table}
+<h2 id="api">2. 对外售卖入口与限电（K8s 线）</h2>
+{t2_table}
+<p class="small"><b>说明</b>：不发布性能、并发与长上下文数据；功能验证非性能测试；非高可用。售卖入口总览与 950PR 线见 <a href="{orr_href}">OpenRouter 子页</a>；部署线总览见 <a href="{ov_href}">deepseek flash</a>。</p>
+"""
+    footer = f"""ai4everyone 公开页 · deepseek flash · RTX Pro 4500 · 快照 {footer_snapshot} · <a href="{ov_href}">返回 deepseek flash 总览</a> · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
+    return shell(path, "deepseek flash · RTX Pro 4500（K8s 单组非 HA）",
+                 "K8s RTX Pro 4500 线：形态与验收、当前公网 503 现态、对外售卖入口与限电、能力与边界。",
+                 [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", "llm/deepseek/deepseek-flash/index.html"), ("RTX Pro 4500", None)],
+                 body, footer)
+
+
+def page_openrouter(data: dict) -> str:
+    path = PAGES["openrouter"]
+    ks = data["k8s"]
+    oa = data["openrouter"]["ascend"]
+    kl = ks["api"]["limits"]
+    ol = oa["limits"]
+    snapshot = hm(data["captured_at"])
+    observed_short = esc(str(ks["observed_at"])[5:16].replace("T", " "))
+    ks_online_md = esc(str(ks["online_at"])[5:])
+    footer_snapshot = esc(display_stamp(data["captured_at"]))
+    draft = draft_suffix(data)
     oa_model = "deepseek-v4.1-flash"
     orr_base_url = esc(oa["base_url"])
     orr_models_url = esc(oa["models_url"])
@@ -408,67 +680,54 @@ def page_flash(data: dict) -> str:
     orr_caps_html = safe_text(oa.get("capabilities"))
     orr_unsupported_html = _or_unsupported_cell(oa)
     orr_status_html = _or_status_cell(oa)
+    orr_latency_note = esc(oa["latency_note"])
     ks_base_url = esc(ks["api"]["base_url"])
     ks_models_url = esc(ks["api"]["models_url"])
     ks_limits_html = _k8s_limits_cell(kl)
     ks_context_html = esc(kl["max_model_len"])
     ks_caps_html = esc(ks["api"]["capabilities"])
     ks_not_claimed_html = esc(ks["api"]["not_claimed"])
-    ks_status_html = (pill("已验收（单组非 HA）· 当前公网 503", "ok") + f""" {observed} 公网探针 <b>503</b>（未在服务；入口保留，恢复由 owner 决定）""")
-    b3_rows = [[f"""<b>{esc(a)}</b>""", esc(b)] for a, b in b3["rows"]]
+    ks_status_html = (pill("已验收（单组非 HA，%s）" % ks_online_md, "ok") + " " +
+                      pill("当前公网 503 · 未在服务（%s）" % observed_short, "bad") +
+                      "<br><span class=\"small\">2026-12-10 18:01（+08）公网探针 503；入口保留，恢复由 owner 决定</span>")
     if any(is_placeholder(oa.get(key)) for key in ("capabilities", "not_supported", "not_claimed")):
         orr_cap_cell = PLACEHOLDER
     else:
-        orr_cap_cell = f"""{orr_caps_html}；{orr_unsupported_html}"""
+        orr_cap_cell = "%s；%s" % (orr_caps_html, orr_unsupported_html)
     if is_placeholder(oa.get("max_model_len")) or is_placeholder(oa.get("max_concurrent")):
         orr_limit_cell = PLACEHOLDER
     else:
-        orr_limit_cell = f"""{orr_limits_html}；上下文 {orr_context_html}"""
+        orr_limit_cell = "%s；上下文 %s token" % (orr_limits_html, orr_context_html)
     orr_rows = [
-        ["OpenAI 兼容 Base URL", f"""<code>{orr_base_url}</code>""", f"""<code>{ks_base_url}</code>"""],
-        ["Models API URL", f"""<code>{orr_models_url}</code>""", f"""<code>{ks_models_url}</code>"""],
-        ["模型与形态", f"""<code>{oa_model}</code>；8×950PR EP8；对外售卖形态 {orr_service_mode}""", f"""<code>{oa_model}</code>；4×6 卡 TP24 单组"""],
-        ["限电/上下文", orr_limit_cell, f"""{ks_limits_html}；上下文 {ks_context_html} token"""],
-        ["能力/拒绝", orr_cap_cell, f"""声明：{ks_caps_html}；不声明：{ks_not_claimed_html}"""],
+        ["OpenAI 兼容 Base URL", "<code>%s</code>" % orr_base_url, "<code>%s</code>" % ks_base_url],
+        ["Models API URL", "<code>%s</code>" % orr_models_url, "<code>%s</code>" % ks_models_url],
+        ["模型与形态", "<code>%s</code>；8×950PR EP8；对外售卖形态 %s" % (oa_model, orr_service_mode), "<code>%s</code>；4×6 卡 TP24 单组" % oa_model],
+        ["限电/上下文", orr_limit_cell, "%s；上下文 %s token" % (ks_limits_html, ks_context_html)],
+        ["能力/拒绝", orr_cap_cell, "声明：%s；不声明：%s" % (ks_caps_html, ks_not_claimed_html)],
         ["状态", orr_status_html, ks_status_html],
     ]
-    asc_pill_html = f"""<b>② {asc_label}</b><span>EP {ep_ver}；同窗五点筛选（字段中位，表 2/3）</span>"""
-    kpi = f"""
-<div class="kpi">
-<div><b>① K8s · 12-08</b><span>单组 4×6 TP24；12-10 公网探针 503，未在服务</span></div>
-<div>{asc_pill_html}</div>
-<div><b>③ B300 · 规划中</b><span>8 卡 NVLink；无实测数字</span></div>
-<div><b>④ OpenRouter</b><span>售卖入口；14 项公网检查全过；限电与上下文见表 4</span></div>
-</div>"""
-    t2_caption = f"""表 2：昇腾 950PR 整节点五点推理性能（8×950PR/EP8，{ep_raw} UB_MEM；字段中位，N=1…32）"""
-    t2_table = table(t2_caption, asc["perf_headers"], perf_rows)
-    b3_table = table("表 3：B300 规划基线与门序（仅公开规格/规划，无实测）", ["项", "内容"], b3_rows)
-    orr_table = table("表 4：两个售卖入口（访问、鉴权、限电与错误码）", ["项", "950PR 线（主推）", "K8s 线（旧，保留）"], orr_rows)
+    orr_table = table("表 1：两个售卖入口（访问、限电与错误码；主快照 %s）" % snapshot,
+                      ["项", "950PR 线（主推）", "K8s 线（旧，入口保留；当前 503）"], orr_rows)
+    portal_href = esc(rel(path, "llm-deploy/index.html"))
+    ov_href = esc(rel(path, PAGES["flash"]))
+    p950_href = esc(rel(path, PAGES["950pr"]))
+    rtx_href = esc(rel(path, PAGES["rtx"]))
+    subnav = _subnav(path, "openrouter")
     body = f"""
-<h1>deepseek flash</h1>
-<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（MoE，48 分片，张量权重 475.24 GiB）部署方案：① K8s ② 昇腾 950PR × 8 v2.5（2026-12-13 服务验收完成）③ B300（规划中）④ OpenRouter 受限售卖入口。快照 {snapshot}。</p>
-{kpi}
-<h2>1. K8s RTX PRO 4500（单组 · 12-10 探针 503）</h2>
-<p><b>形态</b>：4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA（任一点故障即停）；12-08 两次验收通过。<b>现读（{observed}）</b>：公网 /v1 探测 <b>503</b>（无上游，未在服务；入口/限电配置保留）；不发布性能、并发与长上下文数据。</p>
-<h2>2. 昇腾 950PR（v2.5 · 2026-12-13 服务验收完成）</h2>
-{t2_table}
-<p class="small"><b>表 2 注</b>：{asc_perf_note}</p>
-<p><b>形态</b>：{asc_form}<b>正确性</b>：{asc_correctness}<span class="small">{asc_equivalence_note}。</span></p>
-<p class="small"><b>售卖形态</b>：{asc_api_note}</p>
-<h2>3. B300（规划中，未实施）</h2>
-{b3_table}
-<h2>4. OpenRouter 卖 token（限电售卖入口）</h2>
+<h1>OpenRouter</h1>
+{subnav}
+<p class="lead">OpenRouter 限电售卖入口：950PR 线 <code>/ascend-950pr/v1</code>（主推，已公网验证），K8s 线 <code>/v1</code>（旧，入口保留，当前 503）；非 SLA。</p>
+<h2 id="entries">1. 售卖入口与限电</h2>
 {orr_table}
-<p class="small"><b>时延量级（950PR 线，公网）</b>：{orr_latency_note}<b>边界</b>：供应商申请、KYB、slug、定价由 owner 办理；供电紧张时先摘公网子路由再停服；在途与限电见表 4；模型级等价不作声明。</p>
-<h2>5. 口径与边界、复现</h2>
-<p class="small"><b>口径</b>：权重 475.24 GiB 为张量总量（整树约 510 GB）；① 只作接口/稳定窗口验证，不发布性能；② 只用表 2 同窗五点字段中位（筛选窗口非部署验收，历史不混比）；③ 仅公开规格/规划值；三线均非高可用；④ 功能验证非性能测试。<b>复现</b>：<a href="{repo_html}">mch/deepseek_infer</a>（<code>ascend/deploy/serving/</code>、<code>site/</code>）；凭据不进 Git。</p>
+<p class="small"><b>公网时延量级（950PR 线）</b>：{orr_latency_note}</p>
+<h2 id="boundary">2. 边界</h2>
+<p class="small"><b>边界</b>：供应商申请、KYB、slug、定价由 owner 办理；供电紧张时先摘公网子路由再停服；在途与限电见表 1；模型级等价不作声明。950PR 引擎侧性能见 <a href="{p950_href}">950PR 子页</a>；K8s 线形态与现态见 <a href="{rtx_href}">RTX Pro 4500 子页</a>。</p>
 """
-    footer = f"ai4everyone 公开页 · deepseek flash · 快照 {footer_snapshot} · site/gen_pages.py 生成{draft}"
-    return shell(path, "deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署整体方案",
-                 "DeepSeek-V4.1-Flash-1017 推理部署整体方案：K8s RTX PRO 4500（12-10 探针 503）、昇腾 950PR × 8 v2.5（同窗五点实验表与口径，2026-12-13 服务验收完成）、B300 规划、OpenRouter 限电售卖入口（14 项公网检查全过）。",
-                 [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", None)],
+    footer = f"""ai4everyone 公开页 · deepseek flash · OpenRouter · 快照 {footer_snapshot} · <a href="{ov_href}">返回 deepseek flash 总览</a> · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
+    return shell(path, "deepseek flash · OpenRouter（限电售卖入口）",
+                 "OpenRouter 950PR 线（主推）与 K8s 线（旧，当前 503）售卖入口：Base URL、限电与上下文、能力/拒绝、状态与边界。",
+                 [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", "llm/deepseek/deepseek-flash/index.html"), ("OpenRouter", None)],
                  body, footer)
-
 
 def build_registry(data: dict) -> dict:
     card = data["card"]["deepseek_row"]
@@ -483,7 +742,8 @@ def build_registry(data: dict) -> dict:
     summary = (f"""DeepSeek 推理部署统一入口：昇腾 950PR × 8 自研 UB_MEM 两级 EP {ep_ver}"""
                f"""（同窗五点筛选，单路 {n1_tok_s} tok/s/用户五点口径；2026-12-13 服务验收完成）；"""
                """K8s RTX PRO 4500 4 节点 × 6 卡 TP24（12-10 探针 503）；B300 规划中；"""
-               """OpenRouter 限电售卖入口 /ascend-950pr/v1（公网 14 项检查全过、0 失败；限电与上下文见表 4）。"""
+               """OpenRouter 限电售卖入口 /ascend-950pr/v1（公网 14 项检查全过、0 失败；限电与上下文见 OpenRouter 子页）。"""
+               """950PR 子页附录 A 收录 7 卡 950PR 开发机历史实验（历史/实验，非生产，不与性能表混比）。"""
                """复现与 SOP 在 GitLab mch/deepseek_infer。""")
     tagline = (f"""昇腾 950PR × 8 自研 UB_MEM {ep_ver}：N=4 整节点 Decode {n4_node} tok/s"""
                f"""（同窗五点筛选，字段中位；2026-12-13 服务验收完成）；OpenRouter 售卖入口 14 项公网检查全过""")
@@ -498,6 +758,9 @@ def build_registry(data: dict) -> dict:
         "status": {"label": card["label"] + "；昇腾：" + asc["label"], "level": card["level"]},
         "links": [
             {"label": "阅读 deepseek flash 部署详情", "href": "./llm/deepseek/deepseek-flash/index.html"},
+            {"label": "950PR 子页", "href": "./llm/deepseek/deepseek-flash/950pr/index.html"},
+            {"label": "RTX Pro 4500 子页", "href": "./llm/deepseek/deepseek-flash/rtx-pro-4500/index.html"},
+            {"label": "OpenRouter 子页", "href": "./llm/deepseek/deepseek-flash/openrouter/index.html"},
             {"label": "LLM部署栏目", "href": "./llm/index.html"},
             {"label": "deepseek 栏目", "href": "./llm/deepseek/index.html"},
             {"label": "GitLab 部署仓 deepseek_infer", "href": REPO},
@@ -522,7 +785,7 @@ def main() -> int:
         return guard_selftest()
     data_text = args.data.read_text(encoding="utf-8")
     data = load_data(args.data)
-    pages = {"llm": page_llm(data), "deepseek": page_deepseek(data), "flash": page_flash(data)}
+    pages = {"llm": page_llm(data), "deepseek": page_deepseek(data), "flash": page_flash(data), "950pr": page_950pr(data), "rtx": page_rtx4500(data), "openrouter": page_openrouter(data)}
     registry = build_registry(data)
     markers = release_scan(data_text, list(pages.values()), registry)
     flat_markers = sorted({marker for hits in markers.values() for marker in hits})
@@ -555,7 +818,7 @@ def main() -> int:
             "id": "deepseek-flash",
             "owner": "deepseek-infer",
             "version": data["module_version"],
-            "pages": [{"path": PAGES[k], "source": "../out/" + PAGES[k]} for k in ("llm", "deepseek", "flash")],
+            "pages": [{"path": PAGES[k], "source": "../out/" + PAGES[k]} for k in PAGE_KEYS],
             "registry": registry,
         }
         args.module_dir.mkdir(parents=True, exist_ok=True)
@@ -573,7 +836,7 @@ def main() -> int:
         print(f"SITE_GEN verdict=PENDING pages={len(manifest)} bytes={total} edited_at={data['edited_at']} out={args.out} draft={','.join(draft_flags) or '-'} static_markers={','.join(flat_markers) or '-'} PREVIEW_ONLY=1 release_ready=no")
     else:
         print(f"SITE_GEN verdict=PASS pages={len(manifest)} bytes={total} edited_at={data['edited_at']} out={args.out} release_ready=yes")
-    for key in ("llm", "deepseek", "flash"):
+    for key in PAGE_KEYS:
         row = manifest[PAGES[key]]
         print(f"SITE_PAGE path={PAGES[key]} sha256={row['sha256'][:16]} bytes={row['bytes']}")
     return 0

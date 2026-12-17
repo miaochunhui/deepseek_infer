@@ -1,0 +1,45 @@
+# W1 window w1dv2-20261217-1715 — new cache kernels vs warm-seed (read-only remote listing)
+# Remote: root@123.207.203.54:/home/mch/dev/bench-noub/perf-curve-20261215/w1-direct-abba-visfix2/out/w1dv2-20261217-1715
+# warm-seed files=896 exactly matches each arm before run; per-arm cache roots distinct
+
+A1 total=896 seed=896 new=0
+
+B1 total=976 seed=896 new=80
+deep_ep ub_direct_back_meta
+deep_ep ub_direct_error_scan
+deep_ep ub_signal_auto
+deep_ep ub_t1_direct_dispatch_ext
+deep_ep ub_t1_direct_twin_need
+deep_ep ub_tn_combine_direct
+deep_ep ub_tn_combine_final
+deep_ep ub_tn_combine_final_direct
+deep_ep ub_tn_combine_prep
+deep_ep ub_tn_direct_dispatch_expand
+deep_ep ub_tn_direct_dispatch_sender
+deep_ep ub_tn_dispatch_meta
+deep_ep ub_tn_dispatch_prep
+deep_ep ub_tn_recv_meta
+deep_ep ub_tn_relay_reduce
+deep_ep ub_wait_auto
+deep_gemm sparse_mqa_logits_metadata
+
+B2 total=960 seed=896 new=64
+deep_ep ub_direct_back_meta
+deep_ep ub_direct_error_scan
+deep_ep ub_signal_auto
+deep_ep ub_t1_direct_dispatch_ext
+deep_ep ub_t1_direct_twin_need
+deep_ep ub_tn_combine_direct
+deep_ep ub_tn_combine_final
+deep_ep ub_tn_combine_final_direct
+deep_ep ub_tn_combine_prep
+deep_ep ub_tn_direct_dispatch_expand
+deep_ep ub_tn_direct_dispatch_sender
+deep_ep ub_tn_dispatch_meta
+deep_ep ub_tn_dispatch_prep
+deep_ep ub_tn_recv_meta
+deep_ep ub_tn_relay_reduce
+deep_ep ub_wait_auto
+
+A2 total=904 seed=896 new=8
+deep_gemm sparse_mqa_logits_metadata

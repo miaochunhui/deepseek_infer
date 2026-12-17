@@ -1,0 +1,2 @@
+HOST_KERNEL_SELFTEST PASS cases_checked
+W2_ERROR_SCAN_SELFTEST verdict=PASS checks=25 failed=0 NPU_RUN=NO

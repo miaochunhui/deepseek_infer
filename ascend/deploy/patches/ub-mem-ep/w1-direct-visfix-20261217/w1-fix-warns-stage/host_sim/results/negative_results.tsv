@@ -1,0 +1,50 @@
+name	T	C	expected	detected	observed	status
+oob_sym_past_direct	32	224	OOBWrite	True	direct region end +64	PASS
+oob_slot_rid192	32	224	OOBWrite	True	direct_slot rid=N_FAST_MAX	PASS
+old_buffer_write_forbidden	32	224	PolicyViolation	True	old_back_recv write in new phase	PASS
+duplicate_writer	32	224	DuplicateWriter	True	key=(0, 1, 0)	PASS
+epoch_seq_minus_one_mutant	32	224	fail_loud	True	bad_slot=1184 bad_combine=512 token_err=256	PASS
+missing_slot_local	32	224	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+missing_slot_relay	32	224	status0+token_err+bad_combine	True	status=0 token_err=1 relay_err=1 bad_slot=2	PASS
+poison_local_wrong_rid	32	224	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+poison_local_wrong_kind	32	224	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+poison_local_flags_zero	32	224	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+poison_local_stale_seq	32	224	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+poison_relay_wrong_rid	32	224	status0+token_err+bad_combine	True	status=0 token_err=1 relay_err=1 bad_slot=2	PASS
+poison_relay_wrong_kind	32	224	status0+token_err+bad_combine	True	status=0 token_err=1 relay_err=1 bad_slot=2	PASS
+poison_relay_flags_zero	32	224	status0+token_err+bad_combine	True	status=0 token_err=1 relay_err=1 bad_slot=2	PASS
+poison_relay_stale_seq	32	224	status0+token_err+bad_combine	True	status=0 token_err=1 relay_err=1 bad_slot=2	PASS
+corrupt_rid_oob_pos	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_rid_oob_neg	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_comb_idx_oob_pos	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_comb_idx_oob_neg	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_kind_oob_3	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_kind_oob_0	32	224	bad_route+no_oob+token_err	True	bad_route=1 token_err=1 bad_combine=1	PASS
+corrupt_rid_inrange_wrong_slot	32	224	token_err+bad_combine(bad_route=0)	True	bad_route=0 token_err=1 bad_combine=1	PASS
+corrupt_kind_flip_valid	32	224	token_err+bad_combine(bad_route=0)	True	bad_route=0 token_err=1 bad_combine=1	PASS
+twin_need_coverage_unexpected_slot	32	224	DESIGN: coverage->status0+token_err	False	P1 relay_reduce has no coverage scan: relay_err=0 token_err=0 bad_combine=0 y_differs_from_ref=True	FAIL
+timeout_peer_flag	32	224	bad_wait+status0+token_err_on_twin	True	timeout_ranks=[0] bad_wait=1 bad_combine=64 twin_tokens_failed=32/32	PASS
+stale_two_layer_clean_T1	1	12	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T1	1	12	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T2	2	24	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T2	2	24	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T4	4	36	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T4	4	36	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T8	8	70	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T8	8	70	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T16	16	101	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T16	16	101	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T24	24	205	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T24	24	205	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+stale_two_layer_clean_T32	32	224	no_ghost+no_error	True	bad_combine=0 token_err=0 ghost_free=True	PASS
+stale_two_layer_poison_T32	32	224	stale_seq_rejected	True	stale_slot_seq=2 expected=4 token_err=1 bad_slot=3	PASS
+missing_slot_local_T1	1	12	token_err+bad_combine	True	token_err=1 bad_slot=1 bad_combine=1	PASS
+missing_slot_remote_T1	1	12	token_err+bad_combine	True	token_err=1 bad_slot=2 bad_combine=2	PASS
+timeout_peer_flag_T1	1	12	bad_wait+token_err_on_twin	True	timeout_ranks=[0] bad_wait=1 token_err4=1 bad_combine=2	PASS
+constant_epoch_replay_phantom_mutant	32	224	mutant_accepts_stale(negative-control; normal device epoch rejects)	True	token_err=0 output_differs_from_fresh=True	PASS
+device_epoch_rejects_same_stale_slot	32	224	stale_seq_rejected	True	token_err=1 bad_slot=1 expected=4	PASS
+snapshot_pin_ub_ep.py	0	0	sha256==1cfafbd97a74	True	actual=1cfafbd97a742c4e...	PASS
+snapshot_pin_ub_ep_tn.hpp	0	0	sha256==98fc93ee0a66	True	actual=98fc93ee0a663c6f...	PASS
+snapshot_pin_ub_ep_t1.hpp	0	0	sha256==0d3579337fa2	True	actual=0d3579337fa26cae...	PASS
+old_path_unchanged	32	224	bitwise_equal+old_buffers_untouched	True	old_equal=True old_buffer_writes=0	PASS
+direct_off_layout_offsets	32	224	old_offsets_unchanged	True	flags_off=1321205760 direct_base=1321291776 old_bytes=1321291776	PASS

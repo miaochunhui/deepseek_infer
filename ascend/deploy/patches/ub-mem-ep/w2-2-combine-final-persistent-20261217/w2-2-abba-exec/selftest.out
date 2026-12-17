@@ -1,0 +1,53 @@
+SELFTEST case=clean_benefit ok=True got=BENEFIT rc=0 want=BENEFIT/0
+SELFTEST case=drift_fail ok=True got=DRIFT_FAIL rc=1 want=DRIFT_FAIL/1
+SELFTEST case=regression ok=True got=REGRESSION rc=1 want=REGRESSION/1
+SELFTEST case=inconclusive ok=True got=INCONCLUSIVE rc=4 want=INCONCLUSIVE/4
+SELFTEST case=benefit_boundary_drift ok=True got=BENEFIT rc=0 want=BENEFIT/0
+SELFTEST case=mixed_pair_dirs ok=True got=INCONCLUSIVE rc=4 want=INCONCLUSIVE/4
+SELFTEST case=savings_below_floor ok=True got=INCONCLUSIVE rc=4 want=INCONCLUSIVE/4
+SELFTEST case=capacity_fail ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=shape_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=restore_fail ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=prod_cache_new ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_cache_env ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_fork_env ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_direct_flag_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_direct_flag_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_persistent_flag_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=wrong_persistent_flag_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=persistent_flag_missing_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=persistent_kernel_missing_B ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=baseline_kernel_missing_A ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=identity_persistent_flag_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=identity_parity_win_id_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=warm_seed_files_bad ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=jit_cache_prod ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=jit_cache_missing ok=True got=GATE_FAIL rc=3 want=GATE_FAIL/3
+SELFTEST case=arm_check_clean ok=True got=rc=0 rc=0 want=0/0
+SELFTEST case=arm_check_bad ok=True got=rc=1 rc=1 want=nonzero/nonzero
+DECIDER_SELFTEST verdict=PASS cases=27 npu_run=no
+SELFTEST_PIN label=gate5 sha=28234031d8d7c0c3db8a04c8c11b9596c84c375e782d58280f119688cc9c11fe ok=1
+SELFTEST_PIN label=engram_peng sha=f3dab1a77384bccb059e5e7100a80d54f06d3119a888d67d833f12337390b858 ok=1
+SELFTEST_PIN label=prod_peng sha=1f9a47a1c044560c9208fedd934b770af6cd309bf733fd83a24ebfb3ccfb6261 ok=1
+SELFTEST_PIN label=engram_di_so sha=3f72914613291ad2918293549b84a900f369071b62cb32b3fbcc91c1fb07c697 ok=1
+SELFTEST_PIN label=env_exp_sh sha=49e06ebd65561f1c8843eb82632f768673efbfe6ddb5d642bff7834d1710dea1 ok=1
+SELFTEST_PIN label=verify_iso_py sha=28c8cef62761693912c66e17cf5afd498bdcede2c3d98900cc2bec418c14e139 ok=1
+SELFTEST_PIN label=warm_seed_manifest sha=d0072233b42b39b1093876b8cb627548b6c49d8017780419877634cfcae329bf ok=1
+SELFTEST_PIN label=parity_window_log sha=bba01099d60b029792cd2ed678fbcdab0815cc1ec4dec1af0521c8523cd21dfb ok=1
+SELFTEST_PIN label=parity_compare_json sha=ea225bc02bea47feda177d72781445f4d3e83307be8b1cb45dec4fa4144aec2f ok=1
+SELFTEST_PIN label=parity_fork_identity sha=c41a315eb70941a9ee89171afcd6e7bf2875a7f63814cb7672886b97003ee53b ok=1
+SELFTEST_PIN label=fork_py sha=e70aff8a6ff30445a9645c2896442d66b8e03315be9a62e7c70032bbdc0fbecf ok=1
+SELFTEST_PIN label=fork_tn sha=d7380ce84191e45c0dec66873b1f26361742023c821b2090bd35d69c796ce929 ok=1
+SELFTEST_PIN label=fork_t1 sha=0d3579337fa26cae66a7f1eb6c7eedeaacf8b698e987df6283c9cdfc23e7c766 ok=1
+SELFTEST_PIN label=fork_probe sha=8b0482bdd6b5bf3a712df3b905c692610f71835deee1341d0ffa3f2fe62b48ab ok=1
+SELFTEST_PIN label=fork_c_so sha=f4d90952e2856ed96355acebcbf014bfc37918b6fd1c01fd39718a737c822e07 ok=1
+SELFTEST_PIN label=fork_direct sha=0cd33bcd3269607daf84cb9d70a3b86da28593dae96897704f54e8d10f5ac4a2 ok=1
+SELFTEST_PIN label=fork_layout sha=6f5d785521d980f1115a17c778ecb141f00f2df2376e98f3bfabe1f50b60a48b ok=1
+SELFTEST_PIN label=fork_scatter sha=e17a23d883eb944a4ea4e392155670bbefe24594a81d60257a0b2f5b9f106ca0 ok=1
+SELFTEST_PIN label=fork_header sha=b035a77607ad9d6961e9dfd57ad5a74c8d503464ab91f1a7961ea35668bd5389 ok=1
+SELFTEST_DEFAULT case=fork ok=1 path=/home/mch/dev/bench-noub/perf-curve-20261215/p2-w2-2/forks/DeepEP-direct-visfix2-persistent
+SELFTEST_DEFAULT case=work_root ok=1 path=/home/mch/dev/bench-noub/perf-curve-20261215/w2-2-abba-exec
+SELFTEST_DEFAULT case=parity_win ok=1 win=w22parity-20261217-1950
+SELFTEST_CACHE case=arm_jit_exports ok=1
+SELFTEST_CACHE case=arm_flag_exports ok=1
+W22_ABBA_SELFTEST verdict=PASS pins=19 defaults=3 cache_exports=1 flag_exports=1 npu_run=no

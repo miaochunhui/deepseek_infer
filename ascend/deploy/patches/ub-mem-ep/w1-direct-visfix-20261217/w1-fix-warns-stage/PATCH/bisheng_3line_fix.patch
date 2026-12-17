@@ -1,0 +1,29 @@
+--- a/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
++++ b/deep_ep/include/deep_ep/impls/comm/ub_ep_direct.hpp
+@@ -264,7 +264,7 @@
+     const int64_t block_idx = static_cast<int64_t>(AscendC::GetBlockIdx());
+     const int64_t num_blocks = static_cast<int64_t>(AscendC::GetBlockNum());
+     const int64_t payload_bytes = H * 2;
+-    const int64_t stride = slot_stride(H);
++    const int64_t stride = H * 2 + kMetaBytes;
+     const uint64_t seq = rd_u64(epoch_ptr) + 1ULL;
+     for (int64_t r = block_idx; r < m_recv; r += num_blocks) {
+         if (rd8(valid_back + r) == 0) {
+@@ -349,7 +349,7 @@
+         return;
+     __ubuf__ __align__(64) bfloat16_t ub_rows[kMaxK * kTile];
+     __ubuf__ __align__(64) float ub_out[kTile];
+-    const int64_t stride = slot_stride(H);
++    const int64_t stride = H * 2 + kMetaBytes;
+     const int64_t hb = H * 2;
+     const uint64_t expected = rd_u64(epoch_ptr);
+     bool err = false;
+@@ -499,7 +499,7 @@
+         return;
+     const int64_t t = task / ntiles;
+     const int64_t tile = task - t * ntiles;
+-    const int64_t stride = slot_stride(H);
++    const int64_t stride = H * 2 + kMetaBytes;
+     const int64_t hb = H * 2;
+     const uint64_t expected = rd_u64(epoch_ptr);
+     __ubuf__ __align__(64) bfloat16_t ub_rows[kMaxK * kTile];

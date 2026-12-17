@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deepseek flash · DeepSeek-V4.1-Flash-1017 推理部署整体方案 · ai4everyone 公开页</title>
-<meta name="description" content="DeepSeek-V4.1-Flash-1017 推理部署整体方案：K8s RTX PRO 4500（12-10 探针 503）、昇腾 950PR × 8 v2.5（同窗五点实验表与口径，2026-12-13 服务验收完成）、B300 规划、OpenRouter 限电售卖入口（14 项公网检查全过）。">
+<meta name="description" content="DeepSeek-V4.1-Flash-1017 推理部署整体方案：部署线总览与 950PR、RTX Pro 4500、OpenRouter 三个子页；B300 规划；快照 2026-12-13 18:22（+08），非 SLA。">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
@@ -33,24 +33,32 @@ code{background:var(--code);padding:0 4px;border-radius:3px;font-size:11.5px;ove
 .pill.ok,.pill.live{background:#e7f5f2;color:#0f766e;border-color:#bfe3dc}
 .pill.build{background:#fdf3e3;color:#b45309;border-color:#f0dcb8}
 .pill.bad{background:#fdecea;color:#b42318;border-color:#f5c2bb}
+.pill.history{background:#eef1f6;color:#475467;border-color:#d0d5dd}
+.curve{margin:8px 0;border:1px solid var(--line);border-radius:8px;padding:8px 10px 6px;background:var(--card)}
+.curve svg{display:block;width:100%;height:auto}
+.curve figcaption{font-size:11.5px;color:var(--ink2);margin-top:4px}
 footer{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;font-size:11px;color:var(--ink2)}
 .small{font-size:11.5px;color:var(--ink2)}
+.subnav{margin:6px 0 10px;font-size:12px}.subnav a{margin-right:10px}
 @page{size:A4;margin:9mm}
 @media print{
-body{background:#fff;font-size:8.6pt;line-height:1.4}
+body{background:#fff;font-size:8pt;line-height:1.3}
 .wrap{max-width:none;padding:0}
-h1{font-size:15pt}h2{font-size:10.4pt;margin:5pt 0 2pt;padding-top:3pt}h3{font-size:9pt;margin:4pt 0 1.5pt}
-p{margin:2pt 0}ul,ol{margin:2pt 0;padding-left:14pt}li{margin:0.5pt 0}
-table{font-size:7.5pt;line-height:1.32;margin:1.5pt 0}
-th,td{padding:1.6pt 3.4pt}caption{font-size:7.8pt;padding:2.5pt 0 0.5pt}
-code{font-size:7.3pt}
-.card{padding:4pt 7pt;margin:4pt 0;border-radius:5pt}
-.note{padding:3pt 6pt;margin:4pt 0}
-.kpi{margin:3pt 0;gap:4pt}.kpi div{padding:3pt 5pt;min-width:0;flex:1 1 0;border-radius:4pt}.kpi b{font-size:8.4pt}.kpi span{font-size:6.9pt;line-height:1.28}
-.lead,.small,.note{font-size:7.8pt}.small{line-height:1.35}
-footer{font-size:7pt;margin-top:4pt;padding-top:2.5pt}
-.crumbs{font-size:7.4pt;margin-bottom:3pt}
-.pill{font-size:6.9pt;padding:0 4pt}
+h1{font-size:14pt}h2{font-size:9.8pt;margin:4pt 0 1.5pt;padding-top:2pt}h3{font-size:8.4pt;margin:3pt 0 1pt}
+p{margin:1.5pt 0}ul,ol{margin:1.5pt 0;padding-left:13pt}li{margin:0.3pt 0}
+table{font-size:6.9pt;line-height:1.23;margin:1pt 0}
+th,td{padding:1pt 2.7pt}caption{font-size:7.2pt;padding:1.8pt 0 0.4pt}
+code{font-size:6.8pt}
+.card{padding:3pt 6pt;margin:3pt 0;border-radius:4pt}
+.note{padding:2pt 5pt;margin:3pt 0}
+.kpi{margin:2.5pt 0;gap:3pt}.kpi div{padding:2.5pt 4pt;min-width:0;flex:1 1 0;border-radius:3pt}.kpi b{font-size:8pt}.kpi span{font-size:6.6pt;line-height:1.22}
+.lead,.small,.note{font-size:7.2pt}.small{line-height:1.28}
+.curve{margin:3pt 0;padding:2pt 4pt 1pt;border-radius:4pt}
+.curve figcaption{font-size:6.6pt;margin-top:1pt}
+footer{font-size:6.5pt;margin-top:3pt;padding-top:2pt}
+.crumbs{font-size:7pt;margin-bottom:2pt}
+.pill{font-size:6.4pt;padding:0 3.5pt}
+.screen-only{display:none}
 tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 }
 </style>
@@ -60,31 +68,23 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <nav class="crumbs"><a href="../../../index.html">开源项目</a> / <a href="../../../llm/index.html">LLM部署</a> / <a href="../../../llm/deepseek/index.html">deepseek</a> / deepseek flash</nav>
 
 <h1>deepseek flash</h1>
-<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（MoE，48 分片，张量权重 475.24 GiB）部署方案：① K8s ② 昇腾 950PR × 8 v2.5（2026-12-13 服务验收完成）③ B300（规划中）④ OpenRouter 受限售卖入口。快照 2026-12-13 18:22（+08）。</p>
-
-<div class="kpi">
-<div><b>① K8s · 12-08</b><span>单组 4×6 TP24；12-10 公网探针 503，未在服务</span></div>
-<div><b>② 已验收 · 主上游</b><span>EP v2.5；同窗五点筛选（字段中位，表 2/3）</span></div>
-<div><b>③ B300 · 规划中</b><span>8 卡 NVLink；无实测数字</span></div>
-<div><b>④ OpenRouter</b><span>售卖入口；14 项公网检查全过；限电与上下文见表 4</span></div>
-</div>
-<h2>1. K8s RTX PRO 4500（单组 · 12-10 探针 503）</h2>
-<p><b>形态</b>：4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA（任一点故障即停）；12-08 两次验收通过。<b>现读（2026-12-10 18:01（+08））</b>：公网 /v1 探测 <b>503</b>（无上游，未在服务；入口/限电配置保留）；不发布性能、并发与长上下文数据。</p>
-<h2>2. 昇腾 950PR（v2.5 · 2026-12-13 服务验收完成）</h2>
-<table><caption>表 2：昇腾 950PR 整节点五点推理性能（8×950PR/EP8，v2.5 UB_MEM；字段中位，N=1…32）</caption>
-<thead><tr><th>并发 N</th><th>TTFT（ms，长提示词）</th><th>Decode 每步（ms）</th><th>整节点 Decode（tok/s）</th><th>单路用户（tok/s）</th><th>Decode 每步耗时降幅 vs 同窗 PCIe（单 run）</th><th>整节点边际 Prefill（tok/s）</th></tr></thead>
+<p class="small subnav"><b>deepseek flash 总览</b> · <a href="../../../llm/deepseek/deepseek-flash/950pr/index.html">950PR</a> · <a href="../../../llm/deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a> · <a href="../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
+<p class="lead"><b>DeepSeek-V4.1-Flash-1017</b>（MoE，48 分片，张量权重 475.24 GiB）推理部署整体方案：① K8s RTX Pro 4500（已验收，12-08；单组非 HA；当前公网 503，12-10 18:01 未在服务）② 昇腾 950PR ×8 v2.5（主上游 · 非 SLA；2026-12-13 18:22 服务验收完成）③ B300（规划中，未实施）④ OpenRouter 限电售卖入口（950PR 线已公网验证，2026-12-13 18:22；14 项 0 失败）。子页：<a href="950pr/index.html">950PR</a>、<a href="rtx-pro-4500/index.html">RTX Pro 4500</a>、<a href="openrouter/index.html">OpenRouter</a>。主数据快照 2026-12-13 18:22（+08）；历史附录冻结 2026-11-08。</p>
+<div class="kpi"><div><b>① K8s RTX Pro 4500 · 已验收 / 当前 503</b><span>单组 4×6 TP24，单组非 HA；12-08 两次验收；12-10 18:01 公网探针 503，未在服务</span></div><div><b>② 昇腾 950PR ×8 · 已验收 · 主上游</b><span>v2.5；2026-12-13 18:22 服务验收完成；同窗五点筛选（字段中位，950PR 子页表 1）；非 SLA</span></div><div><b>③ B300 · 规划中</b><span>8 卡 NVLink；无实测数字；表 2</span></div><div><b>④ OpenRouter · 已公网验证</b><span>950PR 线 14 项检查 0 失败；K8s 线入口保留 · 当前 503；限电与上下文见 OpenRouter 子页</span></div></div>
+<h2 id="overview">1. 部署线总览</h2>
+<table><caption>表 1：DeepSeek 推理部署线一览（主快照 2026-12-13 18:22（+08））</caption>
+<thead><tr><th>部署线</th><th>形态</th><th>状态（验收/现态，含时间）</th><th>口径/边界</th><th>详见</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>268.35</td><td>19.58</td><td>51.06</td><td>51.06</td><td>+41.62%</td><td>1323.9</td></tr>
-<tr><td>4</td><td>309.68</td><td>30.51</td><td>131.12</td><td>32.78</td><td>+35.30%</td><td>10825.9</td></tr>
-<tr><td>8</td><td>501.58</td><td>40.57</td><td>197.18</td><td>24.65</td><td>+29.93%</td><td>3369.2</td></tr>
-<tr><td>16</td><td>912.61</td><td>55.35</td><td>289.09</td><td>18.07</td><td>+19.76%</td><td>2392.3</td></tr>
-<tr><td>32</td><td>1820.87</td><td>80.93</td><td>395.40</td><td>12.36</td><td>+6.09%</td><td>1972.8</td></tr>
+<tr><td><b>① K8s RTX Pro 4500</b></td><td>4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang，单组非 HA</td><td><span class="pill ok">已验收（单组非 HA，12-08）</span><br><span class="small">当前公网 503 · 未在服务（12-10 18:01）</span></td><td>不发布性能、并发与长上下文数据</td><td><a href="rtx-pro-4500/index.html">RTX Pro 4500 子页</a></td></tr>
+<tr><td><b>② 昇腾 950PR ×8 v2.5</b></td><td>单机 8 卡（4P+4P）；UB_MEM 两级 EP v2.5，一个 EP8 实例</td><td><span class="pill ok">已验收 · 主上游</span><br><span class="small">2026-12-13 18:22 服务验收完成；主上游 · 非 SLA</span></td><td>同窗五点、字段中位；整节点口径；性能表见 950PR 子页 表 1</td><td><a href="950pr/index.html">950PR 子页 / 表 1</a></td></tr>
+<tr><td><b>③ B300（NVLink）</b></td><td>8 卡 NVLink 全互联，288 GB HBM3e/卡（公开规格）</td><td><span class="pill build">规划中 · 未实施</span><br><span class="small">仅公开规格/规划值，无实测数字</span></td><td>无实测数字；门序见本页 表 2</td><td><a href="#b300">§3 / 表 2</a></td></tr>
+<tr><td><b>④ OpenRouter 卖 token</b></td><td>950PR 线 <code>/ascend-950pr/v1</code>（主推）；K8s 线 <code>/v1</code>（旧，入口保留）</td><td><span class="pill ok">已公网验证</span><br><span class="small">2026-12-13 18:22（+08）；14 项检查 0 失败；非 SLA</span><br><span class="small">K8s 线：入口保留 · 当前 503（12-10 18:01）</span></td><td>限电、上下文、拒绝能力见 OpenRouter 子页 表 1</td><td><a href="openrouter/index.html">OpenRouter 子页 / 表 1</a></td></tr>
 </tbody></table>
-<p class="small"><b>表 2 注</b>：整节点：8×950PR（一个 EP8 实例）并发 N 路，不按单卡折算。重复结构：base 与 v2.5 各 2 个独立 run，每 run 3 次 repeats × 16 decode 步；PCIe 仅 1 个独立 run（3 次 repeats），单次参考、不可称两轮。统计口径（字段中位）：Decode 每步为每 run 池化中位再跨两 run 取中位（ms），其余为每 run 2 位小数字段跨两 run 中位（单路≈1000÷每步 ms），非严格时间中位。相对同窗基线 = v2.5/基线−1：基线整节点 Decode 50.49/130.745/195.795/287.540/393.125 tok/s（v2.5 值见表 2），全 N +0.2830%～+1.1289%，与约 ±1% 进程漂移带重叠（N=1 同路径噪声、顺序差异，不称确定提升）。TTFT：长提示词（96 token）引擎侧预填充墙钟中位，不含网络、非 SLA；降幅 1.61%～3.27%（表 2 各 N 值）。固定顺序 base→v2.5→base→v2.5，非 ABBA 平衡。N=1 五点口径 51.06 tok/s（19.58 ms/步）与生产 profile 单图独立口径（r1 19.1961/18.913 ms ≈52.09 tok/s、r2 18.8086/18.502 ms ≈53.17 tok/s）不可混读；PCIe 单次对照下 N=1 长 TTFT 268.35 ms 比 PCIe 247.25 ms 慢 8.5%。配置：batch 2048、len 32768、短/长 1/96 token、输出 16、专家重排关闭；NPU 利用率未采集；历史不可混比。第 6 列 = 每步耗时降幅 = (PCIe 每步 ms − v2.5 每步 ms)/PCIe 每步 ms，PCIe 仅 1 个 run（3 次 repeats，单次参考、非两轮中位），是耗时降幅、不是吞吐提升。第 7 列边际 Prefill（v2.5 同口径字段中位）：同窗基线 1292.7/11548.4/3390.5/2386.3/1952.8 tok/s、v2.5 1323.9/10825.9/3369.2/2392.3/1972.8 tok/s，相对 +2.418%/−6.256%/−0.629%/+0.253%/+1.024%；N=4 回退 −6.256%，严格时间口径 −6.194%（10824.2/11538.9−1）：v2.5 短提示词预填充快约 12.66 ms，大于长提示词约 10.49 ms，Δwall 变大、分子固定 380 token，边际下降；同窗长 TTFT 同时降低 3.27%，不矛盾。口径公式与重复结构同前段；表内 Prefill 显示 1 位小数，百分比按未舍入字段中位计算；N=32 长提示词跨 3 步（其余 N 为 2 步）。</p>
-<p><b>形态</b>：单机 8×昇腾 950PR（4P+4P）；自研两级 UB_MEM EP v2.5：板内 UB 内存直写、跨板 8 卡通信；decode 图捕获与 2…64 token 短批融合（其余走既有路径）、prefill 动态融合/多流重叠。v2.5 形态。<b>正确性</b>：研发筛选窗口分项（跨窗口，非单次全门）：动态路径、静态图重放、fp8、T=1 融合、混-T 与短形状对拍记录通过；8 卡冒烟与单路剖面通过。服务验收 2026-12-13 18:22 完成。<span class="small">不作模型级等价声明：教师强制对数概率跨形态 mean|Δ|≈1.52、top1 68%，同形态两次运行即 ≈0.52 / 77%；贪心逐 token 对照受采样归一与 NPU 抖动影响无效。</span></p>
-<p class="small"><b>售卖形态</b>：对外售卖 4 路在途、单路串行；服务以预编译覆盖允许的提示词形状，新长度首请求不付十秒级编译等待（沿用既有部署记录，本轮未单独复测冷启形状）；公网时延与限电见表 4；非 SLA；引擎侧见表 2。</p>
-<h2>3. B300（规划中，未实施）</h2>
-<table><caption>表 3：B300 规划基线与门序（仅公开规格/规划，无实测）</caption>
+<p class="small">注：本表只列主快照 2026-12-13 18:22（+08） 下的四条部署线；三条硬件线均非高可用；功能验证非性能测试；950PR 性能表为筛选窗口，不是部署验收；7 卡开发机为历史附录（见 950PR 子页）。</p>
+<h2 id="subpages">2. 部署线子页</h2>
+<div class="card"><h3><a href="950pr/index.html">950PR</a> · 昇腾 950PR ×8 v2.5（主上游 · 非 SLA）</h3><p>单机 8 卡（4P+4P）、一个 EP8 实例、UB_MEM 两级 EP v2.5；整节点五点性能（表 1）、形态与验收、图 1 曲线、7 卡 950PR 开发机历史实验附录 A。</p><p class="small"><a href="950pr/index.html">进入 950PR 子页 →</a></p></div><div class="card"><h3><a href="rtx-pro-4500/index.html">RTX Pro 4500</a> · K8s 单组非 HA</h3><p>4 节点 × 6 卡 = 24 卡（TP24/EP24），SGLang；12-08 两次验收通过；当前公网 503（12-10 18:01 未在服务）；不发布性能。</p><p class="small"><a href="rtx-pro-4500/index.html">进入 RTX Pro 4500 子页 →</a></p></div><div class="card"><h3><a href="openrouter/index.html">OpenRouter</a> · 限电售卖入口</h3><p>950PR 线 <code>/ascend-950pr/v1</code>（主推，已公网验证）；K8s 线 <code>/v1</code>（旧，入口保留，当前 503）；访问、限电与错误码、能力/拒绝见子页。</p><p class="small"><a href="openrouter/index.html">进入 OpenRouter 子页 →</a></p></div>
+<h2 id="b300">3. ③ B300（规划中，未实施）</h2>
+<table><caption>表 2：B300 规划基线与门序（仅公开规格/规划，无实测）</caption>
 <thead><tr><th>项</th><th>内容</th></tr></thead>
 <tbody>
 <tr><td><b>规划基线（公开规格+算术）</b></td><td>单机 8×B300，288 GB HBM3e/卡 → 约 2.3 TB/机；权重约 59 GiB/卡、约 21%；NVLink 全互联、并行不出机；无 B300 实测数字。</td></tr>
@@ -93,22 +93,10 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <tr><td><b>门序（先过后量）</b></td><td>硬件逐项落实 → 上机冒烟（非压测）→ 两次验收间隔 600–900 s → 能力逐项声明 → 性能测试另行解冻（不与①线混比）→ 接入售卖（入口不变、限电另定）→ 回滚=停整机并从上游摘除。</td></tr>
 <tr><td><b>未决项</b></td><td>到货机型/时间、供电散热窗口、固件/驱动/引擎版本、并行配置、对外限电参数、性能测试解冻时间。</td></tr>
 </tbody></table>
-<h2>4. OpenRouter 卖 token（限电售卖入口）</h2>
-<table><caption>表 4：两个售卖入口（访问、鉴权、限电与错误码）</caption>
-<thead><tr><th>项</th><th>950PR 线（主推）</th><th>K8s 线（旧，保留）</th></tr></thead>
-<tbody>
-<tr><td>OpenAI 兼容 Base URL</td><td><code>https://api.ai4everyone.top/ascend-950pr/v1</code></td><td><code>https://api.ai4everyone.top/v1</code></td></tr>
-<tr><td>Models API URL</td><td><code>https://api.ai4everyone.top/ascend-950pr/v1/models</code></td><td><code>https://api.ai4everyone.top/v1/models</code></td></tr>
-<tr><td>模型与形态</td><td><code>deepseek-v4.1-flash</code>；8×950PR EP8；对外售卖形态 4 路在途、单路串行</td><td><code>deepseek-v4.1-flash</code>；4×6 卡 TP24 单组</td></tr>
-<tr><td>限电/上下文</td><td>在途 <b>4</b> 路（单路串行）；输出 ≤<b>1024</b>（缺省 512）；请求体 ≤<b>256</b> KiB；300 s 滑窗执行 ≤<b>50%</b>；超限 429 + <code>Retry-After: 30</code>；上下文 32768 token</td><td>并发 <b>1</b>；输出 ≤<b>512</b>；请求体 ≤<b>128</b> KiB；300 s 滑窗执行 ≤<b>20%</b>；超限 429 + <code>Retry-After: 30</code>；上下文 32768 token</td></tr>
-<tr><td>能力/拒绝</td><td>流式、工具调用（非流式 / 流式 / 多轮）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）；<b>400 明示不支持</b>：n&gt;1、自定义 stop、logprobs、penalty 非 0、json_object / json_schema 约束、tool_choice=required 或指定函数（均返回 400）、图片与音频。<b>不声明</b>：并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延</td><td>声明：流式、工具调用（非流式 / 流式 / 多轮）、思维链模式（reasoning.effort / exclude，默认关闭直接作答）；不声明：并行多工具调用、seed 逐位可复现、长输出与长上下文端到端时延</td></tr>
-<tr><td>状态</td><td><span class="pill ok">已公网验证</span> 2026-12-13 18:22（+08）：14 项检查，失败 0；10 个极小模型请求，输出上限合计 496 token，11.2 s；验收后同窗口复验；非 SLA</td><td><span class="pill ok">已验收（单组非 HA）· 当前公网 503</span> 2026-12-10 18:01（+08） 公网探针 <b>503</b>（未在服务；入口保留，恢复由 owner 决定）</td></tr>
-</tbody></table>
-<p class="small"><b>时延量级（950PR 线，公网）</b>：公网流式实测：首 token 中位 599.81 / 645.93 / 730.20 ms；completion 24 / 24 / 36 token；decode 26.99–94.98 tok/s；非 SLA；引擎侧见表 2。<b>边界</b>：供应商申请、KYB、slug、定价由 owner 办理；供电紧张时先摘公网子路由再停服；在途与限电见表 4；模型级等价不作声明。</p>
-<h2>5. 口径与边界、复现</h2>
-<p class="small"><b>口径</b>：权重 475.24 GiB 为张量总量（整树约 510 GB）；① 只作接口/稳定窗口验证，不发布性能；② 只用表 2 同窗五点字段中位（筛选窗口非部署验收，历史不混比）；③ 仅公开规格/规划值；三线均非高可用；④ 功能验证非性能测试。<b>复现</b>：<a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a>（<code>ascend/deploy/serving/</code>、<code>site/</code>）；凭据不进 Git。</p>
+<h2 id="scope">4. 口径、边界与复现</h2>
+<p class="small"><b>口径</b>：权重 475.24 GiB 为张量总量（整树约 510 GB）；① 只作接口/稳定窗口验证，不发布性能；② 只用 950PR 子页表 1 同窗五点字段中位（筛选窗口非部署验收，历史不混比）；③ 仅公开规格/规划值；三线均非高可用；④ 功能验证非性能测试。<b>复现</b>：<a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">mch/deepseek_infer</a>（<code>ascend/deploy/serving/</code>、<code>site/</code>）；凭据不进 Git。</p>
 
-<footer>ai4everyone 公开页 · deepseek flash · 快照 2026-12-13T18:22:42+08:00 · site/gen_pages.py 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 快照 2026-12-13T18:22:42+08:00 · <a href="../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>

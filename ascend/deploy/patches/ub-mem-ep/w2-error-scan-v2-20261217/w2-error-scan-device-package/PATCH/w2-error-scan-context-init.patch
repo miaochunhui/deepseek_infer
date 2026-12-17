@@ -1,0 +1,55 @@
+--- a/w2_error_scan_device_runner.py
++++ b/w2_error_scan_device_runner.py
+@@
+ INT32_SENTINEL = -305419896  # -0x12345678
++DEVICE_INDEX = 0
+ INT64_LEFT_SENTINEL = 1234567890123456789
+@@
+ def fail(label, env, reason, rc=1):
+     print('W2_ERROR_SCAN_ARM label=%s env=%s verdict=FAIL reason=%s' % (label, env, reason))
+     return rc
++
++def init_npu_context(torch, torch_npu):
++    """Explicitly bind an ACL context to this thread before any _C/deep_jit call."""
++    del torch_npu  # import side effect registers torch.npu
++    if not hasattr(torch, 'npu') or not callable(getattr(torch.npu, 'set_device', None)):
++        raise RuntimeError('torch.npu.set_device unavailable')
++    torch.npu.set_device(DEVICE_INDEX)
++    cur = DEVICE_INDEX
++    cur_fn = getattr(torch.npu, 'current_device', None)
++    if callable(cur_fn):
++        cur = int(cur_fn())
++        if cur != DEVICE_INDEX:
++            raise RuntimeError('context device=%d want=%d' % (cur, DEVICE_INDEX))
++    return dict(device=DEVICE_INDEX, method='torch.npu.set_device', current_device=cur, ok=True)
+@@
+     import torch
+     import torch_npu  # noqa: F401
++    try:
++        context = init_npu_context(torch, torch_npu)
++    except Exception as exc:
++        return fail(label, env, 'context_init:%s: %s' % (type(exc).__name__, exc), 2)
++    print('W2_ERROR_SCAN_CONTEXT_INIT device=%d method=%s current_device=%d ok=1' % (
++          context['device'], context['method'], context['current_device']))
+     from deep_ep import _C
+@@
+-                    prewarm_s=prewarm_s, entries=entries, bench=bench,
++                    prewarm_s=prewarm_s, context_init=context, entries=entries, bench=bench,
+--- a/run_w2_error_scan_device_window.sh
++++ b/run_w2_error_scan_device_window.sh
+@@
+-EXPECT_RUNNER_SHA="${EXPECT_RUNNER_SHA:-7ae84c438a59b66b3f1e90699314d9cd6176984db8af7dbe7215c51b67cf95df}"
++EXPECT_RUNNER_SHA="${EXPECT_RUNNER_SHA:-a98fb9998af8c7ad8a27aed50d323ae0a3dd3e932fb94f53c51fd0e5b47f9e19}"
+@@
+   if [ "$rc" = 0 ]; then
++    if ! grep -qE "^W2_ERROR_SCAN_CONTEXT_INIT device=0 method=torch\\.npu\\.set_device current_device=0 ok=1$" "$log"; then
++      echo "ARM_CONTEXT_INIT_MISSING label=$label"; rc=1
++    fi
+     if ! grep -qE "^W2_ERROR_SCAN_ARM label=${label} env=${env} verdict=PASS cases=[0-9]+ steps=[0-9]+ outputs=[0-9]+" "$log"; then
+--- a/selftest_w2_error_scan_package.py
++++ b/selftest_w2_error_scan_package.py
+@@
++    test_context_init()
+
+# Also: selftest static build token updated to OVERLAY_DIR to match current build script;
+# REPORT.md records first-round failure window w2errscan-20261217-1955 and rerun command.
