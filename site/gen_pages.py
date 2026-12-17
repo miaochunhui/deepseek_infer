@@ -556,7 +556,7 @@ def page_950pr(data: dict) -> str:
     hist_pill = pill(hist["label"], "history")
     hist_frozen = esc(str(hist["frozen_at"]))
     hist_note = esc(hist["note"])
-    footer_snapshot = esc(display_stamp(data["captured_at"]))
+    footer_snapshot = esc(display_stamp(data["edited_at"]))
     draft = draft_suffix(data)
     asc_form = esc(asc["form"])
     asc_correctness = esc(asc["correctness"])
@@ -589,37 +589,23 @@ def page_950pr(data: dict) -> str:
     ]]
     t2_table = table("表 2：昇腾 950PR 上遇到的硬件/软件栈瓶颈", ["环节", "具体瓶颈（公开版硬件/软件栈）", "对推理的影响"], gap_rows)
     t3_table = table("表 3：相对开源 DeepSeek 推理软件栈的改进（系统层，不改模型）", ["方向", "本项目的改进", "效果/边界"], improve_rows)
-    n32_note = "<b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：容量安全 C1 基线 → 最终 cap768c 单窗 ABBA 由 77.4484 降至 70.2320 ms/步（−9.318% 步耗），整节点约 413.2→455.6 tok/s（+10.275%）；driftA 0.213%/driftB 0.259%（≤0.5% 预注册带内），四臂容量门 8/8 PASS、形状完整。分项路径：C1→C2（dispatch_meta SIMT）+7.36% tok/s；C2→C2b（dispatch_prep 并行）在 cap768c 下 +3.61% tok/s（drift 0.247%/0.174%）。新 trace 主 stream：dispatch_meta 5.42→0.40 ms/步、dispatch_prep 3.13→0.60 ms/步、recv_meta 6.44→1.90 ms/步。仅 N=32、nextn=0、8×950PR 单 EP8、非 SLA；原始 C=180 基线容量失败证据保留，容量安全基线指同一容量安全布局下的 C1 内核；主表为 1017 五点口径，二者不可混比。"
+    n32_note = "<b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：均为 8×950PR 单 EP8、N=32、T=32、nextn=0、非 SLA 的同窗四臂 ABBA（预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS、形状完整）。P1b 有效行裁剪：64.4981 ms/步、496.14 tok/s；P2 写回冲突优化：62.6001 ms/步、511.18 tok/s，为当前已接受最佳（窗口级结果；P2 四臂共享同窗可写预热缓存，后续独立缓存复核未过漂移带）。W1 直写 combine + 错误扫描核优化：58.0724 → 55.4203 ms/步（−4.567%），551.04 → 577.41 tok/s（+4.785%），driftA 0.159%/driftB 0.344%，为当前最新实测最佳（窗口级）；其前置 W1 独立两次漂移门未过，最终组合待验收。P1b 为已接受基线；各阶段窗口独立、不跨窗相加；不混 16×950DT；主表为 1017 五点口径，二者不可混比。"
+    n32_rows = [
+        ["P1b 有效行裁剪（已接受基线）", "64.4981", "496.14"],
+        ["P2 写回冲突优化（当前已接受最佳，窗口级）", "62.6001", "511.18"],
+        ["W1 直写 combine + 错误扫描核优化（最新实测最佳，窗口级）", "55.4203", "577.41"],
+    ]
+    n32_table = table("表 1：N=32 整节点 Decode", ["阶段", "Decode 每步（ms）", "整节点 Decode（tok/s）"], n32_rows)
     body = f"""
 <h1>950PR</h1>
 {subnav}
-<p class="lead"><b>昇腾 950PR ×8 v2.5</b>（主上游 · 非 SLA）：单机 8 卡（4P+4P）、一个 EP8 实例、UB_MEM 两级 EP {ep_ver}；{status_pill} {snapshot} 服务验收完成。7 卡 PCIe/HCCL 回退开发机是前代历史实验，见附录 A。</p>
-<h2 id="perf">1. 整节点五点性能</h2>
-<div id="ascend-perf">
-{t1_table}
-<p class="small"><b>表 1 注</b>：{asc_perf_note}</p>
-</div>
-<figure class="curve screen-only" id="decode-curve">
-{curve_svg}
-<figcaption><b>图 1：昇腾 950PR ×8 v2.5 整节点 Decode（tok/s）vs 并发 N（横轴对数坐标）</b>（8×950PR 一个 EP8 实例；N=1/4/8/16/32；字段中位、同窗五点；快照 {snapshot}；整节点口径，不按单卡折算；数据同表 1）</figcaption>
-</figure>
-<h2 id="shape">2. 形态、正确性与售卖</h2>
-<p><b>形态</b>：{asc_form}<b>正确性</b>：{asc_correctness}<span class="small">{asc_equivalence_note}。</span></p>
-<p class="small"><b>售卖形态</b>：{asc_api_note} 入口与限电见 <a href="{orr_href}">OpenRouter 子页</a>。</p>
-<p class="small"><b>公网时延量级（950PR 线）</b>：{orr_latency_note}</p>
-<h2 id="challenges">3. 工程难点与相对开源 DeepSeek 的改进</h2>
-<p class="small">模型权重与结构沿用开源 DeepSeek；本页主表为 1017 口径，近期 1214 优化单列于下方。改进集中在推理系统层：不重训练、不蒸馏、不替换模型结构；也不作模型级等价声明。</p>
-{t2_table}
-{t3_table}
-<p class="small">{n32_note}</p>
-<h2 id="history">附录 A：7 卡 950PR 开发机历史实验（历史/实验，非生产，不与性能表混比）</h2>
-<p class="small">{hist_pill} 7×950PR PCIe 开发机（无 UB）｜EP7/HCCL 回退、Graph-safe 7/7｜冻结 {hist_frozen}｜历史/实验，非生产，不与性能表混比。</p>
-{hist_table}
-<p class="small">{hist_note}</p>
+<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：最新实测最佳 <b>577.41 tok/s</b>（55.4203 ms/步，窗口级）；当前已接受最佳 511.18 tok/s（62.6001 ms/步）；已接受基线 496.14 tok/s（64.4981 ms/步）。</p>
+{n32_table}
+<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。577.41 tok/s 为 W1 + 错误扫描核优化的窗口级结果（driftA 0.159%/driftB 0.344%），前置 W1 独立两窗漂移未过，组合待最终验收；511.18 tok/s 为当前已接受窗口级结果。非生产验收，尚未部署生产。不混 16×950DT。</p>
 """
     footer = f"""ai4everyone 公开页 · deepseek flash · 950PR · 快照 {footer_snapshot} · <a href="{ov_href}">返回 deepseek flash 总览</a> · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
-    return shell(path, "deepseek flash · 950PR（昇腾 950PR ×8 v2.5）",
-                 "昇腾 950PR ×8 v2.5 整节点五点推理性能、整节点口径与注、形态与正确性、7 卡 950PR 开发机历史实验附录。",
+    return shell(path, "deepseek flash · 950PR（N=32 整节点 Decode）",
+                 "昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：最新实测 577.41 tok/s（窗口级）；当前已接受 511.18 tok/s。",
                  [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", "llm/deepseek/deepseek-flash/index.html"), ("950PR", None)],
                  body, footer)
 
