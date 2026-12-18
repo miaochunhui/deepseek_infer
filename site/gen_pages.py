@@ -589,23 +589,23 @@ def page_950pr(data: dict) -> str:
     ]]
     t2_table = table("表 2：昇腾 950PR 上遇到的硬件/软件栈瓶颈", ["环节", "具体瓶颈（公开版硬件/软件栈）", "对推理的影响"], gap_rows)
     t3_table = table("表 3：相对开源 DeepSeek 推理软件栈的改进（系统层，不改模型）", ["方向", "本项目的改进", "效果/边界"], improve_rows)
-    n32_note = "<b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：均为 8×950PR 单 EP8、N=32、T=32、nextn=0、非 SLA 的同窗四臂 ABBA（预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS、形状完整）。P1b 有效行裁剪：64.4981 ms/步、496.14 tok/s，为历史基线；P2 写回冲突优化：62.6001 ms/步、511.18 tok/s，为已接受基线（窗口级结果；P2 四臂共享同窗可写预热缓存，后续独立缓存复核未过漂移带）。W1 直写 combine + 错误扫描核优化：58.0724 → 55.4203 ms/步（−4.567%），551.04 → 577.41 tok/s（+4.785%），driftA 0.159%/driftB 0.344%，为实测 SOTA（窗口级，唯一展示）；其前置 W1 独立两窗漂移门未过，最终组合待验收。各阶段窗口独立、不跨窗相加；不混 16×950DT；主表为 1017 五点口径，二者不可混比。"
+    n32_note = "<b>近期 N=32 实测进展（1214 口径，独立于表 1，不并入主快照）</b>：均为 8×950PR 单 EP8、N=32、T=32、nextn=0、非 SLA 的同窗四臂 ABBA（预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS、形状完整）。P1b 有效行裁剪：64.4981 ms/步、496.14 tok/s，为历史基线；P2 写回冲突优化：62.6001 ms/步、511.18 tok/s，为已接受基线（窗口级结果；P2 四臂共享同窗可写预热缓存，后续独立缓存复核未过漂移带）。P1-C 去 dispatch D2D：all-in 基底 55.2672 → 54.5702 ms/步（−1.261%），579.01 → 586.40 tok/s，driftA 0.373%/driftB 0.455%，为当前实测 SOTA（窗口级，唯一展示，待最终验收）。W1 直写 combine + 错误扫描核（55.4203 ms/步、577.41 tok/s）已被超越；P1-A 去 dispatch D2D 融合 sender/expand 窗 588.54 tok/s 因 driftA 0.576% 未过漂移带，不列 SOTA；all-in 组合窗 578.82 tok/s 因 driftB 1.414% 未过漂移带，不列 SOTA。各阶段窗口独立、不跨窗相加；不混 16×950DT；主表为 1017 五点口径，二者不可混比。"
     n32_rows = [
         ["P1b 有效行裁剪（历史基线）", "64.4981", "496.14"],
         ["P2 写回冲突优化（已接受基线，窗口级）", "62.6001", "511.18"],
-        ["实测 SOTA：W1 直写 combine + 错误扫描核优化（窗口级，待最终验收）", "55.4203", "577.41"],
+        ["实测 SOTA：P1-C 去 dispatch D2D（窗口级，待最终验收）", "54.5702", "586.40"],
     ]
     n32_table = table("表 1：N=32 整节点 Decode", ["阶段", "Decode 每步（ms）", "整节点 Decode（tok/s）"], n32_rows)
     body = f"""
 <h1>950PR</h1>
 {subnav}
-<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>577.41 tok/s</b>（55.4203 ms/步，窗口级）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
+<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>586.40 tok/s</b>（54.5702 ms/步，窗口级）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
 {n32_table}
-<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：577.41 tok/s 为 W1 + 错误扫描核优化结果（driftA 0.159%/driftB 0.344%），前置 W1 独立两窗漂移未过，组合待最终验收；511.18 tok/s 为已接受基线（窗口级）。非生产验收，尚未部署生产。不混 16×950DT。</p>
+<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：586.40 tok/s 为 all-in 基底 + P1-C 去 dispatch D2D 结果（driftA 0.373%/driftB 0.455%），窗口通过但最终全门待验收；511.18 tok/s 为已接受基线（窗口级）。非生产验收，尚未部署生产。不混 16×950DT。</p>
 """
     footer = f"""ai4everyone 公开页 · deepseek flash · 950PR · 快照 {footer_snapshot} · <a href="{ov_href}">返回 deepseek flash 总览</a> · <a href="{portal_href}">分类门户 llm-deploy</a> · site/gen_pages.py 生成{draft}"""
     return shell(path, "deepseek flash · 950PR（N=32 整节点 Decode）",
-                 "昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 577.41 tok/s（窗口级，55.4203 ms/步）；已接受基线 511.18 tok/s。",
+                 "昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 586.40 tok/s（窗口级，54.5702 ms/步）；已接受基线 511.18 tok/s。",
                  [("开源项目", "index.html"), ("LLM部署", "llm/index.html"), ("deepseek", "llm/deepseek/index.html"), ("deepseek flash", "llm/deepseek/deepseek-flash/index.html"), ("950PR", None)],
                  body, footer)
 

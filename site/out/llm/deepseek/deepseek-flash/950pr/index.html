@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deepseek flash · 950PR（N=32 整节点 Decode） · ai4everyone 公开页</title>
-<meta name="description" content="昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 577.41 tok/s（窗口级，55.4203 ms/步）；已接受基线 511.18 tok/s。">
+<meta name="description" content="昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 586.40 tok/s（窗口级，54.5702 ms/步）；已接受基线 511.18 tok/s。">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
@@ -69,17 +69,17 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 
 <h1>950PR</h1>
 <p class="small subnav"><a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash 总览</a> · <b>950PR</b> · <a href="../../../../llm/deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a> · <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
-<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>577.41 tok/s</b>（55.4203 ms/步，窗口级）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
+<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>586.40 tok/s</b>（54.5702 ms/步，窗口级）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
 <table><caption>表 1：N=32 整节点 Decode</caption>
 <thead><tr><th>阶段</th><th>Decode 每步（ms）</th><th>整节点 Decode（tok/s）</th></tr></thead>
 <tbody>
 <tr><td>P1b 有效行裁剪（历史基线）</td><td>64.4981</td><td>496.14</td></tr>
 <tr><td>P2 写回冲突优化（已接受基线，窗口级）</td><td>62.6001</td><td>511.18</td></tr>
-<tr><td>实测 SOTA：W1 直写 combine + 错误扫描核优化（窗口级，待最终验收）</td><td>55.4203</td><td>577.41</td></tr>
+<tr><td>实测 SOTA：P1-C 去 dispatch D2D（窗口级，待最终验收）</td><td>54.5702</td><td>586.40</td></tr>
 </tbody></table>
-<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：577.41 tok/s 为 W1 + 错误扫描核优化结果（driftA 0.159%/driftB 0.344%），前置 W1 独立两窗漂移未过，组合待最终验收；511.18 tok/s 为已接受基线（窗口级）。非生产验收，尚未部署生产。不混 16×950DT。</p>
+<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：586.40 tok/s 为 all-in 基底 + P1-C 去 dispatch D2D 结果（driftA 0.373%/driftB 0.455%），窗口通过但最终全门待验收；511.18 tok/s 为已接受基线（窗口级）。非生产验收，尚未部署生产。不混 16×950DT。</p>
 
-<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-18T18:15:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-18T21:40:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>
