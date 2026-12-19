@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deepseek flash · 950PR（N=32 整节点 Decode） · ai4everyone 公开页</title>
-<meta name="description" content="昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 640.25 tok/s（窗口级，49.9805 ms/步，待最终验收）；已接受基线 511.18 tok/s。">
+<meta name="description" content="昇腾 950PR ×8 单 EP8 的 N=32 整节点 Decode 性能：实测 SOTA 652.12 tok/s（窗口级，49.0705 ms/步，待最终验收）；已接受基线 511.18 tok/s。">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--ink2:#5b6472;--line:#d9dee6;--accent:#1d4ed8;--code:#f2f4f7}
 *{box-sizing:border-box}
@@ -69,20 +69,22 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 
 <h1>950PR</h1>
 <p class="small subnav"><a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash 总览</a> · <b>950PR</b> · <a href="../../../../llm/deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a> · <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
-<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>640.25 tok/s</b>（49.9805 ms/步，窗口级，待最终验收；P1-A+P1-CD 合并窗）；前一窗口级 SOTA 626.77 tok/s（51.0556 ms/步，P1-D）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
+<p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：实测 SOTA <b>652.12 tok/s</b>（49.0705 ms/步，窗口级，待最终验收；MC-1 fix3）；前一窗口级 SOTA 640.25 tok/s（49.9805 ms/步，P1-A+P1-CD 合并窗）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
 <table><caption>表 1：N=32 整节点 Decode</caption>
 <thead><tr><th>阶段</th><th>Decode 每步（ms）</th><th>整节点 Decode（tok/s）</th></tr></thead>
 <tbody>
 <tr><td>P1b 有效行裁剪（历史基线）</td><td>64.4981</td><td>496.14</td></tr>
 <tr><td>P2 写回冲突优化（已接受基线，窗口级）</td><td>62.6001</td><td>511.18</td></tr>
-<tr><td>P1-D deterministic FP8 SF-pack（前一窗口级 SOTA，待最终验收）</td><td>51.0556</td><td>626.77</td></tr>
-<tr><td>实测 SOTA：P1-A+P1-CD 合并窗（窗口级，待最终验收）</td><td>49.9805</td><td>640.25</td></tr>
+<tr><td>P1-D deterministic FP8 SF-pack（更早窗口级 SOTA，待最终验收）</td><td>51.0556</td><td>626.77</td></tr>
+<tr><td>P1-A+P1-CD 合并窗（前一窗口级 SOTA，待最终验收）</td><td>49.9805</td><td>640.25</td></tr>
+<tr><td>实测 SOTA：MC-1 fix3（窗口级，待最终验收）</td><td>49.0705</td><td>652.12</td></tr>
 </tbody></table>
-<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：640.25 tok/s 为 P1-A+P1-CD 合并窗结果（A 臂均值 55.1171 ms/步、580.58 tok/s；B 臂均值 49.9805 ms/步、640.25 tok/s；节省 +5.1366 ms/步、+9.319%；配对 +5.1062/+5.1670 ms；漂移 0.114%/0.004%；门限 0.5512 ms；错误 0；四臂 A1→B1→B2→A2 全 PASS），窗口通过但最终全门待验收。626.77 tok/s 为前一窗口级 SOTA（P1-D deterministic FP8 SF-pack，51.0556 ms/步，待最终验收）；511.18 tok/s 为已接受基线（窗口级）。P1-A 单独窗漂移 0.576%、P1-CD 单独窗漂移 0.501%/0.992%，均未过漂移带、未接受，不列 SOTA。非生产验收，尚未部署生产。不混 16×950DT。</p>
-<p class="small"><b>合并窗复核注记</b>：P1-A+P1-CD 合并设备 parity 通过（4/4 字节一致、graph 2/2、确定性、kernel manifest、组合门；生产缓存无变更、服务恢复 active/ready）；独立微基准 new 0.3841 ms/step（p90 0.3870）、save 3.5855 ms/step（配对 3.6049/3.5793 ms）；同窗四臂容量门 8/8 PASS、prod 变更 0。</p>
+<p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：652.12 tok/s 为 MC-1 fix3 结果（A 臂均值 49.8287 ms/步、642.20 tok/s；B 臂均值 49.0705 ms/步、652.12 tok/s；节省 +0.7582 ms/步、+1.522%；配对 +0.5731/+0.9432 ms；漂移 0.487%/0.261%；门限 0.5000 ms；错误 0；四臂 A1→B1→B2→A2 全 PASS），窗口通过但最终全门待验收；Stage3 all-in parity 尚未执行、最终验收未做。640.25 tok/s 为前一窗口级 SOTA（P1-A+P1-CD 合并窗，49.9805 ms/步，待最终验收）；511.18 tok/s 为已接受基线（窗口级）。P1-A 单独窗漂移 0.576%、P1-CD 单独窗漂移 0.501%/0.992%，均未过漂移带、未接受，不列 SOTA。非生产验收，尚未部署生产。不混 16×950DT。</p>
+<p class="small"><b>合并窗复核注记（前一窗口级 SOTA）</b>：P1-A+P1-CD 合并设备 parity 通过（4/4 字节一致、graph 2/2、确定性、kernel manifest、组合门；生产缓存无变更、服务恢复 active/ready）；独立微基准 new 0.3841 ms/step（p90 0.3870）、save 3.5855 ms/step（配对 3.6049/3.5793 ms）；同窗四臂容量门 8/8 PASS、prod 变更 0。</p>
+<p class="small"><b>MC-1 fix3 复核注记</b>：Stage2 微基准/parity 窗通过（14/14 字节一致、T=1 defined-byte、graph×100、确定性、profiler 每步 40 次融合核；microbench A 2.120078 → B 1.118844 ms/step、p90 1.125144、节省 1.001235 ms/step/50.069%、配对 0.998650/0.997147 ms、加速 1.895×）；N32 四臂 A1→B1→B2→A2 全过、容量门 8/8、错误 0，A 均值 49.8287 ms/步/642.20 tok/s、B 均值 49.0705 ms/步/652.12 tok/s、节省 +0.7582 ms/步/+1.522%、漂移 0.487%/0.261%、门限 0.5000 ms；伴随 trace 通过：step_cycle 48.6108 ms、main_busy 38.4378 ms、pre_cf 6.8986 ms、融合 recv_meta 1.199 ms/step（40 次/步）、旧 recv_meta/direct_back 为 0、plain scatter 为 0、residual transpose 6 次/步、旧/遗留禁用核为 0。Stage3 all-in parity 尚未执行、最终验收未做；本结果为窗口级，非最终验收。</p>
 <p class="small"><b>P1-D 复核注记（历史）</b>：此前独立微基准已按原预注册阈值复核通过（new 0.3903/0.3862 ms/step、save 3.5859/3.5719 ms/step，p90 0.3936/0.3890）；正式 device parity 5 类（fast_sink/all-valid/small/dynamic/many_sink）+ graph/确定性/kernel manifest 全过；P1-D 后 trace step_cycle 50.6564ms、plain ScatterUpdate=0、scatter_sf 0.4459ms/step。</p>
 
-<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-19T14:35:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-19T19:50:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>
