@@ -78,8 +78,9 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <tr><td>实测 SOTA：P1-D deterministic FP8 SF-pack（窗口级，待最终验收）</td><td>51.0556</td><td>626.77</td></tr>
 </tbody></table>
 <p class="small">口径：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA，预注册漂移带 ≤0.5%，四臂容量门 8/8 PASS。SOTA 唯一定义为当前最新实测窗口级最佳：626.77 tok/s 为 all-in 基底 + P1-D deterministic FP8 SF-pack 结果（driftA 0.224%/driftB 0.050%），窗口通过但最终全门待验收；511.18 tok/s 为已接受基线（窗口级）。非生产验收，尚未部署生产。不混 16×950DT。</p>
+<p class="small"><b>P1-D 复核注记</b>：独立微基准已按原预注册阈值复核通过（new 0.3903/0.3862 ms/step、save 3.5859/3.5719 ms/step，p90 0.3936/0.3890）；正式 device parity 5 类（fast_sink/all-valid/small/dynamic/many_sink）+ graph/确定性/kernel manifest 全过；P1-D 后 trace step_cycle 50.6564ms、plain ScatterUpdate=0、scatter_sf 0.4459ms/step。</p>
 
-<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-19T11:25:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-19T13:05:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>
