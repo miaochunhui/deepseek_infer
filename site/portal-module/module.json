@@ -2,7 +2,7 @@
  "schema": 1,
  "id": "deepseek-flash",
  "owner": "deepseek-infer",
- "version": "2026-12-20.2",
+ "version": "2026-12-20.3",
  "pages": [
   {
    "path": "llm/index.html",

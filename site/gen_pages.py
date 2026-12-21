@@ -610,6 +610,7 @@ def page_950pr(data: dict) -> str:
 <h1>950PR</h1>
 {subnav}
 <p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：当前实测 SOTA <b>669.14 tok/s</b>（47.8228 ms/步，窗口级，待最终验收；MC-1 fix3 + MC-3 fix2 + MHC-SD fix1 组合）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
+<p class="small"><b>仓库</b>：<a href="https://github.com/miaochunhui/deepseek_infer">https://github.com/miaochunhui/deepseek_infer</a> · <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">https://gitlab.ai4everyone.top/mch/deepseek_infer</a></p>
 {n32_table}
 <p class="small"><b>口径</b>：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA（A1→B1→B2→A2），漂移门 ≤0.5%、容量门 8/8 PASS。当前 SOTA：A 臂均值 49.8134 ms/步/642.40 tok/s，B 臂均值 47.8228 ms/步/669.14 tok/s，节省 +1.9906 ms/步/+3.996%，漂移 0.069%/0.372%，错误 0。窗口级、待最终验收；Stage3 all-in parity 尚未执行、最终验收未做，尚未部署生产。严格语义（不量化、不改采样）下 800 tok/s（40 ms）不可达，本页不声称达到 800。</p>
 <h2 id="diff">与开源 DeepSeek Flash 部署方案的差异</h2>

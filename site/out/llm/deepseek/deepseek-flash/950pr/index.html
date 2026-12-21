@@ -70,6 +70,7 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <h1>950PR</h1>
 <p class="small subnav"><a href="../../../../llm/deepseek/deepseek-flash/index.html">deepseek flash 总览</a> · <b>950PR</b> · <a href="../../../../llm/deepseek/deepseek-flash/rtx-pro-4500/index.html">RTX Pro 4500</a> · <a href="../../../../llm/deepseek/deepseek-flash/openrouter/index.html">OpenRouter</a></p>
 <p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：当前实测 SOTA <b>669.14 tok/s</b>（47.8228 ms/步，窗口级，待最终验收；MC-1 fix3 + MC-3 fix2 + MHC-SD fix1 组合）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
+<p class="small"><b>仓库</b>：<a href="https://github.com/miaochunhui/deepseek_infer">https://github.com/miaochunhui/deepseek_infer</a> · <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">https://gitlab.ai4everyone.top/mch/deepseek_infer</a></p>
 <table><caption>表 1：N=32 整节点 Decode</caption>
 <thead><tr><th>阶段</th><th>Decode 每步（ms）</th><th>整节点 Decode（tok/s）</th></tr></thead>
 <tbody>
@@ -96,7 +97,7 @@ tr,li{break-inside:avoid}h2,h3,caption{break-after:avoid}
 <p class="small">当前组合已过 N32 四臂 ABBA 与伴随 trace（两新融合核各 40 次/步、MHC 融合核 77 次/步、禁用核 0）；MC-1 fix3 + MC-3 fix2 与 MHC-SD fix1 分别有 Stage2 parity/微基准通过，组合本身未单独跑组合 Stage2 parity；窗口级、待最终验收，非最终验收。各阶段窗口独立、不跨窗相加；不混 16×950DT；主表为 1017 五点口径，二者不可混比。</p>
 <p class="small"><b>附录 A（历史/实验，非生产）</b>：7 卡 950PR 开发机（无 UB）以 EP7 + HCCL 回退跑通，冻结于 2026-11-08；不与本页主表混比。</p>
 
-<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-20T23:35:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
+<footer>ai4everyone 公开页 · deepseek flash · 950PR · 快照 2026-12-21T09:55:00+08:00 · <a href="../../../../llm/deepseek/deepseek-flash/index.html">返回 deepseek flash 总览</a> · <a href="../../../../llm-deploy/index.html">分类门户 llm-deploy</a> · site/gen_pages.py 生成</footer>
 </div>
 </body>
 </html>
