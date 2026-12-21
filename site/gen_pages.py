@@ -454,6 +454,44 @@ def _decode_curve_svg(rows: list[list[str]]) -> str:
     return '\n'.join(out)
 
 
+def _user_gpu_scatter_svg(rows: list[list[str]]) -> str:
+    """Inline SVG scatter: x=per-user tok/s (node/N), y=per-GPU tok/s (node/8)."""
+    pts = []
+    for row in rows:
+        n = int(str(row[0]).strip())
+        node = float(str(row[3]).strip())
+        pts.append((n, node / n, node / 8.0, node))
+    pts.sort()
+    W, H = 720, 180
+    ml, mr, mt, mb = 56, 18, 16, 42
+    pw, ph = W - ml - mr, H - mt - mb
+    xmax = ymax = 55.0
+    def x(v): return ml + pw * v / xmax
+    def y(v): return mt + ph * (1 - v / ymax)
+    out = ['<figure class="curve"><svg viewBox="0 0 720 180" role="img" aria-label="950PR 每用户与每 GPU Decode 吞吐散点图">',
+           '<title>昇腾 950PR ×8：每用户 tok/s vs 每 GPU tok/s（五点实测）</title>',
+           '<desc>横轴为每用户 Decode 吞吐（整节点 tok/s 除以并发 N），纵轴为每 GPU Decode 吞吐（整节点 tok/s 除以 8）；点为 N=1,4,8,16,32；N=2 未测。</desc>']
+    for v in range(0, 51, 10):
+        yy = y(v)
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#dfe3e9" stroke-width="1"/>' % (ml, yy, ml + pw, yy))
+        out.append('<text x="%d" y="%.1f" text-anchor="end" font-size="11" fill="#5b6472">%d</text>' % (ml - 8, yy + 4, v))
+        xx = x(v)
+        out.append('<line x1="%.1f" y1="%d" x2="%.1f" y2="%d" stroke="#eef1f5" stroke-width="1"/>' % (xx, mt, xx, mt + ph))
+        out.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="11" fill="#5b6472">%d</text>' % (xx, mt + ph + 16, v))
+    out.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="11.5" fill="#5b6472">每用户 Decode（tok/s；整节点 tok/s ÷ 并发 N）</text>' % (ml + pw / 2, H - 6))
+    cy = mt + ph / 2
+    out.append('<text x="14" y="%.1f" transform="rotate(-90 14 %.1f)" text-anchor="middle" font-size="11.5" fill="#5b6472">每 GPU Decode（tok/s；整节点 tok/s ÷ 8）</text>' % (cy, cy))
+    for n, pu, pg, node in pts:
+        xx, yy = x(pu), y(pg)
+        out.append('<circle cx="%.1f" cy="%.1f" r="4.2" fill="#1d4ed8"/>' % (xx, yy))
+        if n == 4: dx, dy, anchor = 8, 15, 'start'
+        elif n == 1: dx, dy, anchor = -8, -8, 'end'
+        else: dx, dy, anchor = 8, -8, 'start'
+        out.append('<text x="%.1f" y="%.1f" text-anchor="%s" font-size="11.5" font-weight="700" fill="#1f2430">N=%d</text>' % (xx + dx, yy + dy, anchor, n))
+    out.append('</svg><figcaption>图 1：整节点 Decode 的每用户吞吐 vs 每 GPU 吞吐（同表 1 五点口径；N=1/4/8/16/32 实测，N=2 未测，不绘制）。</figcaption></figure>')
+    return '\n'.join(out)
+
+
 def page_flash(data: dict) -> str:
     path = PAGES["flash"]
     asc_pill = data["card"]["ascend_pill"]
@@ -566,6 +604,7 @@ def page_950pr(data: dict) -> str:
     orr_latency_note = esc(oa["latency_note"])
     perf_rows = [[esc(cell) for cell in row] for row in asc["perf_rows"]]
     curve_svg = _decode_curve_svg(asc["perf_rows"])
+    scatter_svg = _user_gpu_scatter_svg(asc["perf_rows"])
     t1_table = table("表 1：昇腾 950PR 整节点五点推理性能（8×950PR / 一个 EP8 实例，%s UB_MEM；字段中位，N=1…32）" % ep_raw, asc["perf_headers"], perf_rows)
     hist_rows = [[esc(a), esc(b), esc(c)] for a, b, c in hist["rows"]]
     hist_table = table("附表 A1：7 卡 950PR 开发机历史实测摘要（历史/实验，非生产，不与性能表混比；EP7/HCCL 回退、无 UB；冻结于 %s）" % hist_frozen, ["项", "数值/说明", "口径/时间与限制"], hist_rows)
@@ -612,6 +651,7 @@ def page_950pr(data: dict) -> str:
 <p class="lead"><b>昇腾 950PR ×8（单 EP8 · N=32 整节点 Decode）</b>：当前实测 SOTA <b>669.14 tok/s</b>（47.8228 ms/步，窗口级，待最终验收；MC-1 fix3 + MC-3 fix2 + MHC-SD fix1 组合）；已接受基线 511.18 tok/s（62.6001 ms/步）；历史基线 496.14 tok/s（64.4981 ms/步）。</p>
 <p class="small"><b>仓库</b>：<a href="https://github.com/miaochunhui/deepseek_infer">https://github.com/miaochunhui/deepseek_infer</a> · <a href="https://gitlab.ai4everyone.top/mch/deepseek_infer">https://gitlab.ai4everyone.top/mch/deepseek_infer</a></p>
 {n32_table}
+{scatter_svg}
 <p class="small"><b>口径</b>：8×950PR 单 EP8、DeepSeek-V4.1-Flash-1214、N=32、T=32、nextn=0；同窗四臂 ABBA（A1→B1→B2→A2），漂移门 ≤0.5%、容量门 8/8 PASS。当前 SOTA：A 臂均值 49.8134 ms/步/642.40 tok/s，B 臂均值 47.8228 ms/步/669.14 tok/s，节省 +1.9906 ms/步/+3.996%，漂移 0.069%/0.372%，错误 0。窗口级、待最终验收；Stage3 all-in parity 尚未执行、最终验收未做，尚未部署生产。严格语义（不量化、不改采样）下 800 tok/s（40 ms）不可达，本页不声称达到 800。</p>
 <h2 id="diff">与开源 DeepSeek Flash 部署方案的差异</h2>
 <p class="small">相同点：使用同一 DeepSeek-V4.1-Flash 模型/权重与接口语义，不修改模型结构、量化或采样语义；差异集中在 950PR 平台适配与实现层。</p>
